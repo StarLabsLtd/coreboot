@@ -7,11 +7,17 @@
 #include <device/device.h>
 #include <types.h>
 
+#include <xSIM-api.h>
+#include <xPRF-api.h>
+
 void SIL_STATUS_report(const char *function, const int status);
 
+#if (CONFIG(SOC_AMD_OPENSIL_GENOA_POC) || CONFIG(SOC_AMD_OPENSIL_TURIN_POC))
 void opensil_get_hole_info(uint32_t *n_holes, uint64_t *top_of_mem, void **hole_info);
+#else
+void opensil_get_hole_info(SIL_CONTEXT *SilContext, uint32_t *n_holes, uint64_t *top_of_mem, void **hole_info);
+#endif
 const char *opensil_get_hole_info_type(uint32_t type);
-
 void opensil_fill_fadt(acpi_fadt_t *fadt);
 unsigned long add_opensil_acpi_table(unsigned long current, acpi_rsdp_t *rsdp);
 
