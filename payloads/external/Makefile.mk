@@ -211,6 +211,7 @@ endif
 include $(top)/src/drivers/efi/capsule.mk
 
 EDK2_CAPSULE_ARGS = \
+	EDK2_UEFIPAYLOAD_OUT="$(abspath $(obj)/UEFIPAYLOAD.fd)" \
 	CONFIG_EDK2_REPOSITORY=$(CONFIG_EDK2_REPOSITORY) \
 	CONFIG_EDK2_TAG_OR_REV=$(CONFIG_EDK2_TAG_OR_REV) \
 	CONFIG_EDK2_USE_EDK2_PLATFORMS=$(CONFIG_EDK2_USE_EDK2_PLATFORMS) \
@@ -292,6 +293,28 @@ EDK2_PAYLOAD_ARGS = \
 	CONFIG_EDK2_IPXE=$(CONFIG_EDK2_ENABLE_IPXE) \
 	CONFIG_EDK2_IPXE_OPTION_NAME=$(CONFIG_EDK2_IPXE_OPTION_NAME) \
 	CONFIG_EDK2_USE_LVGL_RENDERER=$(CONFIG_EDK2_USE_LVGL_RENDERER)
+
+EDK2_PAYLOAD_ARGS += CONFIG_STARLABS_VBOOT_RELEASE_POLICY=$(CONFIG_STARLABS_VBOOT_RELEASE_POLICY) \
+	CONFIG_VBOOT=$(CONFIG_VBOOT)
+
+ifeq ($(CONFIG_STARLABS_VBOOT_RELEASE_POLICY)$(CONFIG_VBOOT)$(CONFIG_DRIVERS_EFI_UPDATE_CAPSULES),yyy)
+edk2-capsule-dir := $(obj)/edk2-capsule
+edk2-capsule-files := $(edk2-capsule-dir)/DXEFV.Fv
+edk2-capsule-missing :=
+ifeq ($(CONFIG_DRIVERS_EFI_CAPSULE_EMBED_FMP_DXE),y)
+edk2-fmp-module := $(edk2-capsule-dir)/FmpDxe
+edk2-fmp-inf := $(wildcard $(edk2-fmp-module)/OUTPUT/FmpDxe.inf \
+	$(edk2-fmp-module)/*/OUTPUT/FmpDxe.inf)
+ifeq ($(edk2-fmp-inf),)
+edk2-capsule-missing := y
+endif
+edk2-capsule-files += $(edk2-capsule-dir)/FmpDxe.efi $(edk2-fmp-inf:.inf=.efi)
+endif
+ifneq ($(edk2-capsule-missing)$(filter-out $(wildcard $(edk2-capsule-files)),$(edk2-capsule-files)),)
+.PHONY: edk2-capsule-artifacts-missing
+$(obj)/UEFIPAYLOAD.fd: edk2-capsule-artifacts-missing
+endif
+endif
 
 $(obj)/UEFIPAYLOAD.fd: $(DOTCONFIG) $(IPXE_EFI) $(efi-capsule-makefiles)
 	$(MAKE) -C payloads/external/edk2 UefiPayloadPkg \
