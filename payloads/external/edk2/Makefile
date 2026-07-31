@@ -41,6 +41,7 @@ endif
 
 EDK2_UEFIPAYLOAD_OUT ?= ../../../build/UEFIPAYLOAD.fd
 EDK2_UNIVERSAL_PAYLOAD_OUT ?= ../../../build/UniversalPayload.fit
+EDK2_CAPSULE_ARTIFACTS = $(dir $(EDK2_UEFIPAYLOAD_OUT))edk2-capsule
 
 ifeq ($(CONFIG_EDK2_UEFIPAYLOAD),y)
 BUILD_STR += -p UefiPayloadPkg/UefiPayloadPkg.dsc
@@ -196,8 +197,17 @@ EDK2_APPEND_RMAP_MANIFEST = $(firstword $(wildcard \
 	$(EDK2_PATH)/BaseTools/Scripts/AppendRmapManifest.py \
 ))
 
-# If FmpDxe is built, edk2 also places it in the top-level X64 output dir.
-EDK2_FMP_DXE = $(WORKSPACE)/Build/UefiPayloadPkgX64/$(RELEASE_STR)_GCC/X64/FmpDxe.efi
+EDK2_BUILD_ARCH := X64
+EDK2_BUILD_DIR = $(WORKSPACE)/Build/UefiPayloadPkg$(EDK2_BUILD_ARCH)/$(RELEASE_STR)_GCC
+EDK2_FMP_DXE = $(EDK2_BUILD_DIR)/$(EDK2_BUILD_ARCH)/FmpDxe.efi
+EDK2_FMP_MODULE_DIR = $(EDK2_BUILD_DIR)/$(EDK2_BUILD_ARCH)/FmpDevicePkg/FmpDxe
+EDK2_DXE_FV = $(EDK2_BUILD_DIR)/FV/DXEFV.Fv
+ifeq ($(CONFIG_STARLABS_VBOOT_RELEASE_POLICY)$(CONFIG_VBOOT),yy)
+CAPSULE_FMP_DXE = $(EDK2_CAPSULE_ARTIFACTS)/FmpDxe.efi
+else
+CAPSULE_FMP_DXE = $(EDK2_FMP_DXE)
+endif
+CAPSULE_VALIDATOR = ../../../util/efi_capsule/validate_capsule.py
 
 #
 # One or more downstream edk2 repositories support the following additional options:
@@ -438,7 +448,19 @@ $(WORKSPACE)/Build/UefiPayloadPkgIA32/UniversalPayload.fit: \
 		echo "Success!"; \
 
 UefiPayloadPkg: $(WORKSPACE)/Build/UefiPayloadPkgX64/$(RELEASE_STR)_GCC/FV/UEFIPAYLOAD.fd
-	mkdir -p $(dir $(EDK2_UEFIPAYLOAD_OUT))
+	mkdir -p "$(dir $(EDK2_UEFIPAYLOAD_OUT))"
+ifeq ($(CONFIG_STARLABS_VBOOT_RELEASE_POLICY)$(CONFIG_VBOOT)$(CONFIG_DRIVERS_EFI_UPDATE_CAPSULES),yyy)
+	set -e; \
+	artifacts=$$(mktemp -d "$(EDK2_CAPSULE_ARTIFACTS).XXXXXX"); \
+	trap 'rm -rf "$$artifacts"' EXIT; \
+	cp "$(EDK2_DXE_FV)" "$$artifacts/"; \
+	if [ "$(CONFIG_DRIVERS_EFI_CAPSULE_EMBED_FMP_DXE)" = "y" ]; then \
+		cp "$(EDK2_FMP_DXE)" "$$artifacts/"; \
+		cp -R "$(EDK2_FMP_MODULE_DIR)" "$$artifacts/"; \
+	fi; \
+	rm -rf "$(EDK2_CAPSULE_ARTIFACTS)"; \
+	mv "$$artifacts" "$(EDK2_CAPSULE_ARTIFACTS)"
+endif
 	mv $(WORKSPACE)/Build/UefiPayloadPkgX64/$(RELEASE_STR)_GCC/FV/UEFIPAYLOAD.fd \
 		$(EDK2_UEFIPAYLOAD_OUT)
 
@@ -474,8 +496,8 @@ coreboot_capsule: $(EDK2_PATH)
 	fi; \
 	embedded_driver_args=(); \
 	if [ "$(CONFIG_DRIVERS_EFI_CAPSULE_EMBED_FMP_DXE)" = "y" ]; then \
-		test -f "$(EDK2_FMP_DXE)"; \
-		embedded_driver_args=( --embedded-driver "$(EDK2_FMP_DXE)" ); \
+		test -f "$(CAPSULE_FMP_DXE)"; \
+		embedded_driver_args=( --embedded-driver "$(CAPSULE_FMP_DXE)" ); \
 	fi; \
 	fw_version=$$(( $(CONFIG_DRIVERS_EFI_MAIN_FW_VERSION) )); \
 	if [ $$fw_version -eq 0 ]; then \
@@ -499,4 +521,14 @@ coreboot_capsule: $(EDK2_PATH)
 		--other-public-cert "$(CAPSULE_OTHER_PUBLIC_CERT_PATH)" \
 		--trusted-public-cert "$(CAPSULE_TRUSTED_PUBLIC_CERT_PATH)" \
 		"$${embedded_driver_args[@]}" \
-		"$$rmap_rom"
+		"$$rmap_rom"; \
+	embedded_driver_count=0; \
+	if [ "$(CONFIG_DRIVERS_EFI_CAPSULE_EMBED_FMP_DXE)" = "y" ]; then \
+		embedded_driver_count=1; \
+	fi; \
+	$(if $(filter yy,$(CONFIG_STARLABS_VBOOT_RELEASE_POLICY)$(CONFIG_VBOOT)),python3,true) "$(CAPSULE_VALIDATOR)" \
+		--capsule "$(COREBOOT_CAPSULE_OUT)" \
+		--firmware-volume "$(EDK2_CAPSULE_ARTIFACTS)/DXEFV.Fv" \
+		--guid "$(CAPSULE_GUID)" \
+		--embedded-drivers "$$embedded_driver_count" \
+		--fmp-module-dir "$(EDK2_CAPSULE_ARTIFACTS)/FmpDxe"
