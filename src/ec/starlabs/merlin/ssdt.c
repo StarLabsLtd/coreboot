@@ -540,6 +540,8 @@ static void write_runtime_options(void)
 		write_runtime_option(&max_charge, ECRAM_MAX_CHARGE);
 	if (CONFIG(EC_STARLABS_FAN))
 		write_runtime_option(&fan_mode, ECRAM_FAN_MODE);
+	if (CONFIG(EC_STARLABS_POWER_REPORTING))
+		write_runtime_option(&power_reporting, ECRAM_POWER_REPORTING);
 	if (CONFIG(EC_STARLABS_CHARGING_SPEED))
 		write_runtime_option(&charging_speed, ECRAM_CHARGING_SPEED);
 	if (CONFIG(EC_STARLABS_LID_SWITCH))
