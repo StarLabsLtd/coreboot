@@ -115,7 +115,7 @@ static bool __cmos_init(bool invalid)
 			invalid ? " Clear requested":"",
 			cmos_invalid ? " Power Problem":"",
 			checksum_invalid ? " Checksum invalid":"",
-			cleared_cmos ? " zeroing cmos":"");
+			cleared_cmos ? " clearing writable CMOS":"");
 	}
 
 	/* Setup the real time clock */

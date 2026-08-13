@@ -36,3 +36,8 @@ void rtc_conf_set_bios_interface_lockdown(void)
 	pcr_rmw32(PID_RTC, PCR_RTC_CONF, ~PCR_RTC_CONF_BILD,
 					PCR_RTC_CONF_BILD);
 }
+
+void rtc_conf_lock_cmos_memory(void)
+{
+	pcr_or32(PID_RTC, PCR_RTC_CONF, PCR_RTC_CONF_LCMOS_LOCK | PCR_RTC_CONF_UCMOS_LOCK);
+}
