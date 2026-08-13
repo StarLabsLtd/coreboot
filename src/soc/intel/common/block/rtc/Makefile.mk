@@ -2,6 +2,7 @@
 bootblock-$(CONFIG_SOC_INTEL_COMMON_BLOCK_RTC) += rtc.c
 romstage-$(CONFIG_SOC_INTEL_COMMON_BLOCK_RTC) += rtc.c
 ramstage-$(CONFIG_SOC_INTEL_COMMON_BLOCK_RTC) += rtc.c
+ramstage-$(CONFIG_SOC_INTEL_COMMON_BLOCK_RTC_LOCK_PROTECTED_MEMORY) += rtc_lock.c
 
 bootblock-$(CONFIG_INTEL_HAS_TOP_SWAP) += topswap.c
 verstage-$(CONFIG_INTEL_HAS_TOP_SWAP) += topswap.c
