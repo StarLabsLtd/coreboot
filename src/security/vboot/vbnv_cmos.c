@@ -31,9 +31,7 @@ static int restore_from_backup(uint8_t *vbnv_copy)
 		return 0;
 
 	printk(BIOS_INFO, "VBNV: CMOS invalid, restoring from flash\n");
-	read_vbnv_flash(vbnv_copy);
-
-	if (verify_vbnv(vbnv_copy)) {
+	if (!read_vbnv_flash(vbnv_copy) && verify_vbnv(vbnv_copy)) {
 		clear_vbnv_battery_cutoff_flag(vbnv_copy);
 		save_vbnv_cmos(vbnv_copy);
 		printk(BIOS_INFO, "VBNV: Flash backup restored\n");
