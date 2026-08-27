@@ -16,6 +16,8 @@ CONFIG_OVERRIDE_DEVICETREE:=$(call strip_quotes, $(CONFIG_OVERRIDE_DEVICETREE))
 CONFIG_CHIPSET_DEVICETREE:=$(call strip_quotes, $(CONFIG_CHIPSET_DEVICETREE))
 CONFIG_MEMLAYOUT_LD_FILE:=$(call strip_quotes, $(CONFIG_MEMLAYOUT_LD_FILE))
 
+include $(top)/src/drivers/efi/capsule.mk
+
 #######################################################################
 # misleadingly named, this is the coreboot version
 ifeq ($(KERNELVERSION),)
