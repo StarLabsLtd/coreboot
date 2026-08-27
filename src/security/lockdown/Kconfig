@@ -3,6 +3,10 @@
 config BOOTMEDIA_LOCK_FORCE_CONTROLLER
 	bool
 
+config BOOTMEDIA_LOCK_FORCE_VBOOT_RO
+	bool
+	depends on VBOOT
+
 choice
 	prompt "Boot media protection mechanism"
 	default BOOTMEDIA_LOCK_CONTROLLER if BOOTMEDIA_LOCK_FORCE_CONTROLLER
@@ -35,6 +39,7 @@ endchoice
 choice
 	prompt "Boot media protected regions"
 	depends on !BOOTMEDIA_LOCK_NONE
+	default BOOTMEDIA_LOCK_WPRO_VBOOT_RO if BOOTMEDIA_LOCK_FORCE_VBOOT_RO
 	default BOOTMEDIA_LOCK_WPRO_VBOOT_RO if BOOTMEDIA_LOCK_FAILURE_FATAL && \
 		((BOOTMEDIA_LOCK_CONTROLLER && SOC_INTEL_COMMON_BLOCK_FAST_SPI) || \
 		 (BOOTMEDIA_LOCK_CHIP && SPI_FLASH_FUDAN))
@@ -42,6 +47,7 @@ choice
 
 config BOOTMEDIA_LOCK_WHOLE_RO
 	bool "Write-protect the whole boot medium"
+	depends on !BOOTMEDIA_LOCK_FORCE_VBOOT_RO
 	help
 	  Select this if you want to write-protect the whole firmware boot
 	  medium.
@@ -57,6 +63,7 @@ config BOOTMEDIA_LOCK_WHOLE_RO
 
 config BOOTMEDIA_LOCK_WHOLE_NO_ACCESS
 	depends on BOOTMEDIA_LOCK_CONTROLLER
+	depends on !BOOTMEDIA_LOCK_FORCE_VBOOT_RO
 	bool "Read- and write-protect the whole boot medium"
 	help
 	  Select this if you want to protect the firmware boot medium against
@@ -87,6 +94,7 @@ config BOOTMEDIA_LOCK_WPRO_VBOOT_RO
 
 config BOOTMEDIA_LOCK_TOPSWAP
 	bool "Write-protect the COREBOOT & BOOTBLOCK regions"
+	depends on !BOOTMEDIA_LOCK_FORCE_VBOOT_RO
 	depends on TOP_SWAP_REDUNDANCY
 	depends on BOOTMEDIA_LOCK_CONTROLLER
 	help
