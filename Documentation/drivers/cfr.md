@@ -109,6 +109,7 @@ fields plus the size of the struct itself equals the size field.
      - `CFR_TAG_VARCHAR_UI_NAME`
      - `CFR_TAG_ENUM_VALUE`
      - `CFR_TAG_VARCHAR_UI_HELPTEXT`
+     - `CFR_TAG_VARCHAR_RUNTIME_METHOD`
 
    Required sub nodes:
      - `CFR_TAG_VARCHAR_OPT_NAME`
@@ -124,6 +125,7 @@ fields plus the size of the struct itself equals the size field.
      - `CFR_TAG_VARCHAR_OPT_NAME`
      - `CFR_TAG_VARCHAR_UI_NAME`
      - `CFR_TAG_VARCHAR_UI_HELPTEXT`
+     - `CFR_TAG_VARCHAR_RUNTIME_METHOD`
 
    Required sub nodes:
      - `CFR_TAG_VARCHAR_OPT_NAME`
@@ -138,6 +140,7 @@ fields plus the size of the struct itself equals the size field.
      - `CFR_TAG_VARCHAR_OPT_NAME`
      - `CFR_TAG_VARCHAR_UI_NAME`
      - `CFR_TAG_VARCHAR_UI_HELPTEXT`
+     - `CFR_TAG_VARCHAR_RUNTIME_METHOD`
 
    Required sub nodes:
      - `CFR_TAG_VARCHAR_OPT_NAME`
@@ -198,6 +201,19 @@ fields plus the size of the struct itself equals the size field.
    Used in `struct lb_cfr_varbinary`
 
    Default value in case the variable is not present.
+
+* CFR_TAG_VARCHAR_RUNTIME_METHOD
+
+   Used in `struct lb_cfr_varbinary`
+
+   The absolute path of an ACPI method that applies the option without a
+   reboot, for example `\_SB.PCI0.LPCB.EC.MXCH`. It is only present on
+   options with `CFR_OPTFLAG_RUNTIME`.
+
+   After storing a new value, a consumer calls the method with the value as
+   its only argument, encoded as in the variable. A return value of 0 means
+   the value is in effect. Any other return value, or a missing method,
+   means the value takes effect on the next boot.
 
 ### Flags
 
