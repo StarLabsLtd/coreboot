@@ -39,7 +39,7 @@ endif
 starlabs-rw-a-regions := $(call strip_quotes,$(CONFIG_STARLABS_VBOOT_CAPSULE_REGIONS_RW_A))
 starlabs-ordinary-regions := $(call strip_quotes,$(CONFIG_STARLABS_CAPSULE_REGIONS_NO_VBOOT))
 
-ifeq ($(CONFIG_PAYLOAD_EDK2),y)
+ifneq ($(filter y,$(CONFIG_PAYLOAD_EDK2) $(CONFIG_PAYLOAD_EDIIE)),)
 ifeq ($(CONFIG_VBOOT),y)
 ifeq ($(EFI_CAPSULE_REGIONS),$(starlabs-ordinary-regions))
 EFI_CAPSULE_REGIONS := $(starlabs-rw-a-regions)
