@@ -544,6 +544,8 @@ static void write_runtime_options(void)
 		write_runtime_option(&power_reporting, ECRAM_POWER_REPORTING);
 	if (CONFIG(EC_STARLABS_CHARGING_SPEED))
 		write_runtime_option(&charging_speed, ECRAM_CHARGING_SPEED);
+	if (CONFIG(EC_STARLABS_CHARGING_POLICY))
+		write_runtime_option(&charging_policy, ECRAM_CHARGING_POLICY);
 	if (CONFIG(EC_STARLABS_LID_SWITCH))
 		write_runtime_option(&lid_switch, ECRAM_LID_SWITCH);
 	if (CONFIG(EC_STARLABS_POWER_LED))
