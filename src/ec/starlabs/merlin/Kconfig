@@ -91,6 +91,11 @@ config EC_STARLABS_POWER_REPORTING
 	help
 	  Select if the mainboard supports configuring battery discharge reporting.
 
+config EC_STARLABS_CHARGING_POLICY
+	bool
+	help
+	  Select if the EC supports the charging priority setting.
+
 config EC_STARLABS_LID_SWITCH
 	bool "Enable disabling the lid switch"
 	default y
