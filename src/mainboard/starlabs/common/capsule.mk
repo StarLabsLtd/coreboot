@@ -1,5 +1,19 @@
 # SPDX-License-Identifier: GPL-2.0-only
 
+# Follow the selected layout when a full .config retains the old board default.
+starlabs-fmd-dir := src/mainboard/$(call strip_quotes,$(CONFIG_MAINBOARD_DIR))
+starlabs-fmd-dir := $(starlabs-fmd-dir)/variants/$(call strip_quotes,$(CONFIG_VARIANT_DIR))
+starlabs-board-fmd := $(starlabs-fmd-dir)/board.fmd
+starlabs-vboot-fmd := $(starlabs-fmd-dir)/vboot.fmd
+
+ifeq ($(CONFIG_VBOOT),y)
+ifeq ($(abspath $(call strip_quotes,$(CONFIG_FMDFILE))),$(abspath $(starlabs-board-fmd)))
+CONFIG_FMDFILE := $(starlabs-vboot-fmd)
+endif
+else ifeq ($(abspath $(call strip_quotes,$(CONFIG_FMDFILE))),$(abspath $(starlabs-vboot-fmd)))
+CONFIG_FMDFILE := $(starlabs-board-fmd)
+endif
+
 ifeq ($(CONFIG_DRIVERS_EFI_FW_INFO),y)
 starlabs-guid-lower = $(subst A,a,$(subst B,b,$(subst C,c, \
 	$(subst D,d,$(subst E,e,$(subst F,f,$(1)))))))
@@ -20,4 +34,19 @@ ifeq ($(filter 00112233-4455-6677-8899-aabbccddeeff $(starlabs-ordinary-guid) $(
 $(error EFI firmware GUID $(starlabs-saved-guid) is not assigned to $(CONFIG_MAINBOARD_PART_NUMBER); use $(starlabs-active-guid))
 endif
 override EFI_MAIN_FW_GUID := $(starlabs-active-guid)
+endif
+
+starlabs-rw-a-regions := $(call strip_quotes,$(CONFIG_STARLABS_VBOOT_CAPSULE_REGIONS_RW_A))
+starlabs-ordinary-regions := $(call strip_quotes,$(CONFIG_STARLABS_CAPSULE_REGIONS_NO_VBOOT))
+
+ifeq ($(CONFIG_PAYLOAD_EDK2),y)
+ifeq ($(CONFIG_VBOOT),y)
+ifeq ($(EFI_CAPSULE_REGIONS),$(starlabs-ordinary-regions))
+EFI_CAPSULE_REGIONS := $(starlabs-rw-a-regions)
+else ifeq ($(EFI_CAPSULE_REGIONS),COREBOOT)
+EFI_CAPSULE_REGIONS := $(starlabs-rw-a-regions)
+endif
+else ifeq ($(EFI_CAPSULE_REGIONS),$(starlabs-rw-a-regions))
+EFI_CAPSULE_REGIONS := $(starlabs-ordinary-regions)
+endif
 endif
