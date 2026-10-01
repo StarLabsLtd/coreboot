@@ -13,6 +13,7 @@
 #include <option.h>
 #include <soc/nvs.h>
 #include <starlabs/efi_option_smi.h>
+#include <starlabs/smi.h>
 #include <types.h>
 
 #if CONFIG(SOC_INTEL_COMMON_BLOCK_FAST_SPI)
@@ -144,7 +145,7 @@ static enum cb_err normalize_value(enum starlabs_efiopt_id id, uint32_t *value)
 	}
 }
 
-int mainboard_smi_apmc(u8 data)
+int starlabs_efi_option_smi(u8 data)
 {
 	if (data != STARLABS_APMC_CMD_EFI_OPTION)
 		return 0;
