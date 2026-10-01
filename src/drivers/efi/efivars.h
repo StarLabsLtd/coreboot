@@ -36,8 +36,7 @@ enum cb_err efi_fv_get_option(const struct region_device *rdev,
 /**
  * efi_fv_set_option
  * Use the provided EFI variable store inside the region device as variable store.
- * If the variable exists with the same size and contents, nothing will be written
- * to the region device.
+ * Skip the write if the size, contents and access attributes already match.
  * @rdev: the read/writable region to operate on
  * @guid: the vendor guid to write
  * @name: the variable name to write. NULL terminated.
