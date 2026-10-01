@@ -33,3 +33,4 @@ ramstage-$(CONFIG_ACPI_SOC_NVS) += gnvs.c
 ramstage-$(CONFIG_STARLABS_AUTOMATIC_START) += automatic_start.c
 smm-$(CONFIG_STARLABS_AUTOMATIC_START) += automatic_start.c
 smm-$(CONFIG_STARLABS_ACPI_EFI_OPTION_SMI) += smihandler.c
+smm-y += smi_apmc.c
