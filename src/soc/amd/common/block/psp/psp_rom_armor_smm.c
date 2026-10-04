@@ -13,71 +13,6 @@
 static u8 transfer_buffer[4 * KiB] __aligned(32);
 
 /*
- * Read data from the SPI flash via PSP RomArmor.
- * ROM Armor 2 only.
- *
- * On ROM Armor 3, reads can be done directly through ROM2/ROM3 MMIO,
- * so this function is not used.
- *
- * This bypasses direct SPI controller access and uses PSP firmware
- * to perform the read operation through RomArmor protocol.
- */
-static ssize_t psp_rom_armor_spi_readat(const struct region_device *rd, void *buf,
-					size_t offset, size_t len)
-{
-	struct mbox_rom_armor_flash_command cmd;
-	uint32_t byte_counter;
-	int ret;
-
-	if (CONFIG(SOC_AMD_COMMON_BLOCK_PSP_ROM_ARMOR3))
-		return -1;
-
-	printk(BIOS_DEBUG, "PSP RomArmor rdev_ops: read offset=0x%zx, len=0x%zx\n",
-	       offset, len);
-
-	if (!buf || !len) {
-		printk(BIOS_ERR, "PSP RomArmor rdev_ops: Invalid read parameters\n");
-		return -1;
-	}
-	if (len > region_device_sz(&rom_armor_smm_rw) ||
-	    offset > region_device_sz(&rom_armor_smm_rw) ||
-	    (offset + len) > region_device_sz(&rom_armor_smm_rw)) {
-		printk(BIOS_ERR, "PSP RomArmor rdev_ops: read range exceeds flash size\n");
-		return -1;
-	}
-
-	cmd.transaction = RA_READ;
-	cmd.buffer_ptr = (uintptr_t)transfer_buffer;
-	cmd.read_back = 0;
-	cmd.offset = offset;
-
-	/* Process read in 4KB chunks */
-	for (byte_counter = 0; byte_counter < len; ) {
-		cmd.size = len - byte_counter;
-
-		if (cmd.size > sizeof(transfer_buffer))
-			cmd.size = sizeof(transfer_buffer);
-
-		printk(BIOS_SPEW, "  Read chunk: addr=0x%x, len=0x%x\n",
-		       cmd.offset, cmd.size);
-
-		ret = psp_rom_armor_spi_transaction(&cmd);
-		if (ret < 0) {
-			printk(BIOS_ERR, "PSP RomArmor rdev_ops: Read transaction failed\n");
-			return -1;
-		}
-		/* Copy data from mailbox buffer */
-		memcpy(buf, transfer_buffer, cmd.size);
-		buf += cmd.size;
-		cmd.offset += cmd.size;
-		byte_counter += cmd.size;
-	}
-
-	printk(BIOS_DEBUG, "PSP RomArmor rdev_ops: Read complete\n");
-	return len;
-}
-
-/*
  * Write data to the SPI flash via ROM Armor
  *
  * Chunks the write into 4KB blocks and communicates with PSP
@@ -121,6 +56,7 @@ static ssize_t psp_rom_armor_spi_writeat(const struct region_device *rd, const v
 		memcpy(transfer_buffer, current_buffer, cmd.size);
 
 		int ret = psp_rom_armor_spi_transaction(&cmd);
+		psp_rom_armor_invalidate_mmap(cmd.offset, cmd.size);
 		if (ret < 0) {
 			printk(BIOS_ERR, "ROM Armor rdev_ops: Write transaction failed\n");
 			return -1;
@@ -183,6 +119,7 @@ static ssize_t psp_rom_armor_spi_eraseat(const struct region_device *rd,
 		}
 
 		int ret = psp_rom_armor_spi_transaction(&cmd);
+		psp_rom_armor_invalidate_mmap(cmd.offset, cmd.size);
 		if (ret < 0) {
 			printk(BIOS_ERR, "ROM Armor rdev_ops: Erase transaction failed: %d\n", ret);
 			return ret;
@@ -199,7 +136,7 @@ static ssize_t psp_rom_armor_spi_eraseat(const struct region_device *rd,
 static const struct region_device_ops rom_armor_spi_flash_ops = {
 	.mmap = NULL,
 	.munmap = NULL,
-	.readat = psp_rom_armor_spi_readat,
+	.readat = psp_rom_armor_mmap_readat,
 	.writeat = psp_rom_armor_spi_writeat,
 	.eraseat = psp_rom_armor_spi_eraseat,
 };
@@ -282,27 +219,9 @@ uint32_t rom_armor_exec(uint8_t command, void *param)
 
 		initialized = true;
 
-		return ROM_ARMOR_RET_SUCCESS;
+		/* Return the ramstage read limit in EAX. */
+		return ROM_ARMOR_RET_FLASH_SIZE | MIN(flash_size, CONFIG_ROM_SIZE);
 	}
-	case ROM_ARMOR_APM_CMD_READ: {
-		struct rom_armor_params_read *params = param;
-
-		if (!initialized)
-			return ROM_ARMOR_RET_NOT_INITIALIZED;
-
-		/* Validate parameters */
-		if (smm_points_to_smram(params->buf, params->size))
-			return ROM_ARMOR_RET_FAILURE;
-
-		printk(BIOS_DEBUG, "%s: Read offset=0x%zx size=0x%zx\n",
-		       __func__, params->offset, params->size);
-
-		ret = psp_rom_armor_spi_readat(&rom_armor_smm_rw, params->buf,
-					       params->offset, params->size);
-		return (ret == (ssize_t)params->size) ? ROM_ARMOR_RET_SUCCESS :
-							ROM_ARMOR_RET_FAILURE;
-	}
-
 	case ROM_ARMOR_APM_CMD_WRITE: {
 		struct rom_armor_params_write *params = param;
 

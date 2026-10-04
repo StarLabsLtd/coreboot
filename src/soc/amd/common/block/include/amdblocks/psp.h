@@ -125,7 +125,7 @@ bool psp_rom_armor_smm_direct_access(void);
 uint32_t rom_armor_exec(uint8_t command, void *param);
 
 /* Region device accessing the ROM through APMC SMI handler */
-extern const struct region_device rom_armor_apm_call_rw;
+extern struct region_device rom_armor_apm_call_rw;
 
 /* psp_ab_recovery_toggle_bootpartition - Toggle active partition on next boot.
  * @return 0 on success

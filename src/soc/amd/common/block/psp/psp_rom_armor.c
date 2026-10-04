@@ -11,41 +11,6 @@
  * These functions communicate with SMM via CPU registers (call_smm)
  */
 
-/*
- * Read data from the SPI flash via PSP ROM Armor.
- * ROM Armor 2 only.
- *
- * On ROM Armor 3, reads can be done directly through ROM2/ROM3 MMIO,
- * so this function is not used.
- */
-static ssize_t rom_armor_ramstage_readat(const struct region_device *rd, void *buf,
-					 size_t offset, size_t len)
-{
-	struct rom_armor_params_read params = {
-		.buf = buf,
-		.offset = offset,
-		.size = len,
-	};
-	u32 ret;
-
-	printk(BIOS_DEBUG, "PSP RomArmor (ramstage): Read offset=0x%zx, len=0x%zx\n",
-	       offset, len);
-
-	if (!buf) {
-		printk(BIOS_ERR, "PSP RomArmor (ramstage): Invalid read parameters\n");
-		return -1;
-	}
-
-	ret = call_smm(APM_CNT_ROM_ARMOR, ROM_ARMOR_APM_CMD_READ, &params);
-
-	if (ret != ROM_ARMOR_RET_SUCCESS) {
-		printk(BIOS_ERR, "PSP RomArmor (ramstage): Read failed, ret=%u\n", ret);
-		return -1;
-	}
-
-	return len;
-}
-
 static ssize_t rom_armor_ramstage_writeat(const struct region_device *rd, const void *buf,
 					  size_t offset, size_t len)
 {
@@ -65,6 +30,7 @@ static ssize_t rom_armor_ramstage_writeat(const struct region_device *rd, const 
 	}
 
 	ret = call_smm(APM_CNT_ROM_ARMOR, ROM_ARMOR_APM_CMD_WRITE, &params);
+	psp_rom_armor_invalidate_mmap(offset, len);
 
 	if (ret != ROM_ARMOR_RET_SUCCESS) {
 		printk(BIOS_ERR, "PSP ROM Armor (ramstage): Write failed, ret=%u\n", ret);
@@ -87,6 +53,7 @@ static ssize_t rom_armor_ramstage_eraseat(const struct region_device *rd,
 	       offset, len);
 
 	ret = call_smm(APM_CNT_ROM_ARMOR, ROM_ARMOR_APM_CMD_ERASE, &params);
+	psp_rom_armor_invalidate_mmap(offset, len);
 
 	if (ret != ROM_ARMOR_RET_SUCCESS) {
 		printk(BIOS_ERR, "PSP ROM Armor (ramstage): Erase failed, ret=%u\n", ret);
@@ -97,27 +64,32 @@ static ssize_t rom_armor_ramstage_eraseat(const struct region_device *rd,
 }
 
 
-/* Region device operations for ramstage - uses APM calls to SMM */
+/* Ramstage reads use MMIO; writes and erases go through SMM. */
 const struct region_device_ops rom_armor_apm_ops = {
 	.mmap = NULL,
 	.munmap = NULL,
-	.readat = rom_armor_ramstage_readat,	/* Only used by ROM Armor 2 */
+	.readat = psp_rom_armor_mmap_readat,
 	.writeat = rom_armor_ramstage_writeat,
 	.eraseat = rom_armor_ramstage_eraseat,
 };
 
-const struct region_device rom_armor_apm_call_rw =
-	REGION_DEV_INIT(&rom_armor_apm_ops, 0, CONFIG_ROM_SIZE);
+struct region_device rom_armor_apm_call_rw =
+	REGION_DEV_INIT(&rom_armor_apm_ops, 0, 0);
 
 void psp_rom_armor_init(bool enforce, bool allow_capsule_update)
 {
-	enum rom_armor_apm_result ret;
 	struct rom_armor_params_init params = {
 		.allow_direct_flash = !enforce,
 		.capsule_update = allow_capsule_update,
 	};
-	ret = call_smm(APM_CNT_ROM_ARMOR, ROM_ARMOR_APM_CMD_INIT, &params);
-	if (ret != ROM_ARMOR_RET_SUCCESS)
+	uint32_t ret = call_smm(APM_CNT_ROM_ARMOR, ROM_ARMOR_APM_CMD_INIT, &params);
+	uint32_t size = ret & ~ROM_ARMOR_RET_FLASH_SIZE;
+
+	if (enforce && (ret & ROM_ARMOR_RET_FLASH_SIZE) && size && size <= CONFIG_ROM_SIZE) {
+		rom_armor_apm_call_rw.region.size = size;
+		return;
+	}
+	if (enforce || ret != ROM_ARMOR_RET_SUCCESS)
 		printk(BIOS_EMERG, "Failed to initialize ROM Armor. ret=%u\n", ret);
 }
 

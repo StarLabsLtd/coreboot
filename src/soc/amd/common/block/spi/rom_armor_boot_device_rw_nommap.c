@@ -30,7 +30,10 @@ static ssize_t spi_readat(const struct region_device *rd, void *b,
 static ssize_t spi_writeat(const struct region_device *rd, const void *b,
 				size_t offset, size_t size)
 {
-	if (spi_flash_write(&sfg, offset, size, b))
+	int result = spi_flash_write(&sfg, offset, size, b);
+	if (ENV_SMM)
+		psp_rom_armor_invalidate_mmap(offset, size);
+	if (result)
 		return -1;
 
 	return size;
@@ -39,7 +42,10 @@ static ssize_t spi_writeat(const struct region_device *rd, const void *b,
 static ssize_t spi_eraseat(const struct region_device *rd,
 				size_t offset, size_t size)
 {
-	if (spi_flash_erase(&sfg, offset, size))
+	int result = spi_flash_erase(&sfg, offset, size);
+	if (ENV_SMM)
+		psp_rom_armor_invalidate_mmap(offset, size);
+	if (result)
 		return -1;
 
 	return size;
