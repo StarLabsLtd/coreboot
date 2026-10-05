@@ -109,15 +109,21 @@ const struct region_device_ops rom_armor_apm_ops = {
 const struct region_device rom_armor_apm_call_rw =
 	REGION_DEV_INIT(&rom_armor_apm_ops, 0, CONFIG_ROM_SIZE);
 
-void psp_rom_armor_init(bool allow_capsule_update)
+void psp_rom_armor_init(bool enforce, bool allow_capsule_update)
 {
 	enum rom_armor_apm_result ret;
 	struct rom_armor_params_init params = {
+		.allow_direct_flash = !enforce,
 		.capsule_update = allow_capsule_update,
 	};
 	ret = call_smm(APM_CNT_ROM_ARMOR, ROM_ARMOR_APM_CMD_INIT, &params);
-	if (ret != ROM_ARMOR_RET_SUCCESS)
-		printk(BIOS_EMERG, "Failed to initialize ROM Armor. ret=%u\n", ret);
+	if (ret == ROM_ARMOR_RET_SUCCESS)
+		return;
+
+	if (CONFIG(SECURITY_FAIL_CLOSED))
+		die("Failed to initialize ROM Armor. ret=%u\n", ret);
+
+	printk(BIOS_EMERG, "Failed to initialize ROM Armor. ret=%u\n", ret);
 }
 
 static void rom_armor_finalize(void *unused)

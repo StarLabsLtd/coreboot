@@ -113,12 +113,15 @@ extern struct region_device rom_armor_smm_rw;
  * Calls into SMM to set up the ROM Armor command buffer and to prepare the
  * PSP mailbox communication. Enables the ROM Armor feature on the PSP and
  * disables the SPIBAR.
- * After this call access to the SPI flash must use PSP mailbox communication
- * in SMM. PSP will only grant access to regions marked as writable.
+ * When enforced, access to the SPI flash must then use PSP mailbox
+ * communication in SMM. PSP will only grant access to regions marked as
+ * writable. When not enforced, SMM uses the FCH SPI controller instead.
  *
+ * @param enforce Whether to enforce ROM Armor
  * @param allow_capsule_update Whether to allow capsule updates
  */
-void psp_rom_armor_init(bool allow_capsule_update);
+void psp_rom_armor_init(bool enforce, bool allow_capsule_update);
+bool psp_rom_armor_smm_direct_access(void);
 
 /* SMM handler for ROM Armor operations - called from APMC handler */
 uint32_t rom_armor_exec(uint8_t command, void *param);

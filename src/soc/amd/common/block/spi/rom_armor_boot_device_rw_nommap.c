@@ -50,13 +50,12 @@ static const struct region_device_ops spi_ops = {
 	.eraseat = spi_eraseat,
 };
 
-static const struct region_device spi_rw =
+static struct region_device spi_rw =
 	REGION_DEV_INIT(&spi_ops, 0, CONFIG_ROM_SIZE);
 
 static void boot_device_rw_init(void)
 {
 	const int bus = CONFIG_BOOT_DEVICE_SPI_FLASH_BUS;
-	const int cs = boot_device_spi_cs();
 
 	if (sfg_init_done == true)
 		return;
@@ -64,20 +63,29 @@ static void boot_device_rw_init(void)
 	/* Ensure any necessary setup is performed by the drivers. */
 	spi_init();
 
-	if (!spi_flash_probe(bus, cs, &sfg))
-		sfg_init_done = true;
+	if (spi_flash_probe(bus, boot_device_spi_cs(), &sfg))
+		return;
+
+	if (ENV_SMM) {
+		spi_rw.region.size = MIN(CONFIG_ROM_SIZE, sfg.size);
+		/* 3-byte addresses reach the first 16 MiB only. */
+		if (!CONFIG(SPI_FLASH_FORCE_4_BYTE_ADDR_MODE))
+			spi_rw.region.size = MIN(spi_rw.region.size, 16 * MiB);
+	}
+	sfg_init_done = true;
 }
 
 const struct region_device *boot_device_rw(void)
 {
 	if (ENV_SMM) {
-		/* Could return SPI drivers here, but that would increase SMM size.
-		 * ROM Armor is enforced right after SMM has been set up, so it's
-		 * unlikely that something need R/W access to SPI flash before it
-		 * is enforced.
-		 */
-		if (!psp_get_hsti_state_rom_armor_enforced())
-			return NULL;
+		if (!psp_get_hsti_state_rom_armor_enforced()) {
+			if (!CONFIG(SOC_AMD_COMMON_BLOCK_PSP_ROM_ARMOR_RUNTIME_OPTION) ||
+			    !psp_rom_armor_smm_direct_access())
+				return NULL;
+
+			boot_device_rw_init();
+			return sfg_init_done ? &spi_rw : NULL;
+		}
 
 		return &rom_armor_smm_rw;
 	} else if (ENV_RAMSTAGE) {
