@@ -637,7 +637,10 @@ int spi_flash_probe(unsigned int bus, unsigned int cs, struct spi_flash *flash)
 
 	if (CONFIG(SPI_FLASH_FORCE_4_BYTE_ADDR_MODE) && SPI_FIRST_STAGE) {
 		printk(BIOS_DEBUG, "SF: Entering 4-byte addressing mode\n");
-		spi_flash_cmd(&flash->spi, CMD_ENTER_4BYTE_ADDR_MODE, NULL, 0);
+		if (spi_flash_cmd(&flash->spi, CMD_ENTER_4BYTE_ADDR_MODE, NULL, 0)) {
+			printk(BIOS_ERR, "SF: Failed to enter 4-byte addressing mode\n");
+			return -1;
+		}
 	}
 
 	if (CONFIG(SPI_FLASH_EXIT_4_BYTE_ADDR_MODE) && SPI_FIRST_STAGE) {

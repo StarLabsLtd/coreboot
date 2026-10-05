@@ -118,7 +118,8 @@ extern struct region_device rom_armor_smm_rw;
  *
  * @param allow_capsule_update Whether to allow capsule updates
  */
-void psp_rom_armor_init(bool allow_capsule_update);
+void psp_rom_armor_init(bool enforce, bool allow_capsule_update);
+bool psp_rom_armor_smm_direct_access(void);
 
 /* SMM handler for ROM Armor operations - called from APMC handler */
 uint32_t rom_armor_exec(uint8_t command, void *param);
