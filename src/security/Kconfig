@@ -3,11 +3,11 @@
 config SECURITY_FAIL_CLOSED
 	bool "Stop boot when security protection fails"
 	help
-	  Stop boot if SMM finalization, GPIO locking or early DMA protection
-	  fails. With ASS, also stop if SPI write protection cannot be restored
-	  or the SPI BAR moves, refuse a variable store that cannot be read
-	  instead of starting an empty one, and return an error for a boot
-	  phase if a write or the memory overwrite lock fails there.
+	  Stop boot if SMM finalization, GPIO locking, early DMA protection or
+	  starting ROM Armor fails. With ASS, also stop if SPI write protection
+	  cannot be restored or the SPI BAR moves, refuse a variable store that
+	  cannot be read instead of starting an empty one, and return an error
+	  for a boot phase if a write or the memory overwrite lock fails there.
 	  Without this option, coreboot reports the failure and continues
 	  without claiming that the failed protection is active. For ASS, this
 	  is what stock EDK2 does. Checks and error reporting are enabled
