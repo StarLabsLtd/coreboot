@@ -213,6 +213,13 @@ struct region_device rom_armor_smm_rw =
  */
 static bool shutdown;
 static bool initialized;
+static bool init_attempted;
+static bool direct_access;
+
+bool psp_rom_armor_smm_direct_access(void)
+{
+	return direct_access;
+}
 
 uint32_t rom_armor_exec(uint8_t command, void *param)
 {
@@ -235,8 +242,22 @@ uint32_t rom_armor_exec(uint8_t command, void *param)
 	case ROM_ARMOR_APM_CMD_INIT: {
 		struct rom_armor_params_init *params = param;
 
-		if (initialized)
+		if (init_attempted)
 			return ROM_ARMOR_RET_FAILURE;
+		init_attempted = true;
+
+		if (params->allow_direct_flash) {
+			uint32_t state;
+
+			if (!CONFIG(SOC_AMD_COMMON_BLOCK_PSP_ROM_ARMOR_RUNTIME_OPTION) ||
+			    psp_get_hsti_state(&state) != CB_SUCCESS ||
+			    (state & HSTI_STATE_ROM_ARMOR_ENFORCED))
+				return ROM_ARMOR_RET_FAILURE;
+
+			boot_device_ro();
+			direct_access = true;
+			return ROM_ARMOR_RET_SUCCESS;
+		}
 
 		printk(BIOS_DEBUG, "%s: Init command received (capsule_update=%d)\n",
 		       __func__, params->capsule_update);
