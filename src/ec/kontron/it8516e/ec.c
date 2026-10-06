@@ -133,13 +133,17 @@ static void it8516e_set_fan_from_options(const config_t *const config,
 	u8 fan_max	= config->default_fan_max[fan_idx];
 
 	fanX_mode[3] = '1' + fan_idx;
-	fan_mode = get_uint_option(fanX_mode, fan_mode);
+	fan_mode =
+		get_uint_option_checked(fanX_mode, fan_mode,
+					OPTION_ENUM(0, IT8516E_MODE_AUTO, IT8516E_MODE_PWM,
+						    IT8516E_MODE_SPEED, IT8516E_MODE_THERMAL));
 	if (!fan_mode)
 		fan_mode = IT8516E_MODE_AUTO;
 	it8516e_set_fan_mode(fan_idx, fan_mode);
 
 	fanX_target[3] = '1' + fan_idx;
-	fan_target = get_uint_option(fanX_target, fan_target);
+	fan_target =
+		get_uint_option_checked(fanX_target, fan_target, OPTION_RANGE(0, UINT16_MAX));
 	switch (fan_mode) {
 	case IT8516E_MODE_AUTO:
 		printk(BIOS_DEBUG,
