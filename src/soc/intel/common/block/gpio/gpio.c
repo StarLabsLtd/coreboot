@@ -707,8 +707,6 @@ int gpio_lock_pads(const struct gpio_lock_config *pad_list, const size_t count)
 	}
 
 	if (CONFIG(SOC_INTEL_COMMON_BLOCK_GPIO_LOCK_USING_SBI) && !p2sb_unhide()) {
-		if (CONFIG(SECURITY_FAIL_CLOSED))
-			die("Unable to unhide P2SB for GPIO locking\n");
 		return -1;
 	}
 
@@ -718,8 +716,6 @@ int gpio_lock_pads(const struct gpio_lock_config *pad_list, const size_t count)
 	}
 
 	if (CONFIG(SOC_INTEL_COMMON_BLOCK_GPIO_LOCK_USING_SBI) && !p2sb_hide_checked()) {
-		if (CONFIG(SECURITY_FAIL_CLOSED))
-			die("Unable to hide P2SB after GPIO locking\n");
 		return -1;
 	}
 
