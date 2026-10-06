@@ -171,7 +171,7 @@ void set_power_limits(u8 power_limit_1_time,
 	limit.hi |= PKG_POWER_LIMIT_CLAMP;
 	limit.hi |= PKG_POWER_LIMIT_EN;
 
-	if (get_uint_option("pkg_power_limit_lock", 0)) {
+	if (get_uint_option_checked("pkg_power_limit_lock", 0, OPTION_BOOL)) {
 		limit.hi |= PKG_POWER_LIMIT_LOCK;
 		printk(BIOS_INFO, "Locking package power limits\n");
 	}
