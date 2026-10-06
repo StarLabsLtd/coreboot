@@ -26,10 +26,13 @@ static void soc_memory_init_params(FSP_M_CONFIG *m_cfg,
 	unsigned int i;
 	uint32_t cpu_id;
 
-	m_cfg->HyperThreading = get_uint_option("hyper_threading", CONFIG(FSP_HYPERTHREADING));
+	m_cfg->HyperThreading = get_uint_option_checked(
+		"hyper_threading", CONFIG(FSP_HYPERTHREADING), OPTION_BOOL);
 
-	bool igd_enabled = get_uint_option("igd_enabled", !CONFIG(SOC_INTEL_DISABLE_IGD))
-			&& is_devfn_enabled(SA_DEVFN_IGD);
+	bool igd_enabled = get_uint_option_checked("igd_enabled",
+						   !CONFIG(SOC_INTEL_DISABLE_IGD),
+						   OPTION_BOOL) &&
+			   is_devfn_enabled(SA_DEVFN_IGD);
 
 	/* Probe for no IGD and disable InternalGfx to prevent a crash in FSP-M. */
 	if (igd_enabled && pci_read_config16(SA_DEV_IGD, PCI_VENDOR_ID) == 0xffff) {
@@ -174,7 +177,7 @@ static void soc_memory_init_params(FSP_M_CONFIG *m_cfg,
 		m_cfg->VtdDisable = 1;
 	} else {
 		/* Enable VT-d support for QS platform */
-		m_cfg->VtdDisable = !get_uint_option("vtd", 1);
+		m_cfg->VtdDisable = !get_uint_option_checked("vtd", 1, OPTION_BOOL);
 		m_cfg->VtdIopEnable = 0x1;
 
 		if (m_cfg->InternalGfx) {
@@ -220,14 +223,16 @@ static void soc_memory_init_params(FSP_M_CONFIG *m_cfg,
 			m_cfg->CpuPcieRpEnableMask |= 1 << i;
 	}
 
-	m_cfg->TmeEnable = get_uint_option("intel_tme", CONFIG(INTEL_TME)) && is_tme_supported();
+	m_cfg->TmeEnable =
+		get_uint_option_checked("intel_tme", CONFIG(INTEL_TME), OPTION_BOOL) &&
+		is_tme_supported();
 
 	/* crashLog config */
 	m_cfg->CpuCrashLogDevice = CONFIG(SOC_INTEL_CRASHLOG) && is_devfn_enabled(SA_DEVFN_TMT);
 	m_cfg->CpuCrashLogEnable = m_cfg->CpuCrashLogDevice;
 
 	/* In-Band ECC configuration */
-	if (get_uint_option("ibecc_enable", config->ibecc.enable)) {
+	if (get_uint_option_checked("ibecc_enable", config->ibecc.enable, OPTION_BOOL)) {
 		m_cfg->Ibecc = true;
 		m_cfg->IbeccParity = !!config->ibecc.parity_en;
 		m_cfg->IbeccOperationMode = config->ibecc.mode;
