@@ -25,8 +25,8 @@ bool console_serial_enabled(void)
 			 * get_uint_option() is stubbed in separate verstage and
 			 * postcar and returns the CONSOLE_SERIAL fallback there.
 			 */
-			enabled = !!get_uint_option("serial_console",
-						    CONFIG(CONSOLE_SERIAL));
+			enabled = !!get_uint_option_checked("serial_console",
+							    CONFIG(CONSOLE_SERIAL), OPTION_BOOL);
 			cached = true;
 		}
 
