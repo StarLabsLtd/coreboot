@@ -306,7 +306,8 @@ bool cse_is_me_operational(void)
 bool cse_is_me_state_requested_enabled(void)
 {
 	const unsigned int me_state_default = CONFIG(CSE_DEFAULT_CFR_OPTION_STATE_DISABLED);
-	const unsigned int me_state = get_uint_option("me_state", me_state_default);
+	const unsigned int me_state =
+		get_uint_option_checked("me_state", me_state_default, OPTION_BOOL);
 
 	return me_state == 0;
 }
@@ -318,7 +319,7 @@ bool cse_is_me_enabled(void)
 
 bool cse_get_s0ix_enable_state(bool fallback)
 {
-	const bool enable = get_uint_option("s0ix_enable", fallback);
+	const bool enable = get_uint_option_checked("s0ix_enable", fallback, OPTION_BOOL);
 
 	if (!enable)
 		return false;
@@ -1435,11 +1436,15 @@ static void cse_set_state(struct device *dev)
 		return;
 	}
 
+	if (CONFIG(OPTION_BACKEND_NONE))
+		return;
+
 	/*
 	 * Check if the CMOS value "me_state" exists, if it doesn't, then
 	 * don't do anything.
 	 */
-	const unsigned int cmos_me_state = get_uint_option("me_state", UINT_MAX);
+	const unsigned int cmos_me_state =
+		get_uint_option_checked("me_state", UINT_MAX, OPTION_BOOL);
 
 	if (cmos_me_state == UINT_MAX)
 		return;
