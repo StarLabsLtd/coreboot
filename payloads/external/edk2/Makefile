@@ -208,6 +208,12 @@ endif
 # AMD_FTPM_ENABLE		= FALSE
 ifeq ($(CONFIG_AMD_CRB_FTPM),y)
 BUILD_STR += -D AMD_FTPM_ENABLE=TRUE
+# Match the digest bank of the imported coreboot events.
+ifeq ($(CONFIG_EDK2_REPO_CUSTOM),y)
+ifneq ($(TPM_HASH_MASK),)
+BUILD_STR += --pcd gEfiSecurityPkgTokenSpaceGuid.PcdTpm2HashMask=$(TPM_HASH_MASK)
+endif
+endif
 endif
 # TIMER_SUPPORT			= HPET
 ifeq ($(CONFIG_EDK2_USE_LAPIC_TIMER),y)
