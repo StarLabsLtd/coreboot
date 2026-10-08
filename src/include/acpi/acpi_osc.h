@@ -13,4 +13,8 @@
 /* Platform-Wide \_SB._OSC */
 #define OSC_SB_UUID			"0811b06e-4a27-44f9-8d60-3cbbc22e7b48"
 
+/* USB4 _OSC Control Field: USB, DisplayPort, PCIe and inter-domain. */
+#define OSC_USB_UUID			"23a0d13a-26ab-486c-9c5f-0ffa525a575a"
+#define OSC_USB_CONTROL_MASK		0x0f
+
 #endif /* __ACPI_ACPI_OSC_H__ */
