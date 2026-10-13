@@ -839,6 +839,7 @@ BOOT_STATE_INIT_ENTRY(BS_DEV_INIT, BS_ON_EXIT, parse_capsules, NULL);
 
 #endif
 
+#if !CONFIG(ASS)
 static void enable_capsule_smi(void *unused)
 {
 	uint32_t ret;
@@ -863,3 +864,4 @@ static void disable_capsule_smi_on_resume(void *unused)
 }
 
 BOOT_STATE_INIT_ENTRY(BS_OS_RESUME, BS_ON_ENTRY, disable_capsule_smi_on_resume, NULL);
+#endif
