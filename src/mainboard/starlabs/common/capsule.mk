@@ -41,12 +41,18 @@ starlabs-ordinary-regions := $(call strip_quotes,$(CONFIG_STARLABS_CAPSULE_REGIO
 
 ifneq ($(filter y,$(CONFIG_PAYLOAD_EDK2) $(CONFIG_PAYLOAD_EDIIE)),)
 ifeq ($(CONFIG_VBOOT),y)
-ifeq ($(EFI_CAPSULE_REGIONS),$(starlabs-ordinary-regions))
+# Both ordinary defaults can be carried over from a saved configuration.
+ifeq ($(EFI_CAPSULE_REGIONS),COREBOOT)
 EFI_CAPSULE_REGIONS := $(starlabs-rw-a-regions)
-else ifeq ($(EFI_CAPSULE_REGIONS),COREBOOT)
+else ifeq ($(EFI_CAPSULE_REGIONS),COREBOOT EC)
 EFI_CAPSULE_REGIONS := $(starlabs-rw-a-regions)
 endif
 else ifeq ($(EFI_CAPSULE_REGIONS),$(starlabs-rw-a-regions))
+EFI_CAPSULE_REGIONS := $(starlabs-ordinary-regions)
+else ifeq ($(CONFIG_STARLABS_VBOOT_RELEASE_POLICY):$(EFI_CAPSULE_REGIONS),y:COREBOOT)
+# Resolve saved ordinary defaults against the current EC selection.
+EFI_CAPSULE_REGIONS := $(starlabs-ordinary-regions)
+else ifeq ($(CONFIG_STARLABS_VBOOT_RELEASE_POLICY):$(EFI_CAPSULE_REGIONS),y:COREBOOT EC)
 EFI_CAPSULE_REGIONS := $(starlabs-ordinary-regions)
 endif
 endif
