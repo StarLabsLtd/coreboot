@@ -163,10 +163,17 @@ BUILD_STR += -D CAPSULE_EMBED_FMP_DXE=TRUE
 endif
 
 CAPSULE_GUID := $(call strip_quotes,$(CONFIG_DRIVERS_EFI_MAIN_FW_GUID))
+FIRMWARE_GUID := $(subst ",,$(CONFIG_DRIVERS_EFI_MAIN_FW_GUID))
 CAPSULE_REGIONS := $(call strip_quotes,$(CONFIG_DRIVERS_EFI_CAPSULE_REGIONS))
 COREBOOT_LOCALVERSION := $(call strip_quotes,$(CONFIG_LOCALVERSION))
 CAPSULE_LOCALVERSION := $(COREBOOT_LOCALVERSION)
 ifeq ($(CONFIG_STARLABS_VBOOT_RELEASE_POLICY)$(CONFIG_VBOOT),yy)
+ifneq ($(shell printf '%s' '$(CAPSULE_GUID)' | tr A-F a-f),$(shell printf '%s' '$(FIRMWARE_GUID)' | tr A-F a-f))
+$(error Star Labs VBOOT capsule GUID must match the configured firmware GUID)
+endif
+ifneq ($(CAPSULE_REGIONS),EC RW_NVRAM FW_MAIN_A RW_FWID_A VBLOCK_A)
+$(error Star Labs VBOOT capsules must update EC RW_NVRAM FW_MAIN_A RW_FWID_A VBLOCK_A)
+endif
 ifneq ($(CAPSULE_LOCALVERSION),$(COREBOOT_LOCALVERSION))
 $(error Star Labs VBOOT capsule version must match CONFIG_LOCALVERSION)
 endif
@@ -489,7 +496,10 @@ coreboot_capsule: $(EDK2_PATH)
 	test -f "$(CAPSULE_TRUSTED_PUBLIC_CERT_PATH)"
 	rmap_rom="$${COREBOOT_CAPSULE_OUT%.cap}.rmap.rom"; \
 	set -e; \
-	if [ -f "$(EDK2_APPEND_RMAP_MANIFEST)" ]; then \
+	if [ "$(CONFIG_STARLABS_VBOOT_RELEASE_POLICY)$(CONFIG_VBOOT)" = "yy" ]; then \
+		test -n "$(EDK2_APPEND_RMAP_MANIFEST)"; \
+		python3 "$(EDK2_APPEND_RMAP_MANIFEST)" -o "$$rmap_rom" $(foreach r,$(CAPSULE_REGIONS),-r $(r)) "$(COREBOOT_ROM)"; \
+	elif [ -f "$(EDK2_APPEND_RMAP_MANIFEST)" ]; then \
 		python3 "$(EDK2_APPEND_RMAP_MANIFEST)" -o "$$rmap_rom" $(foreach r,$(CAPSULE_REGIONS),-r $(r)) "$(COREBOOT_ROM)"; \
 	else \
 		cp "$(COREBOOT_ROM)" "$$rmap_rom"; \
@@ -531,4 +541,5 @@ coreboot_capsule: $(EDK2_PATH)
 		--firmware-volume "$(EDK2_CAPSULE_ARTIFACTS)/DXEFV.Fv" \
 		--guid "$(CAPSULE_GUID)" \
 		--embedded-drivers "$$embedded_driver_count" \
-		--fmp-module-dir "$(EDK2_CAPSULE_ARTIFACTS)/FmpDxe"
+		--fmp-module-dir "$(EDK2_CAPSULE_ARTIFACTS)/FmpDxe" \
+		$(if $(filter yy,$(CONFIG_STARLABS_VBOOT_RELEASE_POLICY)$(CONFIG_VBOOT)),$(foreach r,$(CAPSULE_REGIONS),--rmap-region "$(r)"))
