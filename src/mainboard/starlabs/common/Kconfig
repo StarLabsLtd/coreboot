@@ -55,6 +55,15 @@ config STARLABS_MEMORY_SETTINGS_VERSION
 
 menu "Star Labs Settings"
 
+config DAVE_MODE
+	bool "Enable DAVE mode"
+	depends on BOARD_STARLABS_ADL_HORIZON || BOARD_STARLABS_STARBOOK_ADL_N || \
+		   BOARD_STARLABS_STARBOOK_MTL || BOARD_STARLABS_STARBOOK_RPL_U || \
+		   BOARD_STARLABS_STARFIGHTER_MTL
+	select SECURITY_FAIL_CLOSED
+	help
+	  DAVE mode is the secure, locked-down variant.
+
 config BOOTMEDIA_SMM_BWP
 	bool
 	default y if SOC_INTEL_COMMON_BLOCK_SMM
