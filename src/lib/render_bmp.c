@@ -4,10 +4,12 @@
 #include <bootmode.h>
 #include <bootsplash.h>
 #include <bootstate.h>
+#include <cbmem.h>
 #include <console/console.h>
 #include <stdlib.h>
 #include <string.h>
 #include <symbols.h>
+#include <timestamp.h>
 
 #include "render_bmp.h"
 
@@ -21,6 +23,64 @@ static size_t calculate_blt_buffer_size(struct bmp_image_header *header)
 		return 0;
 
 	return pixels * sizeof(struct blt_pixel);
+}
+
+static struct lb_boot_splash boot_splash_handoff;
+static bool boot_splash_overwritten;
+
+const struct lb_boot_splash *bootsplash_get_handoff(void)
+{
+	return boot_splash_handoff.bmp_address ? &boot_splash_handoff : NULL;
+}
+
+static size_t retained_bmp_stride(uint32_t width, uint32_t height)
+{
+	const struct bmp_image_header header = { .PixelWidth = width, .BitPerPixel = 24 };
+	const size_t stride = bmp_row_stride(&header);
+
+	if (!height || stride > (1 * MiB - sizeof(header)) / height)
+		return 0;
+	return stride;
+}
+
+static struct bmp_image_header *retain_splash(const struct blt_pixel *blt,
+	uint32_t width, uint32_t height)
+{
+	const size_t stride = retained_bmp_stride(width, height);
+	const size_t size = sizeof(struct bmp_image_header) + stride * height;
+
+	if (!stride)
+		return NULL;
+
+	/* The payload reserves the retained bitmap by page. */
+	const size_t extent = ALIGN_UP(size, DYN_CBMEM_ALIGN_SIZE);
+	const struct cbmem_entry *entry = cbmem_entry_add(CBMEM_ID_BOOT_SPLASH, extent);
+
+	if (!entry || cbmem_entry_size(entry) < extent)
+		return NULL;
+
+	struct bmp_image_header *bmp = cbmem_entry_start(entry);
+	if (!bmp || !IS_ALIGNED((uintptr_t)bmp, DYN_CBMEM_ALIGN_SIZE))
+		return NULL;
+
+	*bmp = (struct bmp_image_header) {
+		.CharB = 'B', .CharM = 'M', .Size = size,
+		.ImageOffset = sizeof(*bmp), .HeaderSize = 40,
+		.PixelWidth = width, .PixelHeight = height, .Planes = 1, .BitPerPixel = 24,
+		.ImageSize = stride * height,
+	};
+	memset(bmp + 1, 0, bmp->ImageSize);
+	for (uint32_t y = 0; y < height; y++) {
+		uint8_t *dst = (uint8_t *)(bmp + 1) + y * stride;
+		const struct blt_pixel *src = blt + (height - y - 1) * width;
+
+		for (uint32_t x = 0; x < width; x++) {
+			*dst++ = src[x].Blue;
+			*dst++ = src[x].Green;
+			*dst++ = src[x].Red;
+		}
+	}
+	return bmp;
 }
 
 /*
@@ -377,32 +437,27 @@ struct logo_coordinates calculate_logo_coordinates(
 	return coords;
 }
 
-/*
- * Copies the logo to the framebuffer.
- *
- * framebuffer_base: The base address of the framebuffer.
- * bytes_per_scanline: The number of bytes per scanline in the framebuffer.
- * logo_buffer: The address of the logo data in BLT format.
- * logo_width: The width of the logo bitmap.
- * logo_height: The height of the logo bitmap.
- * dest_x: The destination x-coordinate in the framebuffer for rendering the logo.
- * dest_y: The destination y-coordinate in the framebuffer for rendering the logo.
- */
-static void copy_logo_to_framebuffer(
-	uintptr_t framebuffer_base, uint32_t bytes_per_scanline,
+static void copy_logo_to_framebuffer(const struct logo_config *config,
 	uintptr_t logo_buffer, uint32_t logo_width, uint32_t logo_height,
-	uint32_t dest_x, uint32_t dest_y)
+	struct logo_coordinates coords)
 {
-	size_t pixel_size = sizeof(struct blt_pixel);
-	size_t bytes_per_logo_line = logo_width * pixel_size;
-	uint8_t *framebuffer_offset = (uint8_t *)framebuffer_base + dest_y * bytes_per_scanline
-					 + dest_x * pixel_size;
-	uint8_t *dst_row_address = framebuffer_offset;
-	uint8_t *src_row_address = (uint8_t *)logo_buffer;
-	for (uint32_t i = 0; i < logo_height; i++) {
-		memcpy(dst_row_address, src_row_address, bytes_per_logo_line);
-		dst_row_address += bytes_per_scanline;
-		src_row_address += bytes_per_logo_line;
+	const size_t pixel_size = sizeof(struct blt_pixel);
+	uint8_t *framebuffer = (void *)config->framebuffer_base;
+
+	for (uint32_t y = 0; y < logo_height; y++) {
+		const struct blt_pixel *src = (const struct blt_pixel *)logo_buffer +
+			(size_t)y * logo_width;
+		struct blt_pixel *dst = (void *)(framebuffer +
+			((size_t)coords.y + y) * config->bytes_per_scanline + coords.x * pixel_size);
+
+		if (!config->framebuffer_rgbx) {
+			memcpy(dst, src, logo_width * pixel_size);
+			continue;
+		}
+
+		/* BLT and the retained BMP always store blue first. */
+		for (uint32_t x = 0; x < logo_width; x++)
+			dst[x] = (struct blt_pixel) { src[x].Red, src[x].Green, src[x].Blue, 0 };
 	}
 }
 
@@ -472,8 +527,9 @@ static int load_and_render_logo_to_framebuffer(
 	struct logo_config *config
 )
 {
+	int result = -1;
 	uintptr_t logo;
-	size_t logo_size;
+	size_t logo_size = 0;
 	size_t blt_size;
 	uintptr_t blt_buffer;
 	uint32_t logo_height, logo_width;
@@ -490,6 +546,7 @@ static int load_and_render_logo_to_framebuffer(
 	if (!logo || logo_size < sizeof(struct bmp_image_header)) {
 		printk(BIOS_ERR, "%s: BMP image (%zu) is less than expected minimum size (%zu).\n",
 				 __func__, logo_size, sizeof(struct bmp_image_header));
+		bmp_release_logo();
 		return -1;
 	}
 
@@ -534,19 +591,62 @@ static int load_and_render_logo_to_framebuffer(
 		}
 	}
 
-	if (logo_coords.x + logo_width > config->horizontal_resolution ||
-	    logo_coords.y + logo_height > config->vertical_resolution) {
+	if (logo_coords.x > config->horizontal_resolution ||
+	    logo_width > config->horizontal_resolution - logo_coords.x ||
+	    logo_coords.y > config->vertical_resolution ||
+	    logo_height > config->vertical_resolution - logo_coords.y) {
 		free((void *)blt_buffer);
 		bmp_release_logo();
 		return -1;
 	}
 
-	copy_logo_to_framebuffer(config->framebuffer_base, config->bytes_per_scanline, blt_buffer,
-				 logo_width, logo_height, logo_coords.x, logo_coords.y);
+	const bool retain = CONFIG(BOOT_SPLASH_HANDOFF) && logo_type == BOOTSPLASH_CENTER;
+	const struct bmp_image_header *bmp = NULL;
 
+	/* The source is no longer needed once decoded. */
 	bmp_release_logo();
+	if (retain) {
+		bmp = retain_splash((const void *)blt_buffer, logo_width, logo_height);
+		if (!bmp)
+			goto out;
 
-	return 0;
+		/* Clear the framebuffer before drawing the retained splash. */
+		memset((void *)config->framebuffer_base, 0,
+			(size_t)config->bytes_per_scanline * config->vertical_resolution);
+	}
+	/* Invalidate the handoff if another image covers the splash. */
+	const bool overlaps_primary = CONFIG(BOOT_SPLASH_HANDOFF) &&
+	    logo_type != BOOTSPLASH_CENTER &&
+	    boot_splash_handoff.bmp_address &&
+	    boot_splash_handoff.framebuffer_address == config->framebuffer_base &&
+	    logo_coords.x < boot_splash_handoff.image_offset_x + boot_splash_handoff.image_width &&
+	    logo_coords.x + logo_width > boot_splash_handoff.image_offset_x &&
+	    logo_coords.y < boot_splash_handoff.image_offset_y + boot_splash_handoff.image_height &&
+	    logo_coords.y + logo_height > boot_splash_handoff.image_offset_y;
+	copy_logo_to_framebuffer(config, blt_buffer, logo_width, logo_height, logo_coords);
+	if (retain) {
+		boot_splash_handoff = (struct lb_boot_splash) {
+			.tag = LB_TAG_BOOT_SPLASH, .size = sizeof(boot_splash_handoff),
+			.revision = LB_BOOT_SPLASH_REVISION,
+			.flags = LB_BOOT_SPLASH_FLAG_DISPLAYED | LB_BOOT_SPLASH_FLAG_BMP,
+			.framebuffer_address = config->framebuffer_base,
+			.image_offset_x = logo_coords.x, .image_offset_y = logo_coords.y,
+			.image_width = logo_width, .image_height = logo_height,
+			.bmp_address = (uintptr_t)bmp, .bmp_size = bmp->Size,
+		};
+	} else if (overlaps_primary) {
+		const struct cbmem_entry *entry = cbmem_entry_find(CBMEM_ID_BOOT_SPLASH);
+
+		boot_splash_handoff.bmp_address = 0;
+		boot_splash_overwritten = true;
+		if (entry)
+			cbmem_entry_remove(entry);
+	}
+
+	result = 0;
+out:
+	free((void *)blt_buffer);
+	return result;
 }
 
 /*
@@ -571,11 +671,42 @@ void render_logo_to_framebuffer(struct logo_config *config)
 			printk(BIOS_WARNING, "Framebuffer above 4GiB, skipping logo\n");
 			return;
 		}
+		const bool rgbx = fb->red_mask_pos == 0 && fb->blue_mask_pos == 16;
+		const bool bgrx = fb->red_mask_pos == 16 && fb->blue_mask_pos == 0;
+
+		if (fb->bits_per_pixel != 32 || (!rgbx && !bgrx) || fb->green_mask_pos != 8 ||
+		    fb->red_mask_size != 8 || fb->green_mask_size != 8 || fb->blue_mask_size != 8 ||
+		    (fb->reserved_mask_size &&
+		     (fb->reserved_mask_size != 8 || fb->reserved_mask_pos != 24))) {
+			printk(BIOS_WARNING, "CBFS Logo: Unsupported framebuffer pixel format\n");
+			return;
+		}
+		if (CONFIG(BOOT_SPLASH_HANDOFF) &&
+		    (fb->bytes_per_line % sizeof(struct blt_pixel) ||
+		     fb->bytes_per_line > UINT32_MAX / 8 ||
+		     (uint64_t)fb->bytes_per_line * fb->y_resolution > UINT32_MAX)) {
+			printk(BIOS_WARNING, "CBFS Logo: Unsupported framebuffer stride or span\n");
+			return;
+		}
+		config->framebuffer_rgbx = rgbx;
 		config->framebuffer_base = fb->physical_address;
 		config->horizontal_resolution = fb->x_resolution;
 		config->vertical_resolution = fb->y_resolution;
 		config->bytes_per_scanline = fb->bytes_per_line;
+		config->panel_orientation = fb->orientation;
 	}
+
+	if ((unsigned int)config->panel_orientation > LB_FB_ORIENTATION_RIGHT_UP) {
+		printk(BIOS_WARNING, "CBFS Logo: Invalid framebuffer orientation\n");
+		return;
+	}
+
+	if (!config->framebuffer_base ||
+	    !config->horizontal_resolution || !config->vertical_resolution ||
+	    !config->bytes_per_scanline ||
+	    config->vertical_resolution >
+		(UINTPTR_MAX - config->framebuffer_base) / config->bytes_per_scanline)
+		return;
 
 	/* Ensure bytes_per_scanline is sufficient for the horizontal resolution */
 	const uint64_t min_scanline_bytes = (uint64_t)config->horizontal_resolution *
@@ -590,9 +721,8 @@ void render_logo_to_framebuffer(struct logo_config *config)
 	}
 
 	/*
-	 * Note: Intel SoC platforms validate their framebuffer geometry earlier
-	 * in cb_logo.c. For non-Intel architectures (e.g., ARM/ARM64) using
-	 * memlayout, we validate the footprint against the linker region size.
+	 * Architectures with a linker-defined framebuffer additionally bound its
+	 * footprint to that region.
 	 */
 #if CONFIG(ARCH_ARM) || CONFIG(ARCH_ARM64)
 	const uint64_t required_fb_size = (uint64_t)config->vertical_resolution *
@@ -651,9 +781,31 @@ void render_logo_to_framebuffer(struct logo_config *config)
 	}
 }
 
+__weak void platform_get_logo_config(struct logo_config *config) { }
+
+void bootsplash_render_primary(void)
+{
+	struct logo_config logo = { 0 };
+
+	if (!CONFIG(BMP_LOGO) || !CONFIG(BOOT_SPLASH_HANDOFF) ||
+	    bootsplash_get_handoff() || boot_splash_overwritten)
+		return;
+	platform_get_logo_config(&logo);
+	render_logo_to_framebuffer(&logo);
+	if (bootsplash_get_handoff())
+		timestamp_add_now(TS_FIRMWARE_SPLASH_RENDERED);
+}
+
+static void render_primary_logo(void *argument)
+{
+	bootsplash_render_primary();
+}
+
 static void release_logo(void *arg_unused)
 {
 	bmp_release_logo();
 }
 
 BOOT_STATE_INIT_ENTRY(BS_PAYLOAD_LOAD, BS_ON_EXIT, release_logo, NULL);
+
+BOOT_STATE_INIT_ENTRY(BS_POST_DEVICE, BS_ON_EXIT, render_primary_logo, NULL);
