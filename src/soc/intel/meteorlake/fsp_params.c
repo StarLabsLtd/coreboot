@@ -864,6 +864,10 @@ void platform_fsp_silicon_init_params_cb(FSPS_UPD *supd)
 	arch_silicon_init_params(s_arch_cfg);
 	soc_silicon_init_params(s_cfg, config);
 	mainboard_silicon_init_params(s_cfg);
+
+	/* Use normal orientation for external displays when the lid is closed. */
+	if (CONFIG(BMP_LOGO) && !CONFIG(USE_COREBOOT_FOR_BMP_RENDERING) && !s_cfg->LidStatus)
+		config->common_soc_config.panel_orientation = LB_FB_ORIENTATION_NORMAL;
 }
 
 /*
@@ -910,18 +914,6 @@ __weak void mainboard_silicon_init_params(FSP_S_CONFIG *s_cfg)
 void soc_load_logo_by_fsp(FSPS_UPD *supd)
 {
 	struct soc_intel_common_config *config = chip_get_common_soc_structure();
-	FSP_S_CONFIG *s_cfg = &supd->FspsConfig;
-
-	/*
-	 * Adjusts panel orientation for external display when the lid is closed.
-	 *
-	 * When the lid is closed (LidStatus == 0), indicating the onboard display is inactive,
-	 * this function forces the panel orientation to normal. This ensures proper display
-	 * on an external monitor, as rotated orientations are typically not suitable in
-	 * such state.
-	 */
-	if (s_cfg->LidStatus == 0)
-		config->panel_orientation = LB_FB_ORIENTATION_NORMAL;
 
 	fsp_load_and_convert_bmp_to_gop_blt(&supd->FspsConfig.LogoPtr,
 			 &supd->FspsConfig.LogoSize,
