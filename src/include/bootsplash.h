@@ -182,6 +182,10 @@ const char *bmp_logo_filename(void);
 void *bmp_load_logo(size_t *logo_size);
 void *bmp_load_logo_by_type(enum bootsplash_type type, size_t *logo_size);
 void bmp_release_logo(void);
+void bootsplash_render_primary(void);
+/* Set the late splash's logo alignment and footer bottom margin. */
+void platform_get_logo_config(struct logo_config *config);
+const struct lb_boot_splash *bootsplash_get_handoff(void);
 /*
  * Platform specific callbacks for power-off handling.
  *
