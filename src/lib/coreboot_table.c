@@ -156,7 +156,9 @@ static void lb_framebuffer(struct lb_header *header)
 	framebuffer->tag = LB_TAG_FRAMEBUFFER;
 	framebuffer->size = sizeof(*framebuffer);
 
-	if (CONFIG(BOOTSPLASH)) {
+	if (CONFIG(BOOTSPLASH) &&
+	    !(CONFIG(BMP_LOGO) && CONFIG(BOOT_SPLASH_HANDOFF) &&
+	      bootsplash_get_handoff())) {
 		if ((uintptr_t)framebuffer->physical_address != framebuffer->physical_address) {
 			printk(BIOS_WARNING, "Framebuffer above 4GiB, skipping bootsplash\n");
 			return;
@@ -610,6 +612,12 @@ static uintptr_t write_coreboot_table(uintptr_t rom_table_end)
 	lb_record_version_timestamp(head);
 	/* Record our framebuffer */
 	lb_framebuffer(head);
+	if (CONFIG(BMP_LOGO) && CONFIG(BOOT_SPLASH_HANDOFF)) {
+		const struct lb_boot_splash *splash = bootsplash_get_handoff();
+
+		if (splash)
+			memcpy(lb_new_record(head), splash, sizeof(*splash));
+	}
 
 	/* Record our GPIO settings (ChromeOS specific) */
 	if (CONFIG(CHROMEOS))
@@ -679,6 +687,10 @@ void *write_tables(void)
 	uintptr_t cbtable_end;
 	size_t cbtable_size;
 	const size_t max_table_size = COREBOOT_TABLE_SIZE;
+
+	/* Retry before later CBMEM entries can prevent releasing the bitmap. */
+	if (CONFIG(BMP_LOGO) && CONFIG(BOOT_SPLASH_HANDOFF))
+		bootsplash_render_primary();
 
 	cbtable_start = (uintptr_t)cbmem_add(CBMEM_ID_CBTABLE, max_table_size);
 
