@@ -10,6 +10,7 @@ void power_on_aoac_device(unsigned int dev)
 {
 	uint8_t byte = aoac_read8(AOAC_DEV_D3_CTL(dev));
 	byte |= FCH_AOAC_PWR_ON_DEV;
+	byte &= ~FCH_AOAC_IS_SW_CONTROL;
 	byte &= ~FCH_AOAC_TARGET_DEVICE_STATE;
 	byte |= FCH_AOAC_D0_INITIALIZED;
 	aoac_write8(AOAC_DEV_D3_CTL(dev), byte);
