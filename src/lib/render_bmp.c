@@ -4,10 +4,12 @@
 #include <bootmode.h>
 #include <bootsplash.h>
 #include <bootstate.h>
+#include <cbmem.h>
 #include <console/console.h>
 #include <stdlib.h>
 #include <string.h>
 #include <symbols.h>
+#include <timestamp.h>
 
 #include "render_bmp.h"
 
@@ -21,6 +23,64 @@ static size_t calculate_blt_buffer_size(struct bmp_image_header *header)
 		return 0;
 
 	return pixels * sizeof(struct blt_pixel);
+}
+
+static struct lb_boot_splash boot_splash_handoff;
+static bool boot_splash_overwritten;
+
+const struct lb_boot_splash *bootsplash_get_handoff(void)
+{
+	return boot_splash_handoff.bmp_address ? &boot_splash_handoff : NULL;
+}
+
+static size_t retained_bmp_stride(uint32_t width, uint32_t height)
+{
+	const struct bmp_image_header header = { .PixelWidth = width, .BitPerPixel = 24 };
+	const size_t stride = bmp_row_stride(&header);
+
+	if (!height || stride > (1 * MiB - sizeof(header)) / height)
+		return 0;
+	return stride;
+}
+
+static struct bmp_image_header *retain_splash(const struct blt_pixel *blt,
+	uint32_t width, uint32_t height)
+{
+	const size_t stride = retained_bmp_stride(width, height);
+	const size_t size = sizeof(struct bmp_image_header) + stride * height;
+
+	if (!stride)
+		return NULL;
+
+	/* Whole pages put the entry in CBMEM's large region, which starts it on a page. */
+	const size_t extent = ALIGN_UP(size, DYN_CBMEM_ALIGN_SIZE);
+	const struct cbmem_entry *entry = cbmem_entry_add(CBMEM_ID_BOOT_SPLASH, extent);
+
+	if (!entry || cbmem_entry_size(entry) < extent)
+		return NULL;
+
+	struct bmp_image_header *bmp = cbmem_entry_start(entry);
+	if (!bmp || !IS_ALIGNED((uintptr_t)bmp, DYN_CBMEM_ALIGN_SIZE))
+		return NULL;
+
+	*bmp = (struct bmp_image_header) {
+		.CharB = 'B', .CharM = 'M', .Size = size,
+		.ImageOffset = sizeof(*bmp), .HeaderSize = 40,
+		.PixelWidth = width, .PixelHeight = height, .Planes = 1, .BitPerPixel = 24,
+		.ImageSize = stride * height,
+	};
+	memset(bmp + 1, 0, bmp->ImageSize);
+	for (uint32_t y = 0; y < height; y++) {
+		uint8_t *dst = (uint8_t *)(bmp + 1) + y * stride;
+		const struct blt_pixel *src = blt + (height - y - 1) * width;
+
+		for (uint32_t x = 0; x < width; x++) {
+			*dst++ = src[x].Blue;
+			*dst++ = src[x].Green;
+			*dst++ = src[x].Red;
+		}
+	}
+	return bmp;
 }
 
 /*
@@ -470,6 +530,7 @@ static int load_and_render_logo_to_framebuffer(
 	struct logo_config *config
 )
 {
+	int result = -1;
 	uintptr_t logo;
 	size_t logo_size = 0;
 	size_t blt_size;
@@ -542,12 +603,61 @@ static int load_and_render_logo_to_framebuffer(
 		return -1;
 	}
 
-	copy_logo_to_framebuffer(config, blt_buffer, logo_width, logo_height, logo_coords);
+	const bool retain = CONFIG(BOOT_SPLASH_HANDOFF) && logo_type == BOOTSPLASH_CENTER;
+	const struct bmp_image_header *bmp = NULL;
 
+	/*
+	 * CBMEM can only remove its newest entry, so release the source logo
+	 * before adding the retained bitmap.
+	 */
 	bmp_release_logo();
-	free((void *)blt_buffer);
+	if (retain) {
+		bmp = retain_splash((const void *)blt_buffer, logo_width, logo_height);
+		if (!bmp)
+			goto out;
 
-	return 0;
+		/*
+		 * Clear the screen first, so nothing drawn earlier remains beside
+		 * the splash the record describes.
+		 */
+		memset((void *)config->framebuffer_base, 0,
+			(size_t)config->bytes_per_scanline * config->vertical_resolution);
+	}
+	/* Invalidate the handoff if another image covers the splash. */
+	const bool overlaps_primary = CONFIG(BOOT_SPLASH_HANDOFF) &&
+	    logo_type != BOOTSPLASH_CENTER &&
+	    boot_splash_handoff.bmp_address &&
+	    boot_splash_handoff.framebuffer_address == config->framebuffer_base &&
+	    logo_coords.x <
+		boot_splash_handoff.image_offset_x + boot_splash_handoff.image_width &&
+	    logo_coords.x + logo_width > boot_splash_handoff.image_offset_x &&
+	    logo_coords.y <
+		boot_splash_handoff.image_offset_y + boot_splash_handoff.image_height &&
+	    logo_coords.y + logo_height > boot_splash_handoff.image_offset_y;
+	copy_logo_to_framebuffer(config, blt_buffer, logo_width, logo_height, logo_coords);
+	if (retain) {
+		boot_splash_handoff = (struct lb_boot_splash) {
+			.tag = LB_TAG_BOOT_SPLASH, .size = sizeof(boot_splash_handoff),
+			.revision = LB_BOOT_SPLASH_REVISION,
+			.flags = LB_BOOT_SPLASH_FLAG_DISPLAYED | LB_BOOT_SPLASH_FLAG_BMP,
+			.framebuffer_address = config->framebuffer_base,
+			.image_offset_x = logo_coords.x, .image_offset_y = logo_coords.y,
+			.image_width = logo_width, .image_height = logo_height,
+			.bmp_address = (uintptr_t)bmp, .bmp_size = bmp->Size,
+		};
+	} else if (overlaps_primary) {
+		const struct cbmem_entry *entry = cbmem_entry_find(CBMEM_ID_BOOT_SPLASH);
+
+		boot_splash_handoff.bmp_address = 0;
+		boot_splash_overwritten = true;
+		if (entry)
+			cbmem_entry_remove(entry);
+	}
+
+	result = 0;
+out:
+	free((void *)blt_buffer);
+	return result;
 }
 
 /*
@@ -584,6 +694,19 @@ void render_logo_to_framebuffer(struct logo_config *config)
 			       "CBFS Logo: Unsupported framebuffer pixel format\n");
 			return;
 		}
+		/*
+		 * A payload must be able to work out the pixels per line as
+		 * bytes_per_line * 8 / bits_per_pixel and the framebuffer size as
+		 * bytes_per_line * y_resolution from this record in 32 bits.
+		 */
+		if (CONFIG(BOOT_SPLASH_HANDOFF) &&
+		    (fb->bytes_per_line % sizeof(struct blt_pixel) ||
+		     fb->bytes_per_line > UINT32_MAX / 8 ||
+		     (uint64_t)fb->bytes_per_line * fb->y_resolution > UINT32_MAX)) {
+			printk(BIOS_WARNING,
+			       "CBFS Logo: Unsupported framebuffer stride or span\n");
+			return;
+		}
 		config->framebuffer_rgbx = rgbx;
 		config->framebuffer_base = fb->physical_address;
 		config->horizontal_resolution = fb->x_resolution;
@@ -617,9 +740,11 @@ void render_logo_to_framebuffer(struct logo_config *config)
 	}
 
 	/*
-	 * Note: Intel SoC platforms validate their framebuffer geometry earlier
-	 * in cb_logo.c. For non-Intel architectures (e.g., ARM/ARM64) using
-	 * memlayout, we validate the footprint against the linker region size.
+	 * Note: cb_logo.c and fsp_report_framebuffer_info() check FSP's framebuffer
+	 * geometry against its allocation. The coreboot table records no framebuffer
+	 * size, so other x86 framebuffers cannot be checked here. For non-Intel
+	 * architectures (e.g., ARM/ARM64) using memlayout, we validate the footprint
+	 * against the linker region size.
 	 */
 #if CONFIG(ARCH_ARM) || CONFIG(ARCH_ARM64)
 	const uint64_t required_fb_size = (uint64_t)config->vertical_resolution *
@@ -678,9 +803,31 @@ void render_logo_to_framebuffer(struct logo_config *config)
 	}
 }
 
+__weak void platform_get_logo_config(struct logo_config *config) { }
+
+void bootsplash_render_primary(void)
+{
+	struct logo_config logo = { 0 };
+
+	if (!CONFIG(BOOT_SPLASH_HANDOFF) || bootsplash_get_handoff() ||
+	    boot_splash_overwritten)
+		return;
+	platform_get_logo_config(&logo);
+	render_logo_to_framebuffer(&logo);
+	if (bootsplash_get_handoff())
+		timestamp_add_now(TS_FIRMWARE_SPLASH_RENDERED);
+}
+
+static void render_primary_logo(void *argument)
+{
+	bootsplash_render_primary();
+}
+
 static void release_logo(void *arg_unused)
 {
 	bmp_release_logo();
 }
 
 BOOT_STATE_INIT_ENTRY(BS_PAYLOAD_LOAD, BS_ON_EXIT, release_logo, NULL);
+
+BOOT_STATE_INIT_ENTRY(BS_POST_DEVICE, BS_ON_EXIT, render_primary_logo, NULL);
