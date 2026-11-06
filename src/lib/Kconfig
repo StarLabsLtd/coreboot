@@ -177,7 +177,6 @@ config BOOT_SPLASH_HANDOFF
 	bool "Retain the displayed BMP for the payload"
 	depends on BMP_LOGO && LINEAR_FRAMEBUFFER
 	depends on !USE_COREBOOT_FOR_BMP_RENDERING && !PLATFORM_USES_FSP1_1
-	depends on !PLATFORM_USES_FSP2_0
 	default n
 	help
 	  Render the configured BMP after device resource assignment using the
