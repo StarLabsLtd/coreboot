@@ -28,6 +28,7 @@
 /* Finalization result bits when the fixed EFI variable service is enabled. */
 #define APM_FINALIZE_OTHER_ERROR	1
 #define APM_FINALIZE_EFI_ERROR		2
+#define APM_FINALIZE_REBOOT_REQUIRED	4
 #define APM_CNT_LEGACY		0xcc
 #define APM_CNT_EFI_VARIABLE_SERVICE	EFI_VARIABLE_SERVICE_APM_CMD
 #define APM_CNT_ROM_ARMOR	0xea
