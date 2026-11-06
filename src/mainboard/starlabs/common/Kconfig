@@ -2,6 +2,12 @@
 
 if VENDOR_STARLABS
 
+config BMP_LOGO
+	default y if PAYLOAD_EDK2 && USE_BLOBS
+
+config BMP_LOGO_FILE_NAME
+	default "3rdparty/blobs/mainboard/starlabs/Logo.bmp" if USE_BLOBS
+
 config EDK2_BOOTSPLASH_FILE
 	string
 	default "3rdparty/blobs/mainboard/starlabs/Logo.bmp"
