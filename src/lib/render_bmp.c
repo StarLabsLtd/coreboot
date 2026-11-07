@@ -44,7 +44,7 @@ static size_t retained_bmp_stride(uint32_t width, uint32_t height)
 }
 
 static struct bmp_image_header *retain_splash(const struct blt_pixel *blt,
-	uint32_t width, uint32_t height)
+	uint32_t width, uint32_t height, unsigned int scale)
 {
 	const size_t stride = retained_bmp_stride(width, height);
 	const size_t size = sizeof(struct bmp_image_header) + stride * height;
@@ -72,12 +72,12 @@ static struct bmp_image_header *retain_splash(const struct blt_pixel *blt,
 	memset(bmp + 1, 0, bmp->ImageSize);
 	for (uint32_t y = 0; y < height; y++) {
 		uint8_t *dst = (uint8_t *)(bmp + 1) + y * stride;
-		const struct blt_pixel *src = blt + (height - y - 1) * width;
+		const struct blt_pixel *src = blt + ((height - y - 1) / scale) * (width / scale);
 
 		for (uint32_t x = 0; x < width; x++) {
-			*dst++ = src[x].Blue;
-			*dst++ = src[x].Green;
-			*dst++ = src[x].Red;
+			*dst++ = src[x / scale].Blue;
+			*dst++ = src[x / scale].Green;
+			*dst++ = src[x / scale].Red;
 		}
 	}
 	return bmp;
@@ -439,25 +439,30 @@ struct logo_coordinates calculate_logo_coordinates(
 
 static void copy_logo_to_framebuffer(const struct logo_config *config,
 	uintptr_t logo_buffer, uint32_t logo_width, uint32_t logo_height,
-	struct logo_coordinates coords)
+	unsigned int scale, struct logo_coordinates coords)
 {
 	const size_t pixel_size = sizeof(struct blt_pixel);
 	uint8_t *framebuffer = (void *)config->framebuffer_base;
 
 	for (uint32_t y = 0; y < logo_height; y++) {
 		const struct blt_pixel *src = (const struct blt_pixel *)logo_buffer +
-			(size_t)y * logo_width;
+			(size_t)(y / scale) * (logo_width / scale);
 		struct blt_pixel *dst = (void *)(framebuffer +
 			((size_t)coords.y + y) * config->bytes_per_scanline + coords.x * pixel_size);
 
-		if (!config->framebuffer_rgbx) {
+		if (scale == 1 && !config->framebuffer_rgbx) {
 			memcpy(dst, src, logo_width * pixel_size);
 			continue;
 		}
 
-		/* BLT and the retained BMP always store blue first. */
-		for (uint32_t x = 0; x < logo_width; x++)
-			dst[x] = (struct blt_pixel) { src[x].Red, src[x].Green, src[x].Blue, 0 };
+		for (uint32_t x = 0; x < logo_width; x++) {
+			struct blt_pixel pixel = src[x / scale];
+
+			/* BLT and the retained BMP always store blue first. */
+			if (config->framebuffer_rgbx)
+				pixel = (struct blt_pixel) { pixel.Red, pixel.Green, pixel.Blue, 0 };
+			dst[x] = pixel;
+		}
 	}
 }
 
@@ -514,6 +519,27 @@ static void get_logo_layout(
 	}
 }
 
+/* Reduce a double-density BLT in place, averaging each 2x2 pixel block. */
+static void halve_logo_blt(struct blt_pixel *pixels, uint32_t width, uint32_t height)
+{
+	for (uint32_t y = 0; y < height / 2; y++) {
+		for (uint32_t x = 0; x < width / 2; x++) {
+			const struct blt_pixel *top = pixels + y * 2 * width + x * 2;
+			const struct blt_pixel *bottom = top + width;
+			struct blt_pixel pixel = {
+				.Blue = (top[0].Blue + top[1].Blue + bottom[0].Blue +
+					bottom[1].Blue) / 4,
+				.Green = (top[0].Green + top[1].Green + bottom[0].Green +
+					bottom[1].Green) / 4,
+				.Red = (top[0].Red + top[1].Red + bottom[0].Red +
+					bottom[1].Red) / 4,
+			};
+
+			pixels[y * (width / 2) + x] = pixel;
+		}
+	}
+}
+
 /*
  * Loads, converts, and renders a BMP logo to the framebuffer.
  *
@@ -537,6 +563,7 @@ static int load_and_render_logo_to_framebuffer(
 	enum fw_splash_horizontal_alignment halignment;
 	enum fw_splash_vertical_alignment valignment;
 	uint8_t logo_bottom_margin;
+	unsigned int scale = 1;
 
 	if (!config)
 		return -1;
@@ -557,20 +584,58 @@ static int load_and_render_logo_to_framebuffer(
 		return -1;
 	}
 
+	const bool sideways = config->panel_orientation == LB_FB_ORIENTATION_LEFT_UP ||
+		config->panel_orientation == LB_FB_ORIENTATION_RIGHT_UP;
+	const uint32_t display_width = sideways ? config->vertical_resolution :
+		config->horizontal_resolution;
+	const uint32_t display_height = sideways ? config->horizontal_resolution :
+		config->vertical_resolution;
+	const bool hidpi = display_width > 1920 && display_height > 1080;
+
+	if (CONFIG(BMP_LOGO_HIDPI) && logo_type == BOOTSPLASH_CENTER) {
+		if (logo_width % 2 || logo_height % 2)
+			goto out;
+		if (!hidpi) {
+			halve_logo_blt((void *)blt_buffer, logo_width, logo_height);
+			logo_width /= 2;
+			logo_height /= 2;
+		}
+	}
+
 	if (logo_width > config->horizontal_resolution ||
 	    logo_height > config->vertical_resolution) {
 		printk(BIOS_ERR, "%s: Logo (%ux%u) exceeds display resolution (%ux%u).\n",
 		       __func__, logo_width, logo_height,
 		       config->horizontal_resolution, config->vertical_resolution);
-		free((void *)blt_buffer);
-		bmp_release_logo();
-		return -1;
+		goto out;
 	}
 
 	get_logo_layout(logo_type, config, &halignment, &valignment, &logo_bottom_margin);
 
 	logo_coords = calculate_logo_coordinates(config->horizontal_resolution,
 		 config->vertical_resolution, logo_width, logo_height, halignment, valignment);
+
+	/* Enlarge the primary on HiDPI only when the retained BMP fits. */
+	if (CONFIG(BOOT_SPLASH_HANDOFF) && logo_type == BOOTSPLASH_CENTER &&
+	    !CONFIG(BMP_LOGO_HIDPI) && hidpi &&
+	    logo_width <= config->horizontal_resolution / 2 &&
+	    logo_height <= config->vertical_resolution / 2 &&
+	    retained_bmp_stride(logo_width * 2, logo_height * 2)) {
+		struct logo_coordinates scaled_coords = calculate_logo_coordinates(
+			config->horizontal_resolution, config->vertical_resolution,
+			logo_width * 2, logo_height * 2, halignment, valignment);
+
+		if (scaled_coords.x <= config->horizontal_resolution &&
+		    scaled_coords.y <= config->vertical_resolution &&
+		    logo_width * 2 <= config->horizontal_resolution - scaled_coords.x &&
+		    logo_height * 2 <= config->vertical_resolution - scaled_coords.y) {
+			scale = 2;
+			logo_coords = scaled_coords;
+		}
+	}
+
+	logo_width *= scale;
+	logo_height *= scale;
 
 	if (logo_bottom_margin) {
 		switch (config->panel_orientation) {
@@ -595,9 +660,7 @@ static int load_and_render_logo_to_framebuffer(
 	    logo_width > config->horizontal_resolution - logo_coords.x ||
 	    logo_coords.y > config->vertical_resolution ||
 	    logo_height > config->vertical_resolution - logo_coords.y) {
-		free((void *)blt_buffer);
-		bmp_release_logo();
-		return -1;
+		goto out;
 	}
 
 	const bool retain = CONFIG(BOOT_SPLASH_HANDOFF) && logo_type == BOOTSPLASH_CENTER;
@@ -606,7 +669,7 @@ static int load_and_render_logo_to_framebuffer(
 	/* The source is no longer needed once decoded. */
 	bmp_release_logo();
 	if (retain) {
-		bmp = retain_splash((const void *)blt_buffer, logo_width, logo_height);
+		bmp = retain_splash((const void *)blt_buffer, logo_width, logo_height, scale);
 		if (!bmp)
 			goto out;
 
@@ -623,7 +686,7 @@ static int load_and_render_logo_to_framebuffer(
 	    logo_coords.x + logo_width > boot_splash_handoff.image_offset_x &&
 	    logo_coords.y < boot_splash_handoff.image_offset_y + boot_splash_handoff.image_height &&
 	    logo_coords.y + logo_height > boot_splash_handoff.image_offset_y;
-	copy_logo_to_framebuffer(config, blt_buffer, logo_width, logo_height, logo_coords);
+	copy_logo_to_framebuffer(config, blt_buffer, logo_width, logo_height, scale, logo_coords);
 	if (retain) {
 		boot_splash_handoff = (struct lb_boot_splash) {
 			.tag = LB_TAG_BOOT_SPLASH, .size = sizeof(boot_splash_handoff),
@@ -645,6 +708,7 @@ static int load_and_render_logo_to_framebuffer(
 
 	result = 0;
 out:
+	bmp_release_logo();
 	free((void *)blt_buffer);
 	return result;
 }
