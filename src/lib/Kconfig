@@ -173,6 +173,21 @@ config BMP_LOGO
 	  BMP file only. The uncompressed size can be up to 1 MB. The logo can
 	  be compressed based on either `BMP_LOGO_COMPRESS_*` configs (default LZMA).
 
+config BMP_LOGO_HIDPI
+	bool "Boot logo artwork is double density"
+	depends on BMP_LOGO
+	depends on !HAVE_CUSTOM_BMP_LOGO || BOOT_SPLASH_HANDOFF || \
+		USE_COREBOOT_FOR_BMP_RENDERING || \
+		(!PLATFORM_USES_FSP1_1 && !PLATFORM_USES_FSP2_0)
+	help
+	  Select this for artwork rendered at twice its normal display size.
+	  Such images must have even dimensions. Display them at native size
+	  on displays larger than 1920x1080 in both dimensions, measured in
+	  the logo's orientation, and halve them on other displays. When the
+	  logo is given to FSP, the build halves the configured image before
+	  packaging it. Only the main logo is scaled; the low-battery,
+	  off-mode charging and footer logos are not.
+
 config BOOT_SPLASH_HANDOFF
 	bool "Retain the displayed BMP for the payload"
 	depends on BMP_LOGO && LINEAR_FRAMEBUFFER

@@ -473,6 +473,23 @@ endef
 
 ifneq ($(CONFIG_HAVE_CUSTOM_BMP_LOGO),y)
 $(eval $(call add_bmp_logo_file_to_cbfs,CONFIG_BMP_LOGO,logo.bmp,CONFIG_BMP_LOGO_FILE_NAME))
+
+# FSP is given the logo before the display size is known, so package it at normal density.
+ifeq ($(CONFIG_BMP_LOGO_HIDPI),y)
+ifeq ($(CONFIG_BOOT_SPLASH_HANDOFF)$(CONFIG_USE_COREBOOT_FOR_BMP_RENDERING),)
+ifneq ($(filter y,$(CONFIG_PLATFORM_USES_FSP1_1) $(CONFIG_PLATFORM_USES_FSP2_0)),)
+$(obj)/fsp-logo.bmp: $(logo.bmp-file) $(KCONFIG_AUTOCONFIG)
+	@printf "    CONVERT    %s\n" "$@"
+	@parity=$$(convert -ping "$<" -format '%[fx:w%2+h%2]' info:) || exit 1; \
+		test "$$parity" = 0 || \
+		{ printf '%s\n' 'Double-density boot logo requires even dimensions' >&2; \
+		  exit 1; }
+	convert "$<" -filter box -resize 50% -type TrueColor "BMP3:$@"
+
+logo.bmp-file := $(obj)/fsp-logo.bmp
+endif
+endif
+endif
 endif
 
 $(eval $(call add_bmp_logo_file_to_cbfs,CONFIG_PLATFORM_HAS_LOW_BATTERY_INDICATOR, \
