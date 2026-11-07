@@ -50,3 +50,12 @@ ass-capsule-test-srcs += src/commonlib/region.c
 ass-capsule-test-srcs += $(ass-dir)/capsule.c
 ass-capsule-test-cflags += -I tests/drivers/ass/include -I $(ass-dir) \
 	$(ass-edk2-cflags)
+
+vbnv-test-2lib := $(abspath $(VBOOT_SOURCE))/firmware/2lib
+tests-y += vbnv-flash-redundant-test
+vbnv-flash-redundant-test-srcs += tests/drivers/vbnv-flash.c src/commonlib/region.c \
+	tests/stubs/console.c $(vbnv-test-2lib)/2nvstorage.c \
+	$(vbnv-test-2lib)/2crc8.c
+vbnv-flash-redundant-test-cflags += -I tests/drivers/vbnv-flash-include \
+	-I $(vbnv-test-2lib)/include
+vbnv-flash-redundant-test-config += CONFIG_ROM_SIZE=0x2000
