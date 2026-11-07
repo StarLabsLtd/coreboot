@@ -162,11 +162,6 @@ ifeq ($(CONFIG_DRIVERS_EFI_CAPSULE_EMBED_FMP_DXE),y)
 BUILD_STR += -D CAPSULE_EMBED_FMP_DXE=TRUE
 endif
 
-CAPSULE_GUID := $(call strip_quotes,$(CONFIG_DRIVERS_EFI_MAIN_FW_GUID))
-FIRMWARE_GUID := $(subst ",,$(CONFIG_DRIVERS_EFI_MAIN_FW_GUID))
-CAPSULE_REGIONS := $(call strip_quotes,$(CONFIG_DRIVERS_EFI_CAPSULE_REGIONS))
-COREBOOT_LOCALVERSION := $(call strip_quotes,$(CONFIG_LOCALVERSION))
-CAPSULE_LOCALVERSION := $(COREBOOT_LOCALVERSION)
 ifeq ($(CONFIG_STARLABS_VBOOT_RELEASE_POLICY)$(CONFIG_VBOOT),yy)
 ifneq ($(CONFIG_EDK2_SECURE_BOOT_SUPPORT),y)
 $(error Star Labs VBOOT requires EDK2 Secure Boot support)
@@ -198,16 +193,78 @@ endif
 ifneq ($(findstring ImageVerificationPolicy,$(starlabs-vboot-custom-params)),)
 $(error Star Labs VBOOT uses the required EDK2 image verification policies)
 endif
-ifneq ($(shell printf '%s' '$(CAPSULE_GUID)' | tr A-F a-f),$(shell printf '%s' '$(FIRMWARE_GUID)' | tr A-F a-f))
-$(error Star Labs VBOOT capsule GUID must match the configured firmware GUID)
 endif
+
+ifneq ($(filter coreboot_capsule,$(MAKECMDGOALS)),)
+override FIRMWARE_GUID := $(call strip_quotes,$(CONFIG_DRIVERS_EFI_MAIN_FW_GUID))
+override CAPSULE_GUID := $(or $(strip $(CAPSULE_GUID)),$(FIRMWARE_GUID))
+override CAPSULE_LAYOUT_TRANSITION := $(strip $(CAPSULE_LAYOUT_TRANSITION))
+CAPSULE_REGIONS := $(strip $(call strip_quotes,$(CONFIG_DRIVERS_EFI_CAPSULE_REGIONS)))
+COREBOOT_LOCALVERSION := $(call strip_quotes,$(CONFIG_LOCALVERSION))
+CAPSULE_LOCALVERSION := $(COREBOOT_LOCALVERSION)
+capsule-starlabs-profile := $(filter y,$(CONFIG_STARLABS_VBOOT_RELEASE_POLICY) $(CONFIG_BOARD_STARLABS_STARBOOK_MTL))
+ifneq ($(capsule-starlabs-profile),)
+capsule-guid-lower = $(shell printf '%s' '$(1)' | tr A-F a-f)
+capsule-target-guid := $(call capsule-guid-lower,$(CAPSULE_GUID))
+capsule-firmware-guid := $(call capsule-guid-lower,$(FIRMWARE_GUID))
+ifneq ($(filter 00112233-4455-6677-8899-aabbccddeeff,$(capsule-target-guid) $(capsule-firmware-guid)),)
+$(error The shared legacy GUID cannot identify a Star Labs board; verify the installed board and use its complete matching ROM with EC firmware for a direct flash)
+endif
+ifneq ($(CAPSULE_LAYOUT_TRANSITION),1)
+ifneq ($(capsule-target-guid),$(capsule-firmware-guid))
+$(error Star Labs capsule GUID must match the configured firmware GUID)
+endif
+endif
+endif
+
+ifeq ($(CAPSULE_LAYOUT_TRANSITION),1)
+ifneq ($(CONFIG_STARLABS_VBOOT_RELEASE_POLICY)$(CONFIG_VBOOT),yy)
+$(error Layout-transition capsules require the Star Labs vboot profile)
+endif
+ifeq ($(CONFIG_DRIVERS_EFI_CAPSULE_EMBED_FMP_DXE),y)
+$(error Layout-transition capsules require the installed FMP driver)
+endif
+endif
+ifeq ($(CONFIG_STARLABS_VBOOT_RELEASE_POLICY)$(CONFIG_VBOOT),yy)
+ifeq ($(CAPSULE_LAYOUT_TRANSITION),1)
+capsule-installed-guid := $(call capsule-guid-lower,$(call strip_quotes,$(CONFIG_STARLABS_FW_GUID_NO_VBOOT)))
+ifeq ($(capsule-installed-guid),)
+$(error Missing installed firmware GUID for the selected Star Labs board)
+endif
+ifneq ($(capsule-target-guid),$(capsule-installed-guid))
+$(error A layout-transition capsule must target the selected board's installed non-vboot GUID $(capsule-installed-guid))
+endif
+ifeq ($(capsule-target-guid),$(capsule-firmware-guid))
+$(error The installed GUID must differ from the new firmware GUID for a layout transition)
+endif
+else
+ifeq ($(CONFIG_VBOOT_SLOTS_RW_AB),y)
+ifneq ($(CAPSULE_REGIONS),EC)
+ifneq ($(CAPSULE_REGIONS),FW_MAIN_A RW_FWID_A VBLOCK_A FW_MAIN_B RW_FWID_B VBLOCK_B)
+$(error Star Labs A/B VBOOT capsules must contain EC only or both signed RW slot tuples)
+endif
+endif
+else
 ifneq ($(CAPSULE_REGIONS),EC RW_NVRAM FW_MAIN_A RW_FWID_A VBLOCK_A)
 $(error Star Labs VBOOT capsules must update EC RW_NVRAM FW_MAIN_A RW_FWID_A VBLOCK_A)
+endif
+endif
 endif
 ifneq ($(CAPSULE_LOCALVERSION),$(COREBOOT_LOCALVERSION))
 $(error Star Labs VBOOT capsule version must match CONFIG_LOCALVERSION)
 endif
 endif
+
+ifneq ($(capsule-starlabs-profile),)
+capsule-ec-required := $(or $(filter 1,$(CAPSULE_LAYOUT_TRANSITION)),$(filter EC,$(CAPSULE_REGIONS)))
+ifneq ($(capsule-ec-required),)
+ifneq ($(CONFIG_EC_STARLABS_ADD_ITE_BIN),y)
+$(error The selected Star Labs capsule requires an EC image; enable CONFIG_EC_STARLABS_ADD_ITE_BIN)
+endif
+endif
+endif
+endif
+
 CAPSULE_SIGNER_PRIVATE_CERT := $(call strip_quotes,$(CONFIG_DRIVERS_EFI_CAPSULE_SIGNER_PRIVATE_CERT))
 CAPSULE_OTHER_PUBLIC_CERT := $(call strip_quotes,$(CONFIG_DRIVERS_EFI_CAPSULE_OTHER_PUBLIC_CERT))
 CAPSULE_TRUSTED_PUBLIC_CERT := $(call strip_quotes,$(CONFIG_DRIVERS_EFI_CAPSULE_TRUSTED_PUBLIC_CERT))
@@ -602,15 +659,25 @@ coreboot_capsule: $(EDK2_PATH)
 	capsule_tmp="$(COREBOOT_CAPSULE_OUT).$$$$"; \
 	firmware_rom="$${COREBOOT_CAPSULE_OUT%.cap}.rom.$$$$"; \
 	payload="$${COREBOOT_CAPSULE_OUT%.cap}.payload.$$$$"; \
-	cleanup() { rm -f "$$rmap_rom" "$$capsule_tmp" "$$firmware_rom" "$$payload"; }; \
+	ec_region="$${COREBOOT_CAPSULE_OUT%.cap}.ec.$$$$"; \
+	cleanup() { rm -f "$$rmap_rom" "$$capsule_tmp" "$$firmware_rom" "$$payload" "$$ec_region"; }; \
 	trap cleanup EXIT; \
 	set -e; \
 	cp "$(COREBOOT_ROM)" "$$firmware_rom"; \
-	if [ "$(CONFIG_STARLABS_VBOOT_RELEASE_POLICY)$(CONFIG_VBOOT)" = "yy" ]; then \
-		test -n "$(EDK2_APPEND_RMAP_MANIFEST)"; \
-		python3 "$(EDK2_APPEND_RMAP_MANIFEST)" -o "$$rmap_rom" $(foreach r,$(CAPSULE_REGIONS),-r $(r)) "$$firmware_rom"; \
+	if [ -n "$(capsule-ec-required)" ]; then \
+		if ! "$(CBFSTOOL)" "$$firmware_rom" read -r EC -f "$$ec_region" || \
+		   ! python3 -c 'import sys; sys.exit(not open(sys.argv[1], "rb").read().strip(b"\xff"))' "$$ec_region"; then \
+			echo "The selected Star Labs capsule requires populated EC firmware in the ROM" >&2; \
+			exit 1; \
+		fi; \
+	fi; \
+	if [ "$(CAPSULE_LAYOUT_TRANSITION)" = "1" ]; then \
+		cp "$$firmware_rom" "$$rmap_rom"; \
 	elif [ -f "$(EDK2_APPEND_RMAP_MANIFEST)" ]; then \
 		python3 "$(EDK2_APPEND_RMAP_MANIFEST)" -o "$$rmap_rom" $(foreach r,$(CAPSULE_REGIONS),-r $(r)) "$$firmware_rom"; \
+	elif [ -n "$(capsule-starlabs-profile)" ]; then \
+		echo "The selected Star Labs capsule requires AppendRmapManifest.py" >&2; \
+		exit 1; \
 	else \
 		cp "$$firmware_rom" "$$rmap_rom"; \
 	fi; \
@@ -645,18 +712,20 @@ coreboot_capsule: $(EDK2_PATH)
 	if [ "$(CONFIG_STARLABS_VBOOT_RELEASE_POLICY)$(CONFIG_VBOOT)" = "yy" ]; then \
 		"$(CBFSTOOL)" "$$firmware_rom" extract -r FW_MAIN_A \
 			-m "$(CBFS_ARCH)" -n "$(CBFS_PAYLOAD_NAME)" -f "$$payload"; \
+		embedded_driver_count=0; \
+		if [ "$(CONFIG_DRIVERS_EFI_CAPSULE_EMBED_FMP_DXE)" = "y" ]; then \
+			embedded_driver_count=1; \
+		fi; \
+		python3 "$(CAPSULE_VALIDATOR)" \
+			--capsule "$$capsule_tmp" \
+			--firmware-volume "$(EDK2_CAPSULE_ARTIFACTS)/DXEFV.Fv" \
+			--guid "$(CAPSULE_GUID)" \
+			--embedded-drivers "$$embedded_driver_count" \
+			--fmp-module-dir "$(EDK2_CAPSULE_ARTIFACTS)/FmpDxe" \
+			--firmware-rom "$$firmware_rom" --layout-fmap "$(COREBOOT_FMAP_LAYOUT)" \
+			--payload "$$payload" \
+			$(if $(filter 1,$(CAPSULE_LAYOUT_TRANSITION)),--firmware-guid "$(FIRMWARE_GUID)",$(foreach r,$(CAPSULE_REGIONS),--rmap-region "$(r)")); \
 	fi; \
-	embedded_driver_count=0; \
-	if [ "$(CONFIG_DRIVERS_EFI_CAPSULE_EMBED_FMP_DXE)" = "y" ]; then \
-		embedded_driver_count=1; \
-	fi; \
-	$(if $(filter yy,$(CONFIG_STARLABS_VBOOT_RELEASE_POLICY)$(CONFIG_VBOOT)),python3,true) "$(CAPSULE_VALIDATOR)" \
-		--capsule "$$capsule_tmp" \
-		--firmware-volume "$(EDK2_CAPSULE_ARTIFACTS)/DXEFV.Fv" \
-		--guid "$(CAPSULE_GUID)" \
-		--embedded-drivers "$$embedded_driver_count" \
-		--fmp-module-dir "$(EDK2_CAPSULE_ARTIFACTS)/FmpDxe" \
-		$(if $(filter yy,$(CONFIG_STARLABS_VBOOT_RELEASE_POLICY)$(CONFIG_VBOOT)),--firmware-rom "$$firmware_rom" --layout-fmap "$(COREBOOT_FMAP_LAYOUT)" --payload "$$payload" $(foreach r,$(CAPSULE_REGIONS),--rmap-region "$(r)")); \
 	mv -f "$$capsule_tmp" "$(COREBOOT_CAPSULE_OUT)"; \
 	trap - EXIT; \
-	rm -f "$$rmap_rom" "$$firmware_rom" "$$payload"
+	rm -f "$$rmap_rom" "$$firmware_rom" "$$payload" "$$ec_region"
