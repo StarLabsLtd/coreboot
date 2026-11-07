@@ -3,8 +3,9 @@
 config SECURITY_FAIL_CLOSED
 	bool "Stop boot when security protection fails"
 	help
-	  Stop boot if SMM finalization, GPIO locking, early DMA protection or
-	  starting ROM Armor fails. With ASS, also stop if SPI write protection
+	  Stop boot if SMM finalization, GPIO locking, early DMA protection,
+	  starting ROM Armor or enforcing the verified-boot rollback floor fails.
+	  With ASS, also stop if SPI write protection
 	  cannot be restored or the SPI BAR moves, refuse a variable store that
 	  cannot be read instead of starting an empty one, and return an error
 	  for a boot phase if a write or the memory overwrite lock fails there.
