@@ -291,3 +291,10 @@ fit-test-srcs += src/lib/memrange.c
 fit-test-srcs += tests/stubs/console.c
 fit-test-config += CONFIG_MAINBOARD_VENDOR=\"Google\" \
 		   CONFIG_MAINBOARD_PART_NUMBER=\"Test_Board\"
+root_bridge_info-test-stage := ramstage
+root_bridge_info-test-srcs += tests/lib/root_bridge_info-test.c
+root_bridge_info-test-srcs += src/device/device_util.c
+root_bridge_info-test-srcs += tests/stubs/console.c
+root_bridge_info-test-config += CONFIG_PCI=1
+
+tests-y += root_bridge_info-test
