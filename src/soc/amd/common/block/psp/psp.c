@@ -205,3 +205,49 @@ static void psp_notify_boot_complete(void *unused)
 }
 
 BOOT_STATE_INIT_ENTRY(BS_PAYLOAD_BOOT, BS_ON_ENTRY, psp_notify_boot_complete, NULL);
+
+#if ENV_RAMSTAGE && CONFIG(SOC_AMD_COMMON_BLOCK_PSP_GEN2)
+static int hmac_data(void *data, uint32_t size, uint32_t *status, bool validate)
+{
+	/* Static, so a late PSP response after a timeout cannot land on the stack. */
+	static struct mbox_cmd_hmac_data_buffer buffer;
+	/* The PSP may still own the buffer after a timeout. */
+	static bool timed_out;
+
+	*status = UINT32_MAX;
+	if (timed_out)
+		return -PSPSTS_CMD_TIMEOUT;
+	if (!size || size > UINT32_MAX - PSP_HMAC_SIZE)
+		return -PSPSTS_INVALID_BLOB;
+
+	buffer = (struct mbox_cmd_hmac_data_buffer) {
+		.header.size = sizeof(buffer),
+		.buffer = (uintptr_t)data,
+		.buffer_size = size + PSP_HMAC_SIZE,
+		.data_size = size,
+		.signature_offset = size,
+		.signature_size = PSP_HMAC_SIZE,
+		.validate = validate,
+	};
+
+	int ret = send_psp_command(MBOX_BIOS_CMD_VALIDATE_HMAC_PRE_SMM, &buffer);
+	if (ret == -PSPSTS_CMD_TIMEOUT) {
+		if (CONFIG(SECURITY_FAIL_CLOSED))
+			die("PSP HMAC command timed out\n");
+		timed_out = true;
+	}
+	if (!ret)
+		*status = rd_resp_sts(&buffer.header);
+	return ret;
+}
+
+int psp_validate_hmac_data(void *data, uint32_t size, uint32_t *status)
+{
+	return hmac_data(data, size, status, true);
+}
+
+int psp_sign_hmac_data(void *data, uint32_t size, uint32_t *status)
+{
+	return hmac_data(data, size, status, false);
+}
+#endif

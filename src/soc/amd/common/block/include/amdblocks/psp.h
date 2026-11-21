@@ -141,4 +141,16 @@ int psp_ab_recovery_toggle_bootpartition(void);
  */
 bool read_efs_spi_settings(uint8_t *mode, uint8_t *speed);
 
+#if ENV_RAMSTAGE && CONFIG(SOC_AMD_COMMON_BLOCK_PSP_GEN2)
+#define PSP_HMAC_SIZE 32
+
+/*
+ * Sign or validate data followed by a PSP_HMAC_SIZE-byte HMAC, before BOOT_DONE.
+ * If the command times out, the PSP may still write to data, so it must stay
+ * allocated, and later calls fail.
+ */
+int psp_validate_hmac_data(void *data, uint32_t size, uint32_t *status);
+int psp_sign_hmac_data(void *data, uint32_t size, uint32_t *status);
+#endif
+
 #endif /* AMD_BLOCK_PSP_H */
