@@ -9,6 +9,7 @@ romstage-y += romstage.c
 
 ramstage-y += mainboard.c
 ramstage-y += apcb.c
+ramstage-y += memory_context.c
 ramstage-$(CONFIG_DRIVERS_OPTION_CFR) += cfr.c
 
 smm-y += smihandler.c
