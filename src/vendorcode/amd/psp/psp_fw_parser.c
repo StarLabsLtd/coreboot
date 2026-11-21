@@ -172,7 +172,7 @@ static enum cb_err relative_offset(const struct psp_dir_region *dir_rdev,
  *
  * @param dir_rdev	PSP directory region
  * @param entry		Entry to get the offset of
- * @return the offset of the entry in the PSP directory region, or 0 if dir_rdev is NULL.
+ * @return the offset of the entry in flash, or 0 if it cannot be resolved.
  */
 uint32_t psp_dir_entry_offset(const struct psp_dir_region *dir_rdev, const union psp_dir_entry *entry)
 {
@@ -221,7 +221,11 @@ uint32_t psp_dir_entry_offset(const struct psp_dir_region *dir_rdev, const union
 	}
 
 	enum cb_err err = relative_offset(dir_rdev, addr, mode, &offset);
-	return err == CB_SUCCESS ? (uint32_t)offset : 0;
+	if (err != CB_SUCCESS || offset > UINT32_MAX ||
+	    offset >= region_device_sz(psp_dir_get_root(dir_rdev)))
+		return 0;
+
+	return offset;
 }
 
 /**
