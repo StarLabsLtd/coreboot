@@ -88,7 +88,7 @@ enum cb_err psp_fw_bios_validate_table(const struct region_device *rdev, const u
 	if (bios_hdr.cookie != BHD_COOKIE && bios_hdr.cookie != BHDL2_COOKIE)
 		return CB_ERR;
 
-	if (!bios_hdr.num_entries)
+	if (!bios_hdr.num_entries || bios_hdr.num_entries > MAX_BIOS_ENTRIES)
 		return CB_ERR;
 
 	len += bios_hdr.num_entries * sizeof(struct bios_directory_entry);

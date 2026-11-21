@@ -87,7 +87,7 @@ enum cb_err psp_fw_psp_validate_table(const struct region_device *rdev,
 
 	if (psp_hdr.cookie != PSP_COOKIE && psp_hdr.cookie != PSPL2_COOKIE)
 		return CB_ERR;
-	if (!psp_hdr.num_entries)
+	if (!psp_hdr.num_entries || psp_hdr.num_entries > MAX_PSP_ENTRIES)
 		return CB_ERR;
 
 	len += psp_hdr.num_entries * sizeof(struct psp_directory_entry);

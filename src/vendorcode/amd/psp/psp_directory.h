@@ -6,6 +6,8 @@
 #include <commonlib/bsd/compiler.h>
 #include <stdint.h>
 
+#define MAX_PSP_ENTRIES 0xff
+
 enum amd_addr_mode {
 	AMD_ADDR_PHYSICAL = 0,	/* Physical address */
 	AMD_ADDR_REL_BIOS,	/* Relative to beginning of image */

@@ -431,6 +431,40 @@ static void test_full_rom(void **state)
 	test_free(raw_buf);
 }
 
+static void test_oversized_directories(void **state)
+{
+	uint8_t image[8 * KiB] = {0};
+	struct mem_region_device flash = MEM_REGION_DEV_RW_INIT(image, sizeof(image));
+	struct psp_dir_region dir;
+	struct region_device payload;
+
+	struct psp_directory_header psp = {
+		.cookie = PSPL2_COOKIE,
+		.num_entries = MAX_PSP_ENTRIES + 1,
+	};
+	size_t start = offsetof(struct psp_directory_header, num_entries);
+	size_t size = sizeof(psp) - start + psp.num_entries * sizeof(struct psp_directory_entry);
+	memcpy(image, &psp, sizeof(psp));
+	assert_int_equal(rdev_chain(&payload, &flash.rdev, start, size), 0);
+	psp.checksum = psp_fw_fletcher32_rdev(&payload);
+	memcpy(image, &psp, sizeof(psp));
+	assert_int_equal(psp_fw_read_and_validate_table(&flash.rdev, 0, PSP_DIR_PSP, &dir),
+			 CB_ERR);
+
+	struct bios_directory_hdr bios = {
+		.cookie = BHDL2_COOKIE,
+		.num_entries = MAX_BIOS_ENTRIES + 1,
+	};
+	start = offsetof(struct bios_directory_hdr, num_entries);
+	size = sizeof(bios) - start + bios.num_entries * sizeof(struct bios_directory_entry);
+	memcpy(image, &bios, sizeof(bios));
+	assert_int_equal(rdev_chain(&payload, &flash.rdev, start, size), 0);
+	bios.checksum = psp_fw_fletcher32_rdev(&payload);
+	memcpy(image, &bios, sizeof(bios));
+	assert_int_equal(psp_fw_read_and_validate_table(&flash.rdev, 0, PSP_DIR_BIOS, &dir),
+			 CB_ERR);
+}
+
 #define PSP_TABLE_FILE_TEST(_file_prefix, _num_entries, _type, _level)                       \
 	{                                                                                    \
 		.name = "test_psp_header(" _file_prefix ")",                                 \
@@ -450,6 +484,7 @@ static void test_full_rom(void **state)
 int main(void)
 {
 	const struct CMUnitTest tests[] = {
+		cmocka_unit_test(test_oversized_directories),
 		PSP_TABLE_FILE_TEST("psp_l1.bin", 2, PSP_DIR_PSP, 1),
 		PSP_TABLE_FILE_TEST("psp_l2.bin", 0x36, PSP_DIR_PSP, 2),
 		PSP_TABLE_FILE_TEST("bdh_l1.bin", 0x11, PSP_DIR_BIOS, 1),

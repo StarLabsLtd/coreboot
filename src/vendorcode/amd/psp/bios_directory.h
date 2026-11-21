@@ -7,6 +7,8 @@
 #include <commonlib/bsd/compiler.h>
 #include <stdint.h>
 
+#define MAX_BIOS_ENTRIES 0x2f
+
 /*
  * AMD PSP directory structures.
  * Document #55758.

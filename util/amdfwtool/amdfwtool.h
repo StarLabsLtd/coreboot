@@ -48,9 +48,6 @@ enum platform {
 	PLATFORM_STRIXKRACKAN,
 };
 
-#define MAX_PSP_ENTRIES 0xff
-#define MAX_BIOS_ENTRIES 0x2f
-
 #define BDT_LVL1 (1 << 0)
 #define BDT_LVL2 (1 << 1)
 #define BDT_LVL1_AB (1 << 2)
