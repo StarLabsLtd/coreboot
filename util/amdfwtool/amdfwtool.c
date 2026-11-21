@@ -1521,16 +1521,32 @@ integrate_bios_firmwares(context *ctx, struct amd_bios_entry *fw_table,
 			}
 			/* Size needs to be multiple of 4K. Most APCB files are padded, some are not. */
 			bytes = ALIGN_UP(bytes, ERASE_ALIGNMENT);
+			biosdir->entries[count].writable = cb_config->apcb_writable &&
+				fw_table[i].type == AMD_BIOS_APCB && fw_table[i].inst == 0;
 			biosdir->entries[count].size = (uint32_t)bytes;
 			biosdir->entries[count].source = RUN_CURRENT(*ctx);
 			biosdir->entries[count].address_mode = SET_ADDR_MODE_BY_TABLE(biosdir);
 
 			adjust_current_pointer(ctx, bytes, BLOB_ALIGNMENT);
 			if (fw_table[i].type == AMD_BIOS_APCB && !cb_config->have_apcb_bk) {
+				bool writable_primary = biosdir->entries[count].writable;
 				size = biosdir->entries[count].size;
 				source = biosdir->entries[count].source;
+				if (writable_primary) {
+					/* Keep the recovery copy out of the writable allocation. */
+					adjust_current_pointer(ctx, 0, ERASE_ALIGNMENT);
+					source = RUN_CURRENT(*ctx);
+					if (copy_blob(ctx, fw_table[i].filename) <= 0) {
+						amdfwtool_cleanup(ctx);
+						exit(1);
+					}
+					adjust_current_pointer(ctx, size, BLOB_ALIGNMENT);
+				}
 				count++;
+				assert_fw_entry(count, MAX_BIOS_ENTRIES, ctx);
 				add_bios_apcb_bk_entry(biosdir, count, fw_table[i].inst, size, source);
+				if (writable_primary)
+					biosdir->entries[count].writable = 0;
 			}
 			break;
 		default: /* everything else is copied from input */
@@ -1867,14 +1883,42 @@ int main(int argc, char **argv)
 			ctx.current_a_pointer = ctx.current;
 
 			if (!cb_config.recovery_ab_single_copy) {
-				if (cb_config.recovery_ab && cb_config.rbl2_location)
+				if (cb_config.rbl2_location) {
+					if (cb_config.apcb_writable && cb_config.ral2_location &&
+					    cb_config.ral2_location <= cb_config.rbl2_location &&
+					    ctx.current_a_pointer > cb_config.rbl2_location) {
+						fprintf(stderr, "Error: A/B firmware slots overlap\n");
+						amdfwtool_cleanup(&ctx);
+						return 1;
+					}
 					set_current_pointer(&ctx, cb_config.rbl2_location);
+				}
 
 				ctx.pspdir2_b = integrate_psp_firmwares(&ctx, amd_psp_fw_table, PSPL2_COOKIE,
 							&cb_config);
 				ctx.biosdir2_b = integrate_bios_firmwares(&ctx, amd_bios_table, BHDL2_COOKIE,
 									  &cb_config);
 				ctx.current_b_pointer = ctx.current;
+				if (cb_config.apcb_writable && cb_config.ral2_location &&
+				    cb_config.rbl2_location &&
+				    cb_config.rbl2_location < cb_config.ral2_location &&
+				    ctx.current_b_pointer > cb_config.ral2_location) {
+					fprintf(stderr, "Error: A/B firmware slots overlap\n");
+					amdfwtool_cleanup(&ctx);
+					return 1;
+				}
+			}
+
+			/* Check the packed ranges, including any generated APCB backup. */
+			if ((cb_config.ral2_location &&
+			     cb_config.ral2_location < ctx.current_l1_pointer &&
+			     ctx.current_a_pointer > cb_config.efs_location) ||
+			    (cb_config.rbl2_location &&
+			     cb_config.rbl2_location < ctx.current_l1_pointer &&
+			     ctx.current_b_pointer > cb_config.efs_location)) {
+				fprintf(stderr, "Error: A/B firmware slot overlaps EFS or level-1 tables\n");
+				amdfwtool_cleanup(&ctx);
+				return 1;
 			}
 			integrate_bios_levels(&ctx, &cb_config);
 		}
