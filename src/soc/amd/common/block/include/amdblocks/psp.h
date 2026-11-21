@@ -138,4 +138,16 @@ int psp_ab_recovery_toggle_bootpartition(void);
  */
 bool read_efs_spi_settings(uint8_t *mode, uint8_t *speed);
 
+#if ENV_RAMSTAGE && CONFIG(SOC_AMD_COMMON_BLOCK_PSP_GEN2)
+#define PSP_HMAC_SIZE 32
+
+/*
+ * Reserve PSP_HMAC_SIZE bytes after the data for the PSP to write the MAC.
+ * Pass only the data length in size. After BOOT_DONE the PSP requires
+ * buffers in SMM memory, so call this first. Keep the buffer allocated
+ * on timeout in case the PSP writes the MAC later.
+ */
+int psp_sign_hmac_data(void *data, uint32_t size, uint32_t *status);
+#endif
+
 #endif /* AMD_BLOCK_PSP_H */
