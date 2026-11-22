@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 
 #include <amdblocks/psp.h>
+#include <boot_device.h>
 #include <bootstate.h>
 #include <cpu/x86/smm.h>
 #include <smm_call.h>
@@ -82,6 +83,10 @@ void psp_rom_armor_init(bool enforce, bool allow_capsule_update)
 		.allow_direct_flash = !enforce,
 		.capsule_update = allow_capsule_update,
 	};
+	/* Both stages must discover the flash aliases before PSP takes ownership. */
+	if (CONFIG(ASS) && (!enforce || region_device_sz(boot_device_ro()) != CONFIG_ROM_SIZE))
+		die("PSP: ASS requires the full ROM Armor flash mapping\n");
+
 	uint32_t ret = call_smm(APM_CNT_ROM_ARMOR, ROM_ARMOR_APM_CMD_INIT, &params);
 	uint32_t size = ret & ~ROM_ARMOR_RET_FLASH_SIZE;
 
@@ -89,6 +94,8 @@ void psp_rom_armor_init(bool enforce, bool allow_capsule_update)
 		rom_armor_apm_call_rw.region.size = size;
 		return;
 	}
+	if (CONFIG(ASS))
+		die("PSP: Failed to initialize ROM Armor. ret=%u\n", ret);
 	if (enforce || ret != ROM_ARMOR_RET_SUCCESS)
 		printk(BIOS_EMERG, "Failed to initialize ROM Armor. ret=%u\n", ret);
 }
