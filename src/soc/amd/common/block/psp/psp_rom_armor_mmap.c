@@ -2,11 +2,15 @@
 
 #include <boot_device.h>
 #include <cpu/x86/cache.h>
+#include "psp_def.h"
 #include "psp_rom_armor_apmc.h"
 
 ssize_t psp_rom_armor_mmap_readat(const struct region_device *rd, void *buf,
 				 size_t offset, size_t length)
 {
+	if (ENV_SMM && CONFIG(ASS) && !psp_rom_armor_spi_transaction_available())
+		return -1;
+
 	const struct region_device *flash = boot_device_ro();
 	size_t limit = MIN(region_device_sz(rd), region_device_sz(flash));
 
