@@ -13,3 +13,11 @@ tests-y += phoenix-apcb-ab-test
 $(call copy-test,phoenix-apcb-test,phoenix-apcb-ab-test)
 phoenix-apcb-test-config += CONFIG_PSP_AB_RECOVERY=0
 phoenix-apcb-ab-test-config += CONFIG_PSP_AB_RECOVERY=1
+
+tests-y += phoenix-memory-context-test
+phoenix-memory-context-test-srcs += tests/mainboard/starlabs/phoenix-memory-context-test.c
+phoenix-memory-context-test-srcs += src/commonlib/bsd/xxhash.c
+phoenix-memory-context-test-cflags += -Isrc/soc/amd/common/block/include -Itests/include/tests/lib
+phoenix-memory-context-test-config += CONFIG_ROM_SIZE=0x1000000
+phoenix-memory-context-test-config += CONFIG_PSP_APOB_DRAM_ADDRESS=0x10001000
+phoenix-memory-context-test-config += CONFIG_PSP_APOB_DRAM_SIZE=0x40000
