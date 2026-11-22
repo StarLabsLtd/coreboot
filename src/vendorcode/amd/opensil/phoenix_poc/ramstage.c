@@ -406,6 +406,7 @@ void setup_opensil(void)
 	memset(buf, 0, mem_req);
 
 	SilContext.ApobBaseAddress = CONFIG_PSP_APOB_DRAM_ADDRESS;
+	SilContext.ApobSize = CONFIG_PSP_APOB_DRAM_SIZE;
 	SilContext.SilMemBaseAddress = (uintptr_t)buf;
 
 	/* We run all openSIL timepoints in the same stage so using TP1 as argument is fine. */
@@ -426,6 +427,7 @@ static void opensil_entry(SIL_TIMEPOINT timepoint)
 	SIL_TIMEPOINT tp = (uintptr_t)timepoint;
 	SIL_CONTEXT SilContext = {
 		.ApobBaseAddress = CONFIG_PSP_APOB_DRAM_ADDRESS,
+		.ApobSize = CONFIG_PSP_APOB_DRAM_SIZE,
 		.SilMemBaseAddress = (uintptr_t)cbmem_find(CBMEM_ID_AMD_OPENSIL)
 	};
 
