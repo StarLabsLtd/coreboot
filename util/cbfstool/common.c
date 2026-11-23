@@ -106,7 +106,10 @@ int buffer_write_file(struct buffer *buffer, const char *filename)
 		fclose(fp);
 		return -1;
 	}
-	fclose(fp);
+	if (fclose(fp)) {
+		perror(filename);
+		return -1;
+	}
 	return 0;
 }
 
