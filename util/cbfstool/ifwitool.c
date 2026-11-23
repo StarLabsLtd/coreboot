@@ -804,7 +804,10 @@ static void parse_subpart_dir(struct buffer *subpart_dir_buf,
 	size_t size = buffer_size(input_buf);
 
 	/* Read Subpart_Dir header. */
-	assert(size >= SUBPART_DIR_HEADER_SIZE);
+	if (size < SUBPART_DIR_HEADER_SIZE) {
+		ERROR("Truncated subpart_dir header for %s.\n", name);
+		exit(-1);
+	}
 	offset = read_member(data, offset, sizeof(hdr.marker), &hdr.marker);
 	offset = read_member(data, offset, sizeof(hdr.num_entries),
 			     &hdr.num_entries);
@@ -820,7 +823,10 @@ static void parse_subpart_dir(struct buffer *subpart_dir_buf,
 
 	validate_subpart_dir_without_checksum((struct subpart_dir *)&hdr, name);
 
-	assert(size > subpart_dir_size(&hdr));
+	if (hdr.num_entries > (size - SUBPART_DIR_HEADER_SIZE) / SUBPART_DIR_ENTRY_SIZE) {
+		ERROR("Truncated subpart_dir entries for %s.\n", name);
+		exit(-1);
+	}
 	alloc_buffer(subpart_dir_buf, subpart_dir_size(&hdr), "Subpart Dir");
 	memcpy(buffer_get(subpart_dir_buf), &hdr, SUBPART_DIR_HEADER_SIZE);
 
@@ -1559,6 +1565,15 @@ static enum ifwi_ret ifwi_delete(void)
 	return REPACK_REQUIRED;
 }
 
+static bool entry_fits(const struct subpart_dir_entry *entry, size_t size)
+{
+	if (entry->offset > size || entry->length > size - entry->offset) {
+		ERROR("Directory entry %s extends past its subpartition.\n", param.dentry_name);
+		return false;
+	}
+	return true;
+}
+
 static enum ifwi_ret ifwi_dir_extract(int type)
 {
 	if (!(subparts[type].attr & CONTAINS_DIR)) {
@@ -1591,12 +1606,18 @@ static enum ifwi_ret ifwi_dir_extract(int type)
 		exit(-1);
 	}
 
+	size_t size = buffer_size(&ifwi_image.subpart_buf[type]);
+	size_t offset = s->e[i].offset;
+	size_t length = s->e[i].length;
 	struct buffer dst;
+	if (!entry_fits(&s->e[i], size)) {
+		buffer_delete(&subpart_dir_buff);
+		return COMMAND_ERR;
+	}
+	buffer_delete(&subpart_dir_buff);
 
-	DEBUG("Splicing buffer at 0x%x size 0x%x\n", s->e[i].offset,
-	      s->e[i].length);
-	buffer_splice(&dst, &ifwi_image.subpart_buf[type], s->e[i].offset,
-		      s->e[i].length);
+	DEBUG("Splicing buffer at 0x%zx size 0x%zx\n", offset, length);
+	buffer_splice(&dst, &ifwi_image.subpart_buf[type], offset, length);
 
 	if (buffer_write_file(&dst, param.file_name))
 		return COMMAND_ERR;
@@ -1725,6 +1746,11 @@ static enum ifwi_ret ifwi_dir_replace(int type)
 		exit(-1);
 	}
 
+	if (!entry_fits(&s->e[i], buffer_size(&ifwi_image.subpart_buf[type]))) {
+		buffer_delete(&subpart_dir_buf);
+		return COMMAND_ERR;
+	}
+
 	struct buffer b;
 	if (buffer_from_file(&b, param.file_name)) {
 		ERROR("Failed to read %s\n", param.file_name);
@@ -1735,7 +1761,7 @@ static enum ifwi_ret ifwi_dir_replace(int type)
 	size_t dst_size = buffer_size(&ifwi_image.subpart_buf[type]) +
 				      buffer_size(&b) - s->e[i].length;
 	size_t subpart_start = s->e[i].offset;
-	size_t subpart_end = s->e[i].offset + s->e[i].length;
+	size_t subpart_end = subpart_start + s->e[i].length;
 
 	alloc_buffer(&dst, dst_size, ifwi_image.subpart_buf[type].name);
 
