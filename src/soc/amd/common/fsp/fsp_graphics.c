@@ -29,10 +29,5 @@ void fsp_graphics_init(struct device *const dev)
 		return;
 	}
 
-	uint8_t *data = (uint8_t *)vbios;
-
-	/* Clear existing checksum before recalculating */
-	data[VFCT_VBIOS_CHECKSUM_OFFSET] = 0;
-	data[VFCT_VBIOS_CHECKSUM_OFFSET] =
-			acpi_checksum(data, vbios->size * 512);
+	graphics_update_vbios_checksum(vbios);
 }
