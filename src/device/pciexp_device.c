@@ -463,108 +463,169 @@ static unsigned char pciexp_L1_substate_cal(struct device *dev, unsigned int end
 	return 1;
 }
 
-static void pciexp_L1_substate_commit(struct device *root, struct device *dev,
-	unsigned int root_cap, unsigned int end_cap)
+static unsigned int pciexp_l1ss_disable(const struct device *root)
 {
-	struct device *dev_t;
-	unsigned char L1_ss_ok;
-	unsigned int rp_L1_support = pci_read_config32(root, root_cap + 4);
-	unsigned int L1SubStateSupport;
-	unsigned int comm_mode_rst_time;
-	unsigned int power_on_scale;
-	unsigned int endp_power_on_value;
+	unsigned int disable = root->pcie_l1ss_disable;
 
-	for (dev_t = dev; dev_t; dev_t = dev_t->sibling) {
-		/*
-		 * rp_L1_support is init'd above from root port.
-		 * it needs coordination with endpoints to reach in common.
-		 * if certain endpoint doesn't support L1 Sub-State, abort
-		 * this feature enabling.
-		 */
-		L1_ss_ok = pciexp_L1_substate_cal(dev_t, end_cap,
-						&rp_L1_support);
-		if (!L1_ss_ok)
-			return;
+	/* ASPM L1 substates require ASPM L1; PCI-PM substates are independent. */
+	if (root->pcie_aspm_disable & PCIE_ASPM_L1)
+		disable |= PCI_L1SS_CTL1_ASPM_L1_2 | PCI_L1SS_CTL1_ASPM_L1_1;
+
+	return disable & 0xf;
+}
+
+static unsigned int pciexp_l1ss_cap(const struct device *dev)
+{
+	unsigned int cap = pciexp_find_extended_cap(dev, PCIE_EXT_CAP_L1SS_ID, 0);
+
+	if (!cap && dev->vendor == PCI_VID_INTEL)
+		cap = pciexp_find_ext_vendor_cap(dev, 0xcafe, 0);
+
+	return cap;
+}
+
+static u16 pciexp_clear_aspm(struct device *dev, unsigned int cap, u16 mask)
+{
+	if (!mask)
+		return 0;
+
+	const u16 control = pci_read_config16(dev, cap + PCI_EXP_LNKCTL);
+	if (control & mask)
+		pci_write_config16(dev, cap + PCI_EXP_LNKCTL, control & ~mask);
+
+	return control & mask;
+}
+
+static void pciexp_restore_l1(struct device *dev, unsigned int cap, u16 aspm)
+{
+	if (aspm & PCIE_ASPM_L1)
+		pci_or_config16(dev, cap + PCI_EXP_LNKCTL, PCIE_ASPM_L1);
+}
+
+/* All functions can enable ASPM on the link, but only function 0 owns L1SS. */
+static unsigned int pciexp_slot_function_cap(const struct device *endp,
+					     struct device *dev)
+{
+	if (dev->path.type != DEVICE_PATH_PCI ||
+	    PCI_SLOT(dev->path.pci.devfn) != PCI_SLOT(endp->path.pci.devfn))
+		return 0;
+
+	return pci_find_capability(dev, PCI_CAP_ID_PCIE);
+}
+
+static u8 pciexp_clear_slot_l1(const struct device *endp)
+{
+	u8 functions = 0;
+
+	for (struct device *dev = endp->upstream->children; dev; dev = dev->sibling) {
+		const unsigned int cap = pciexp_slot_function_cap(endp, dev);
+
+		if (cap && pciexp_clear_aspm(dev, cap, PCIE_ASPM_L1))
+			functions |= 1U << PCI_FUNC(dev->path.pci.devfn);
 	}
 
-	L1SubStateSupport = rp_L1_support & 0xf;
-	comm_mode_rst_time = (rp_L1_support >> 8) & 0xff;
-	power_on_scale = (rp_L1_support >> 16) & 0x3;
-	endp_power_on_value = (rp_L1_support >> 19) & 0x1f;
+	return functions;
+}
 
-	printk(BIOS_INFO, "L1 Sub-State supported from root port %d\n",
-		root->path.pci.devfn >> 3);
-	printk(BIOS_INFO, "L1 Sub-State Support = 0x%x\n", L1SubStateSupport);
-	printk(BIOS_INFO, "CommonModeRestoreTime = 0x%x\n", comm_mode_rst_time);
-	printk(BIOS_INFO, "Power On Value = 0x%x, Power On Scale = 0x%x\n",
-		endp_power_on_value, power_on_scale);
+static void pciexp_restore_slot_l1(const struct device *endp, u8 functions)
+{
+	if (!functions)
+		return;
 
-	pci_update_config32(root, root_cap + PCI_L1SS_CTL1, ~0xff00,
-		(comm_mode_rst_time << 8));
+	for (struct device *dev = endp->upstream->children; dev; dev = dev->sibling) {
+		const unsigned int cap = pciexp_slot_function_cap(endp, dev);
 
-	pci_update_config32(root, root_cap + 0x0c, 0xffffff04,
-		(endp_power_on_value << 3) | (power_on_scale));
-
-	/* TODO: 0xa0, 2 are values that work on some chipsets but really
-	 * should be determined dynamically by looking at downstream devices.
-	 */
-	pci_update_config32(root, root_cap + PCI_L1SS_CTL1,
-		~(ASPM_LTR_L12_THRESHOLD_VALUE_MASK |
-			ASPM_LTR_L12_THRESHOLD_SCALE_MASK),
-		(0xa0 << ASPM_LTR_L12_THRESHOLD_VALUE_OFFSET) |
-		(2 << ASPM_LTR_L12_THRESHOLD_SCALE_OFFSET));
-
-	pci_update_config32(root, root_cap + PCI_L1SS_CTL1,
-			    ~(PCI_L1SS_CTL1_PCIPM_L1_2 |
-			    PCI_L1SS_CTL1_PCIPM_L1_1 |
-			    PCI_L1SS_CTL1_ASPM_L1_2 |
-			    PCI_L1SS_CTL1_ASPM_L1_1 |
-			    PCI_L1SS_CAP_L1_PM_SS),
-			    L1SubStateSupport);
-
-	for (dev_t = dev; dev_t; dev_t = dev_t->sibling) {
-		pci_update_config32(dev_t, end_cap + 0x0c, 0xffffff04,
-			(endp_power_on_value << 3) | (power_on_scale));
-
-		pci_update_config32(dev_t, end_cap + PCI_L1SS_CTL1,
-			~(ASPM_LTR_L12_THRESHOLD_VALUE_MASK |
-				ASPM_LTR_L12_THRESHOLD_SCALE_MASK),
-			(0xa0 << ASPM_LTR_L12_THRESHOLD_VALUE_OFFSET) |
-			(2 << ASPM_LTR_L12_THRESHOLD_SCALE_OFFSET));
-
-		pci_update_config32(dev_t, end_cap + PCI_L1SS_CTL1,
-				    ~(PCI_L1SS_CTL1_PCIPM_L1_2 |
-				    PCI_L1SS_CTL1_PCIPM_L1_1 |
-				    PCI_L1SS_CTL1_ASPM_L1_2 |
-				    PCI_L1SS_CTL1_ASPM_L1_1 |
-				    PCI_L1SS_CAP_L1_PM_SS),
-				    L1SubStateSupport);
+		if (cap && (functions & (1U << PCI_FUNC(dev->path.pci.devfn))))
+			pciexp_restore_l1(dev, cap, PCIE_ASPM_L1);
 	}
 }
 
-static void pciexp_config_L1_sub_state(struct device *root, struct device *dev)
+static void pciexp_disable_link_pm(struct device *root, unsigned int root_cap,
+				  struct device *endp, unsigned int endp_cap)
 {
-	unsigned int root_cap, end_cap;
+	const unsigned int l1ss = pciexp_l1ss_disable(root);
+	const u16 aspm = root->pcie_aspm_disable & PCIE_ASPM_BOTH;
 
-	/* Do it for function 0 only */
-	if (dev->path.pci.devfn & 0x7)
-		return;
+	if (l1ss && (!endp || !PCI_FUNC(endp->path.pci.devfn))) {
+		const unsigned int end_l1ss = endp ? pciexp_l1ss_cap(endp) : 0;
+		const unsigned int root_l1ss = pciexp_l1ss_cap(root);
 
-	root_cap = pciexp_find_extended_cap(root, PCIE_EXT_CAP_L1SS_ID, 0);
-	if (!root_cap)
-		return;
+		if (end_l1ss || root_l1ss) {
+			const u8 functions = endp ? pciexp_clear_slot_l1(endp) : 0;
+			const u16 root_l1 = pciexp_clear_aspm(root, root_cap, PCIE_ASPM_L1);
 
-	end_cap = pciexp_find_extended_cap(dev, PCIE_EXT_CAP_L1SS_ID, 0);
-	if (!end_cap) {
-		if (dev->vendor != PCI_VID_INTEL)
-			return;
+			if (end_l1ss)
+				pci_and_config32(endp, end_l1ss + PCI_L1SS_CTL1, ~l1ss);
+			if (root_l1ss)
+				pci_and_config32(root, root_l1ss + PCI_L1SS_CTL1, ~l1ss);
 
-		end_cap = pciexp_find_ext_vendor_cap(dev, 0xcafe, 0);
-		if (!end_cap)
-			return;
+			if (!(aspm & PCIE_ASPM_L1)) {
+				pciexp_restore_l1(root, root_cap, root_l1);
+				if (endp)
+					pciexp_restore_slot_l1(endp, functions);
+			}
+		}
 	}
 
-	pciexp_L1_substate_commit(root, dev, root_cap, end_cap);
+	if (endp) {
+		pciexp_clear_aspm(endp, endp_cap, aspm);
+		if (root->disable_pcie_clk_pm)
+			pci_and_config16(endp, endp_cap + PCI_EXP_LNKCTL, ~PCI_EXP_EN_CLK_PM);
+	}
+	pciexp_clear_aspm(root, root_cap, aspm);
+}
+
+static void pciexp_program_l1ss_timing(struct device *dev, unsigned int cap,
+				      unsigned int power_on)
+{
+	pci_update_config32(dev, cap + 0x0c, 0xffffff04, power_on);
+
+	/* TODO: Derive the LTR threshold from downstream devices. */
+	pci_update_config32(dev, cap + PCI_L1SS_CTL1,
+		~(ASPM_LTR_L12_THRESHOLD_VALUE_MASK | ASPM_LTR_L12_THRESHOLD_SCALE_MASK),
+		(0xa0 << ASPM_LTR_L12_THRESHOLD_VALUE_OFFSET) |
+		(2 << ASPM_LTR_L12_THRESHOLD_SCALE_OFFSET));
+}
+
+static void pciexp_config_L1_sub_state(struct device *root, unsigned int root_cap,
+				      struct device *dev)
+{
+	const unsigned int enables = PCI_L1SS_CTL1_PCIPM_L1_2 | PCI_L1SS_CTL1_PCIPM_L1_1 |
+				     PCI_L1SS_CTL1_ASPM_L1_2 | PCI_L1SS_CTL1_ASPM_L1_1;
+
+	if (PCI_FUNC(dev->path.pci.devfn))
+		return;
+
+	const unsigned int root_l1ss = pciexp_find_extended_cap(root, PCIE_EXT_CAP_L1SS_ID, 0);
+	const unsigned int end_l1ss = pciexp_l1ss_cap(dev);
+	if (!root_l1ss || !end_l1ss)
+		return;
+
+	unsigned int support = pci_read_config32(root, root_l1ss + 4);
+	if (!pciexp_L1_substate_cal(dev, end_l1ss, &support))
+		return;
+
+	const u8 functions = pciexp_clear_slot_l1(dev);
+	const u16 root_l1 = pciexp_clear_aspm(root, root_cap, PCIE_ASPM_L1);
+
+	/* Clear the enables downstream first and keep L1.2 off while writing timing. */
+	pci_and_config32(dev, end_l1ss + PCI_L1SS_CTL1, ~enables);
+	pci_and_config32(root, root_l1ss + PCI_L1SS_CTL1, ~enables);
+
+	const unsigned int restore = support & 0xff00;
+	const unsigned int power_on = ((support >> 19) & 0x1f) << 3 |
+				      ((support >> 16) & 0x3);
+	pci_update_config32(root, root_l1ss + PCI_L1SS_CTL1, ~0xff00, restore);
+	pciexp_program_l1ss_timing(root, root_l1ss, power_on);
+	pciexp_program_l1ss_timing(dev, end_l1ss, power_on);
+
+	const unsigned int allowed = support & enables & ~pciexp_l1ss_disable(root);
+	pci_or_config32(root, root_l1ss + PCI_L1SS_CTL1, allowed);
+	pci_or_config32(dev, end_l1ss + PCI_L1SS_CTL1, allowed);
+	if (!(root->pcie_aspm_disable & PCIE_ASPM_L1)) {
+		pciexp_restore_l1(root, root_cap, root_l1);
+		pciexp_restore_slot_l1(dev, functions);
+	}
 }
 
 /*
@@ -629,6 +690,7 @@ static void pciexp_enable_aspm_root_port_only(struct device *root, unsigned int 
 	 * 11 = L0s and L1 supported -> apmc = 3 (BOTH)
 	 */
 	apmc = (enum aspm_type)aspm_support;
+	apmc &= ~root->pcie_aspm_disable;
 
 	if (apmc != PCIE_ASPM_NONE) {
 		/* Set ASPM control in root port's Link Control register */
@@ -672,6 +734,8 @@ static void pciexp_enable_aspm(struct device *root, unsigned int root_cap,
 					   PCIE_ASPM_L1);
 	if (exit_latency >= 0 && exit_latency <= ok_latency)
 		apmc |= PCIE_ASPM_L1;
+
+	apmc &= ~root->pcie_aspm_disable;
 
 	if (apmc != PCIE_ASPM_NONE) {
 		/* Set APMC in root port first */
@@ -796,17 +860,19 @@ static void pciexp_tune_dev(struct device *dev)
 	if (!root_cap)
 		return;
 
+	pciexp_disable_link_pm(root, root_cap, dev, cap);
+
 	/* Check for and enable Common Clock */
 	if (CONFIG(PCIEXP_COMMON_CLOCK))
 		pciexp_enable_common_clock(root, root_cap, dev, cap);
 
 	/* Check if per port CLK req is supported by endpoint*/
-	if (CONFIG(PCIEXP_CLK_PM))
+	if (CONFIG(PCIEXP_CLK_PM) && !root->disable_pcie_clk_pm)
 		pciexp_enable_clock_power_pm(dev, cap);
 
 	/* Enable L1 Sub-State when both root port and endpoint support */
 	if (CONFIG(PCIEXP_L1_SUB_STATE))
-		pciexp_config_L1_sub_state(root, dev);
+		pciexp_config_L1_sub_state(root, root_cap, dev);
 
 	/* Check for and enable ASPM */
 	if (CONFIG(PCIEXP_ASPM))
@@ -951,10 +1017,13 @@ void pciexp_scan_bus(struct bus *bus, unsigned int min_devfn,
 	 * If no endpoint is connected and this is a root port, program ASPM
 	 * based on the root port's own capabilities.
 	 */
-	if (!has_children && pcie_is_root_port(bus->dev) && CONFIG(PCIEXP_ASPM)) {
+	if (!has_children && pcie_is_root_port(bus->dev)) {
 		root_cap = pci_find_capability(bus->dev, PCI_CAP_ID_PCIE);
-		if (root_cap)
-			pciexp_enable_aspm_root_port_only(bus->dev, root_cap);
+		if (root_cap) {
+			pciexp_disable_link_pm(bus->dev, root_cap, NULL, 0);
+			if (CONFIG(PCIEXP_ASPM))
+				pciexp_enable_aspm_root_port_only(bus->dev, root_cap);
+		}
 	}
 
 	/*
