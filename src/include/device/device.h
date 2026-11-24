@@ -119,6 +119,8 @@ struct device {
 	/* set if this device is used even in minimum PCI cases */
 	unsigned int    mandatory : 1;
 	unsigned int	hotplug_port : 1;
+	/* Clear the L1 substate enables when tuning this downstream link. */
+	unsigned int	pcie_link_l1ss_off : 1;
 	u8 command;
 	uint16_t hotplug_buses; /* Number of hotplug buses to allocate */
 
