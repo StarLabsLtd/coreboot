@@ -95,7 +95,7 @@ $(OBJPATH)/meson_crosscompile: $(opensil_dir)/../meson_cross.template  $(obj)/co
 		$< > $@
 
 # Don't set a meson buildtype as opensil is broken when compiler optimizations are enabled
-$(OBJPATH)/opensil: $(OBJPATH)/meson_crosscompile $(obj)/config.h $(top)/src/vendorcode/amd/opensil/configure.py
+$(OBJPATH)/opensil/build.ninja: $(OBJPATH)/meson_crosscompile $(obj)/config.h $(top)/src/vendorcode/amd/opensil/configure.py
 	cd $(opensil_dir); $(PYTHON) $(top)/src/vendorcode/amd/opensil/configure.py \
 		--cross-file $< --build-dir $(OBJPATH)/opensil \
 		--config-dir $(OBJPATH) --config-name $(OPENSIL_CONFIG)
@@ -105,7 +105,7 @@ $(OBJPATH)/opensil: $(OBJPATH)/meson_crosscompile $(obj)/config.h $(top)/src/ven
 .PHONY: opensil-library-check
 opensil-library-check:
 
-$(OBJPATH)/opensil/lib$(opensil_target_name).a: $(OBJPATH)/opensil opensil-library-check
+$(OBJPATH)/opensil/lib$(opensil_target_name).a: $(OBJPATH)/opensil/build.ninja opensil-library-check
 	+meson compile -C $(OBJPATH)/opensil $(opensil_target_name)
 
 $(OBJPATH)/opensil.a: $(OBJPATH)/opensil/lib$(opensil_target_name).a
