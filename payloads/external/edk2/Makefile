@@ -356,9 +356,13 @@ checktools:
 	fi
 
 ifeq ($(CONFIG_DRIVERS_EFI_UPDATE_CAPSULES),y)
-capsule_keys: $(EDK2_PATH)
+define generate_capsule_keys
+	set -e; \
 	type openssl > /dev/null 2>&1 || { echo "ERROR: Please install openssl."; exit 1; }; \
-	test -f "$(CAPSULE_TRUSTED_PUBLIC_CERT_PATH)"; \
+	test -f "$(CAPSULE_TRUSTED_PUBLIC_CERT_PATH)" || { \
+		echo "ERROR: Trusted public cert not found: $(CAPSULE_TRUSTED_PUBLIC_CERT_PATH)"; \
+		exit 1; \
+	}; \
 	binto_pcd="$(EDK2_PATH)/BaseTools/Scripts/BinToPcd.py"; \
 	if [ ! -f "$$binto_pcd" ]; then \
 		echo "ERROR: BinToPcd.py not found (expected EDK2 BaseTools/Scripts/BinToPcd.py)."; \
@@ -366,13 +370,14 @@ capsule_keys: $(EDK2_PATH)
 	fi; \
 	mkdir -p "$(WORKSPACE)/Conf"; \
 	der="$(WORKSPACE)/.capsule_fmp_cert.$$$$.der"; \
-	openssl x509 -in "$(CAPSULE_TRUSTED_PUBLIC_CERT_PATH)" -outform der -out "$$der" || exit 1; \
+	trap 'rm -f "$$der"' EXIT; \
+	openssl x509 -in "$(CAPSULE_TRUSTED_PUBLIC_CERT_PATH)" -outform der -out "$$der"; \
 	python3 "$$binto_pcd" -q -x -i "$$der" \
-		-o "$(WORKSPACE)/$(CAPSULE_FMP_PCD_INC_REL)" -p "$(CAPSULE_FMP_PCD_INC_PCD_NAME)" || exit 1; \
-	rm -f "$$der";
+		-o "$(WORKSPACE)/$(CAPSULE_FMP_PCD_INC_REL)" -p "$(CAPSULE_FMP_PCD_INC_PCD_NAME)"
+endef
 
-
-prep: capsule_keys
+capsule_keys: $(EDK2_PATH)
+	$(generate_capsule_keys)
 endif
 
 print:
@@ -392,6 +397,9 @@ print:
 		-e 's/t /Toolchain:      /'
 
 prep: $(EDK2_PATH) $(EDK2_PLATFORMS_PATH) clean checktools logo ipxe_rom
+ifeq ($(CONFIG_DRIVERS_EFI_UPDATE_CAPSULES),y)
+	$(generate_capsule_keys)
+endif
 	cd $(WORKSPACE); \
 		source $(EDK2_PATH)/edksetup.sh; \
 		unset CC; $(MAKE) -C $(EDK2_PATH)/BaseTools 2>&1; \
