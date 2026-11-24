@@ -25,6 +25,16 @@ PYTHON?=python
 
 OPENSIL_CONFIG=opensil_config
 
+ifeq ($(CONFIG_SOC_AMD_OPENSIL_PHOENIX_POC),y)
+opensil_config_input := $(OBJPATH)/opensil_defconfig
+opensil_kconfig_deps := $(call rwildcard,$(opensil_dir)/,Kconfig*)
+# Kconfig sources FchCore/*/Kconfig. Track the directories for removals.
+opensil_fch_core := $(opensil_dir)/xUSL/FCH/Common/FchCore
+opensil_kconfig_deps += $(opensil_fch_core) $(wildcard $(opensil_fch_core)/*/)
+else
+opensil_config_input := $(OBJPATH)/$(OPENSIL_CONFIG)
+endif
+
 # SoC Makefiles below append their configuration-template substitutions.
 opensil_config_sed :=
 
@@ -64,18 +74,39 @@ bios_size=$(CONFIG_C_ENV_BOOTBLOCK_SIZE)
 # Depends on config.h as well as the template: every ##SUBSTITUTION## below is a
 # Kconfig value, so the generated config goes stale on a .config change - or on
 # a switch between boards sharing this template - if only the template is named.
-$(OBJPATH)/$(OPENSIL_CONFIG): $(opensil_dir)/../opensil_config.template $(obj)/config.h
+$(opensil_config_input): $(opensil_dir)/../opensil_config.template $(obj)/config.h
 	sed -e "s,##APOB_BASE##,$(CONFIG_PSP_APOB_DRAM_ADDRESS)," \
 	    -e "s,##BIOS_ENTRY_BASE##,$(bios_base)," \
 	    -e "s,##BIOS_ENTRY_SIZE##,$(bios_size)," \
 		$(opensil_config_sed) $< > $@
 
-$(OBJPATH)/$(OPENSIL_CONFIG).h: $(OBJPATH)/$(OPENSIL_CONFIG) $(obj)/config.h $(objutil)/kconfig/conf
+$(OBJPATH)/$(OPENSIL_CONFIG).h: $(opensil_config_input) $(obj)/config.h \
+				$(objutil)/kconfig/conf $(opensil_kconfig_deps)
+ifeq ($(CONFIG_SOC_AMD_OPENSIL_PHOENIX_POC),y)
+	# --defconfig skips generating the header if auto.conf already exists.
+	rm -f $(OBJPATH)/opensil_auto.conf
+	mkdir -p $(OBJPATH)/opensil-config
+	cd $(opensil_dir) && \
+		KCONFIG_CONFIG=$(OBJPATH)/$(OPENSIL_CONFIG) \
+		KCONFIG_AUTOHEADER=$@ \
+		KCONFIG_AUTOCONFIG=$(OBJPATH)/opensil_auto.conf \
+		KCONFIG_DEPENDENCIES=$(OBJPATH)/opensil_auto.conf.cmd \
+		KCONFIG_SPLITCONFIG=$(OBJPATH)/opensil-config/ \
+		KCONFIG_RUSTCCFG=$(OBJPATH)/opensil_config.rustcfg \
+		DOTCONFIG=$(OBJPATH)/$(OPENSIL_CONFIG) \
+		KCONFIG_NEGATIVES=1 \
+		KCONFIG_WERROR=1 \
+		KCONFIG_WARN_UNKNOWN_SYMBOLS=1 \
+		KCONFIG_PACKAGE=openSIL.Config \
+		$(abspath $(objutil)/kconfig/conf) --defconfig $(opensil_config_input) Kconfig
+	test -f $(OBJPATH)/opensil_auto.conf
+else
 	cd $(opensil_dir); \
 		KCONFIG_CONFIG=$(OBJPATH)/$(OPENSIL_CONFIG) \
 		KCONFIG_AUTOHEADER=$@ \
 		$(PYTHON) util/kconfig/lib/genconfig.py \
 			--config-out $(OBJPATH)/$(OPENSIL_CONFIG) Kconfig
+endif
 
 # meson handles ccache on its own
 OPENSIL_COMPILER=$(filter-out $(CCACHE), $(CC_ramstage))
@@ -95,7 +126,7 @@ $(OBJPATH)/meson_crosscompile: $(opensil_dir)/../meson_cross.template  $(obj)/co
 		$< > $@
 
 # Don't set a meson buildtype as opensil is broken when compiler optimizations are enabled
-$(OBJPATH)/opensil: $(OBJPATH)/meson_crosscompile $(obj)/config.h $(top)/src/vendorcode/amd/opensil/configure.py
+$(OBJPATH)/opensil/build.ninja: $(OBJPATH)/meson_crosscompile $(obj)/config.h $(top)/src/vendorcode/amd/opensil/configure.py
 	cd $(opensil_dir); $(PYTHON) $(top)/src/vendorcode/amd/opensil/configure.py \
 		--cross-file $< --build-dir $(OBJPATH)/opensil \
 		--config-dir $(OBJPATH) --config-name $(OPENSIL_CONFIG)
@@ -105,7 +136,7 @@ $(OBJPATH)/opensil: $(OBJPATH)/meson_crosscompile $(obj)/config.h $(top)/src/ven
 .PHONY: opensil-library-check
 opensil-library-check:
 
-$(OBJPATH)/opensil/lib$(opensil_target_name).a: $(OBJPATH)/opensil opensil-library-check
+$(OBJPATH)/opensil/lib$(opensil_target_name).a: $(OBJPATH)/opensil/build.ninja opensil-library-check
 	+meson compile -C $(OBJPATH)/opensil $(opensil_target_name)
 
 $(OBJPATH)/opensil.a: $(OBJPATH)/opensil/lib$(opensil_target_name).a
