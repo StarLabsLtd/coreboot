@@ -29,6 +29,20 @@
 #include <xSIM-api.h>
 
 #include "../opensil.h"
+#include "include/context.h"
+
+SIL_CONTEXT opensil_context(void)
+{
+	SIL_CONTEXT ctx = {
+		.ApobBaseAddress = CONFIG_PSP_APOB_DRAM_ADDRESS,
+		.ApobSize = CONFIG_PSP_APOB_DRAM_SIZE,
+		.SilMemBaseAddress = (uintptr_t)cbmem_find(CBMEM_ID_AMD_OPENSIL),
+	};
+
+	if (!ctx.SilMemBaseAddress)
+		die("openSIL cbmem memory not found\n");
+	return ctx;
+}
 
 void SIL_STATUS_report(const char *function, const int status)
 {
@@ -309,30 +323,18 @@ static void opensil_entry(SIL_TIMEPOINT timepoint, SIL_CONTEXT *SilContext)
 
 void opensil_xSIM_timepoint_1(void)
 {
-	SIL_CONTEXT SilContext = {
-		.ApobBaseAddress = CONFIG_PSP_APOB_DRAM_ADDRESS,
-		.ApobSize = CONFIG_PSP_APOB_DRAM_SIZE,
-		.SilMemBaseAddress = (uintptr_t)cbmem_find(CBMEM_ID_AMD_OPENSIL)
-	};
+	SIL_CONTEXT SilContext = opensil_context();
 	opensil_entry(SIL_TP1, &SilContext);
 }
 
 void opensil_xSIM_timepoint_2(void)
 {
-	SIL_CONTEXT SilContext = {
-		.ApobBaseAddress = CONFIG_PSP_APOB_DRAM_ADDRESS,
-		.ApobSize = CONFIG_PSP_APOB_DRAM_SIZE,
-		.SilMemBaseAddress = (uintptr_t)cbmem_find(CBMEM_ID_AMD_OPENSIL)
-	};
+	SIL_CONTEXT SilContext = opensil_context();
 	opensil_entry(SIL_TP2, &SilContext);
 }
 
 void opensil_xSIM_timepoint_3(void)
 {
-	SIL_CONTEXT SilContext = {
-		.ApobBaseAddress = CONFIG_PSP_APOB_DRAM_ADDRESS,
-		.ApobSize = CONFIG_PSP_APOB_DRAM_SIZE,
-		.SilMemBaseAddress = (uintptr_t)cbmem_find(CBMEM_ID_AMD_OPENSIL)
-	};
+	SIL_CONTEXT SilContext = opensil_context();
 	opensil_entry(SIL_TP3, &SilContext);
 }

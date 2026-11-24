@@ -1,6 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 
-#include <cbmem.h>
 #include <acpi/acpi.h>
 #include <Sil-api.h>
 #include <SilCommon.h>
@@ -8,14 +7,11 @@
 #include <FCH/Common/FchCommon.h>
 
 #include "../opensil.h"
+#include "include/context.h"
 
 void opensil_fill_fadt(acpi_fadt_t *fadt)
 {
-	SIL_CONTEXT SilContext = {
-		.ApobBaseAddress = CONFIG_PSP_APOB_DRAM_ADDRESS,
-		.ApobSize = CONFIG_PSP_APOB_DRAM_SIZE,
-		.SilMemBaseAddress = (uintptr_t)cbmem_find(CBMEM_ID_AMD_OPENSIL)
-	};
+	SIL_CONTEXT SilContext = opensil_context();
 
 	FCHCLASS_INPUT_BLK *fch_data = SilFindStructure(&SilContext, SilId_FchClass, 0);
 
