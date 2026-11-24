@@ -5,6 +5,7 @@
 #include <DF/DfClass-api.h>
 #include <FCH/Common/FchCommon.h>
 #include <FCH/Common/FchCore/FchHwAcpi/FchAoacLib.h>
+#include <FCH/FchIsa-api.h>
 #include <FCH/FchUsb-api.h>
 #include <FCH/Tacoma/FchCore/FchUsb/FchUsbOemTc.h>
 #include <Tacoma/FchCore/FchUsb/FchUsbRegTc.h>
@@ -371,6 +372,21 @@ static void configure_ccx(SIL_CONTEXT *SilContext)
 	ucode_info->UcodePatchEntryAddress = (uintptr_t)ucode;
 }
 
+static void configure_spi_dtpm(SIL_CONTEXT *SilContext)
+{
+	const struct soc_amd_phoenix_config *config = config_of_soc();
+
+	if (!config->spi_dtpm)
+		return;
+
+	FCHISA_INPUT_BLK *fch_isa = SilFindStructure(SilContext, SilId_FchIsa, 0);
+	if (!fch_isa)
+		die("OpenSIL: FCH ISA input block not found\n");
+
+	/* The openSIL ISA interface encodes discrete TPM as 0x00. */
+	fch_isa->SpiConfig.SystemTpmConfig = 0x00;
+}
+
 void setup_opensil(void)
 {
 	const size_t mem_req = xSimQueryMemoryRequirements();
@@ -398,6 +414,7 @@ void setup_opensil(void)
 	setup_rc_manager_default(&SilContext);
 	setup_data_fabric_default(&SilContext);
 	configure_ccx(&SilContext);
+	configure_spi_dtpm(&SilContext);
 	configure_fch_acpi(&SilContext);
 	configure_usb(&SilContext);
 }

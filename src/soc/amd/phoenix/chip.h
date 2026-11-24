@@ -139,6 +139,7 @@ struct soc_amd_phoenix_config {
 	bool polarity_cfg_low;
 
 	struct ddi_descriptor ddi[DDI_DESCRIPTOR_COUNT];
+	bool spi_dtpm;
 #endif
 };
 
