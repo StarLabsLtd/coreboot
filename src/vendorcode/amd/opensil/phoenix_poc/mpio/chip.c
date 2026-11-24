@@ -20,6 +20,7 @@
 #include <string.h>
 
 #include "chip.h"
+#include "../include/context.h"
 #include "../include/mpio_defs.h"
 
 static void mpio_params_config(SIL_CONTEXT *SilContext)
@@ -117,11 +118,7 @@ static void nbio_params_config(SIL_CONTEXT *SilContext)
 
 void opensil_mpio_per_device_config(struct device *dev)
 {
-	SIL_CONTEXT SilContext = {
-		.ApobBaseAddress = CONFIG_PSP_APOB_DRAM_ADDRESS,
-		.ApobSize = CONFIG_PSP_APOB_DRAM_SIZE,
-		.SilMemBaseAddress = (uintptr_t)cbmem_find(CBMEM_ID_AMD_OPENSIL)
-	};
+	SIL_CONTEXT SilContext = opensil_context();
 
 	/* Cache *mpio_data from SilFindStructure */
 	static MPIOCLASS_COMMON_INPUT_BLK *mpio_data = NULL;
@@ -215,11 +212,7 @@ const uint8_t *opensil_get_bridge_id_remap(void)
 
 void opensil_mpio_global_config(void)
 {
-	SIL_CONTEXT SilContext = {
-		.ApobBaseAddress = CONFIG_PSP_APOB_DRAM_ADDRESS,
-		.ApobSize = CONFIG_PSP_APOB_DRAM_SIZE,
-		.SilMemBaseAddress = (uintptr_t)cbmem_find(CBMEM_ID_AMD_OPENSIL)
-	};
+	SIL_CONTEXT SilContext = opensil_context();
 
 	mpio_params_config(&SilContext);
 	nbio_params_config(&SilContext);
