@@ -1,10 +1,9 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 
-#include <cbmem.h>
 #include <static.h>
-#include <amdblocks/ioapic.h>
 #include <device/device.h>
 #include <device/pci_def.h>
+#include <GFX/GfxClass-api.h>
 #include <Mpio/Common/MpioStructs.h>
 #include <Mpio/MpioClass-api.h>
 #include <Nbio/NbioClass-api.h>
@@ -14,14 +13,30 @@
 #include <RcMgr/DfX/RcManager-api.h>
 #include <vendorcode/amd/opensil/opensil.h>
 #include <soc/iomap.h>
+#include <soc/soc_chip.h>
 #include <xSIM-api.h>
 
 #include "../include/chip.h"
+#include "../include/context.h"
 #include "../include/mpio_defs.h"
+
+static MPIO_DDI_DESCRIPTOR ddi_descriptor_list[DDI_DESCRIPTOR_COUNT];
 
 static void mpio_params_config(SIL_CONTEXT *SilContext)
 {
+	const struct soc_amd_phoenix_config *config = config_of_soc();
 	MPIOCLASS_COMMON_INPUT_BLK *mpio_data = SilFindStructure(SilContext, SilId_MpioClass, 0);
+	MPIOCLASS_PHX_INPUT_BLK *phx_data = SilFindStructure(SilContext, SilId_MpioClass, 1);
+
+	if (!mpio_data || !phx_data) {
+		printk(BIOS_ERR, "OpenSIL: MPIO block not found\n");
+		return;
+	}
+
+	phx_data->AcpController = is_dev_enabled(DEV_PTR(acp));
+	phx_data->CfgHdAudioEnable = is_dev_enabled(DEV_PTR(hda));
+	phx_data->CfgSensorHubEnable = is_dev_enabled(DEV_PTR(mp2));
+
 	mpio_data->CfgDxioClockGating                  = 1;
 	mpio_data->PcieDxioTimingControlEnable         = 0;
 	mpio_data->PCIELinkReceiverDetectionPolling    = 0;
@@ -56,8 +71,6 @@ static void mpio_params_config(SIL_CONTEXT *SilContext)
 	mpio_data->CfgPcieAriSupport                   = 1;
 	mpio_data->CfgNbioCTOtoSC                      = 0;
 	mpio_data->CfgNbioCTOIgnoreError               = 1;
-	mpio_data->AmdPcieSubsystemDeviceID            = 0x1453;
-	mpio_data->AmdPcieSubsystemVendorID            = 0x1022;
 	mpio_data->GppAtomicOps                        = 1;
 	mpio_data->GfxAtomicOps                        = 1;
 	mpio_data->AmdNbioReportEdbErrors              = 0;
@@ -87,45 +100,62 @@ static void mpio_params_config(SIL_CONTEXT *SilContext)
 	// It doesn't seem to cause any issues though? TODO: Investigate.
 	mpio_data->PcieTopologyData.PlatformData[0].Flags = DESCRIPTOR_TERMINATE_LIST;
 	mpio_data->PcieTopologyData.PlatformData[0].PciePortList = mpio_data->PcieTopologyData.PortList;
+
+	for (size_t i = 0; i < ARRAY_SIZE(config->ddi); i++) {
+		const struct ddi_descriptor *ddi = &config->ddi[i];
+
+		ddi_descriptor_list[i].Ddi.ConnectorType = ddi->connector_type;
+		/* openSIL inserts the no-retimer Type-C connector before DP-without-Type-C. */
+		if (ddi->connector_type >= DDI_DP_WO_TYPEC)
+			ddi_descriptor_list[i].Ddi.ConnectorType++;
+		ddi_descriptor_list[i].Ddi.AuxIndex = ddi->aux_index;
+		ddi_descriptor_list[i].Ddi.HdpIndex = ddi->hdp_index;
+	}
+	ddi_descriptor_list[DDI_DESCRIPTOR_COUNT - 1].Flags = DESCRIPTOR_TERMINATE_LIST;
+	mpio_data->PcieTopologyData.PlatformData[0].DdiLinkList = ddi_descriptor_list;
 }
 
 static void nbio_params_config(SIL_CONTEXT *SilContext)
 {
 	NBIOCLASS_DATA_BLOCK *nbio_data = SilFindStructure(SilContext, SilId_NbioClass, 0);
+	GFXCLASS_INPUT_BLK *gfx_data = SilFindStructure(SilContext, SilId_GfxClass, 0);
 	NBIO_CONFIG_DATA *input = &nbio_data->NbioConfigData;
 
 	input->Usb4Rt0En = is_dev_enabled(DEV_PTR(usb4_router_0));
 	input->Usb4Rt1En = is_dev_enabled(DEV_PTR(usb4_router_1));
+	input->Usb4Rt0PcieTnlEn = is_dev_enabled(DEV_PTR(usb4_pcie_bridge_0));
+	input->Usb4Rt1PcieTnlEn = is_dev_enabled(DEV_PTR(usb4_pcie_bridge_1));
+	gfx_data->Usb4Rt0En = input->Usb4Rt0En;
+	gfx_data->Usb4Rt1En = input->Usb4Rt1En;
 
-	input->IommuSupport = true;
-	input->IommuAvicSupport = false;
+	input->IommuSupport = is_dev_enabled(DEV_PTR(iommu));
+	input->IommuAvicSupport = true;
 	input->IommuL1ClockGatingEnable = true;
 	input->IommuL2ClockGatingEnable = true;
 	input->IommuMMIOAddressReservedEnable = true;   // Use MMIO address reserved from GNB
 
-	input->IoApicMMIOAddressReservedEnable = true;
-	input->IoApicIdPreDefineEn = true;
-	input->IoApicIdBase = GNB_IOAPIC_ID;
+	input->IoApicMMIOAddressReservedEnable = false;
+	input->CfgGnbIoapicAddress = GNB_IO_APIC_ADDR;
 
-	if (CONFIG(XAPIC_ONLY) || CONFIG(X2APIC_LATE_WORKAROUND))
-		input->AmdApicMode = 0x01;
-	else if (CONFIG(X2APIC_ONLY))
-		input->AmdApicMode = 0x02;
-	else
-		input->AmdApicMode = 0xff;
+	input->EsmEnableAllRootPorts = false;
+	input->EsmTargetSpeed = 16;
+	input->CfgRxMarginPersistenceMode = 1;
+	input->SevSnpSupport = false;
+	input->CfgAzaliaEnable = is_dev_enabled(DEV_PTR(gfx_hda));
 }
 
 void opensil_mpio_per_device_config(struct device *dev)
 {
-	SIL_CONTEXT SilContext = {
-		.ApobBaseAddress = CONFIG_PSP_APOB_DRAM_ADDRESS,
-		.SilMemBaseAddress = (uintptr_t)cbmem_find(CBMEM_ID_AMD_OPENSIL)
-	};
+	SIL_CONTEXT SilContext = opensil_context();
 
 	/* Cache *mpio_data from SilFindStructure */
 	static MPIOCLASS_COMMON_INPUT_BLK *mpio_data = NULL;
 	if (mpio_data == NULL) {
 		mpio_data = SilFindStructure(&SilContext, SilId_MpioClass, 0);
+		if (!mpio_data) {
+			printk(BIOS_ERR, "Could not find openSIL MPIO data\n");
+			return;
+		}
 	}
 
 	static uint32_t slot_num;
@@ -164,8 +194,8 @@ void opensil_mpio_per_device_config(struct device *dev)
 							config->aspm,
 							config->aspm_l1_1,
 							config->aspm_l1_2,
-							config->clk_req,
-							config->clock_pm);
+							config->clock_pm,
+							config->clk_req);
 		port.Port = port_data;
 	}
 	// TODO: IFTYPE_USB4 (Thunderbolt).
@@ -187,10 +217,7 @@ void opensil_mpio_per_device_config(struct device *dev)
 
 void opensil_mpio_global_config(void)
 {
-	SIL_CONTEXT SilContext = {
-		.ApobBaseAddress = CONFIG_PSP_APOB_DRAM_ADDRESS,
-		.SilMemBaseAddress = (uintptr_t)cbmem_find(CBMEM_ID_AMD_OPENSIL)
-	};
+	SIL_CONTEXT SilContext = opensil_context();
 
 	mpio_params_config(&SilContext);
 	nbio_params_config(&SilContext);

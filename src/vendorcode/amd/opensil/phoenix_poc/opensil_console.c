@@ -31,9 +31,22 @@ void SilTracePoint(size_t MsgLevel, const char *SilPrefix, const char *Message,
 
 	const int loglevel = translate_opensil_debug_level(MsgLevel);
 
-	/* print fomatted prefix */
-	if (CONFIG(OPENSIL_DEBUG_PREFIX))
-		printk(loglevel, "%s%s:%zu:", SilPrefix, Function, Line);
+	/* print formatted prefix */
+	if (CONFIG(OPENSIL_DEBUG_PREFIX)) {
+		switch (MsgLevel) {
+		case SIL_TRACE_RAW:
+			break;
+		case SIL_TRACE_ENTRY:
+			printk(loglevel, "%s Enter %s:%zu:", SilPrefix, Function, Line);
+			break;
+		case SIL_TRACE_EXIT:
+			printk(loglevel, "%s Exit %s:%zu:", SilPrefix, Function, Line);
+			break;
+		default:
+			printk(loglevel, "%s%s:%zu:", SilPrefix, Function, Line);
+			break;
+		}
+	}
 
 	/* print formatted message */
 	va_list args;

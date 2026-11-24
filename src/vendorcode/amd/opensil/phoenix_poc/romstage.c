@@ -10,7 +10,8 @@ uintptr_t opensil_get_low_usable_dram_address(void)
 {
 	SIL_CONTEXT SilContext = {
 		.ApobBaseAddress = CONFIG_PSP_APOB_DRAM_ADDRESS,
-		.SilMemBaseAddress = CONFIG_EARLY_RESERVED_DRAM_BASE
+		/* cbmem is not yet ready to allocate memory for openSIL */
+		.SilMemBaseAddress = 0
 	};
 
 	uintptr_t low_usable_dram_addr = xPrfGetLowUsableDramAddress(&SilContext);
