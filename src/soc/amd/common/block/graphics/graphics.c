@@ -132,7 +132,7 @@ static void graphics_fill_ssdt(const struct device *dev)
 {
 	acpi_device_write_pci_dev(dev);
 
-	/* Use the VFCT copy when using GOP */
+	/* FSP GOP uses the VFCT copy. */
 	if (!CONFIG(RUN_FSP_GOP))
 		pci_rom_ssdt(dev);
 
@@ -159,16 +159,25 @@ void *vbt_get(void)
 	return (void *)(uintptr_t)PCI_VGA_RAM_IMAGE_START;
 }
 
+void graphics_update_vbios_checksum(struct rom_header *vbios)
+{
+	uint8_t *data = (uint8_t *)vbios;
+
+	/* Clear existing checksum before recalculating */
+	data[VFCT_VBIOS_CHECKSUM_OFFSET] = 0;
+	data[VFCT_VBIOS_CHECKSUM_OFFSET] = acpi_checksum(data, vbios->size * 512);
+}
+
 static void graphics_set_resources(struct device *const dev)
 {
 	struct rom_header *rom, *ram;
 
 	pci_dev_set_resources(dev);
 
-	if (!CONFIG(RUN_FSP_GOP))
+	if (!CONFIG(RUN_FSP_GOP) && !CONFIG(RUN_AMD_PEI_GOP))
 		return;
 
-	/* Load the VBIOS before FSP AFTER_PCI_ENUM notify is called. */
+	/* FSP needs the VBIOS at AFTER_PCI_ENUM and the PEI GOP needs it at device init. */
 	timestamp_add_now(TS_OPROM_INITIALIZE);
 	if (CONFIG(USE_SELECTIVE_GOP_INIT) && vbios_cache_is_valid() &&
 			!display_init_required()) {
@@ -177,10 +186,6 @@ static void graphics_set_resources(struct device *const dev)
 		return;
 	}
 
-	/*
-	 * VBIOS cache was not used, so load it from CBFS and let FSP GOP
-	 * initialize the ATOMBIOS tables.
-	 */
 	rom = pci_rom_probe(dev);
 	if (rom == NULL) {
 		printk(BIOS_ERR, "%s: Unable to find ROM for %s\n",
@@ -204,6 +209,9 @@ static void graphics_dev_init(struct device *const dev)
 {
 	if (CONFIG(RUN_FSP_GOP))
 		fsp_graphics_init(dev);
+
+	if (CONFIG(RUN_AMD_PEI_GOP))
+		amd_pei_gop_init(dev);
 
 	/* Initialize PCI device, load/execute BIOS Option ROM */
 	pci_dev_init(dev);
