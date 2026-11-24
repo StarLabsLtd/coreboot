@@ -6,6 +6,7 @@
 #include <xPRF-api.h>
 
 #include "../opensil.h"
+#include "context.h"
 
 _Static_assert(sizeof(uint32_t) == sizeof(((MEMORY_HOLE_DESCRIPTOR){0}).Type),
 	"Unexpected size of MEMORY_HOLE_TYPES in the MEMORY_HOLE_DESCRIPTOR "
@@ -45,7 +46,9 @@ const char *opensil_get_hole_info_type(uint32_t type)
 
 void opensil_get_hole_info(uint32_t *n_holes, uint64_t *top_of_mem, void **hole_info)
 {
-        SIL_STATUS status = xPrfGetSystemMemoryMap(n_holes, top_of_mem, hole_info);
+	SIL_CONTEXT SilContext = opensil_context();
+
+	SIL_STATUS status = xPrfGetSystemMemoryMap(&SilContext, n_holes, top_of_mem, hole_info);
 	SIL_STATUS_report("xPrfGetSystemMemoryMap", status);
 	// Make sure hole_info does not get initialized to something odd by xPRF on failure
 	if (status != SilPass) {
