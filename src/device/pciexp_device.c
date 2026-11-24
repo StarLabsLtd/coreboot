@@ -463,6 +463,27 @@ static unsigned char pciexp_L1_substate_cal(struct device *dev, unsigned int end
 	return 1;
 }
 
+static unsigned int pciexp_l1ss_disable(const struct device *root)
+{
+	unsigned int disable = root->pcie_link_l1ss_mask;
+
+	/* ASPM L1 substates require ASPM L1; PCI-PM substates are independent. */
+	if (root->pcie_link_aspm_mask & PCIE_ASPM_L1)
+		disable |= PCI_L1SS_CTL1_ASPM_L1_2 | PCI_L1SS_CTL1_ASPM_L1_1;
+
+	return disable & PCI_L1SS_CTL1_L1SS_MASK;
+}
+
+static unsigned int pciexp_l1ss_cap(const struct device *dev)
+{
+	unsigned int cap = pciexp_find_extended_cap(dev, PCIE_EXT_CAP_L1SS_ID, 0);
+
+	if (!cap && dev->vendor == PCI_VID_INTEL)
+		cap = pciexp_find_ext_vendor_cap(dev, 0xcafe, 0);
+
+	return cap;
+}
+
 static void pciexp_L1_substate_commit(struct device *root, struct device *dev,
 	unsigned int root_cap, unsigned int end_cap)
 {
@@ -487,7 +508,7 @@ static void pciexp_L1_substate_commit(struct device *root, struct device *dev,
 			return;
 	}
 
-	L1SubStateSupport = rp_L1_support & 0xf;
+	L1SubStateSupport = rp_L1_support & 0xf & ~pciexp_l1ss_disable(root);
 	comm_mode_rst_time = (rp_L1_support >> 8) & 0xff;
 	power_on_scale = (rp_L1_support >> 16) & 0x3;
 	endp_power_on_value = (rp_L1_support >> 19) & 0x1f;
@@ -554,15 +575,9 @@ static void pciexp_config_L1_sub_state(struct device *root, struct device *dev)
 	if (!root_cap)
 		return;
 
-	end_cap = pciexp_find_extended_cap(dev, PCIE_EXT_CAP_L1SS_ID, 0);
-	if (!end_cap) {
-		if (dev->vendor != PCI_VID_INTEL)
-			return;
-
-		end_cap = pciexp_find_ext_vendor_cap(dev, 0xcafe, 0);
-		if (!end_cap)
-			return;
-	}
+	end_cap = pciexp_l1ss_cap(dev);
+	if (!end_cap)
+		return;
 
 	pciexp_L1_substate_commit(root, dev, root_cap, end_cap);
 }
@@ -629,6 +644,7 @@ static void pciexp_enable_aspm_root_port_only(struct device *root, unsigned int 
 	 * 11 = L0s and L1 supported -> apmc = 3 (BOTH)
 	 */
 	apmc = (enum aspm_type)aspm_support;
+	apmc &= ~root->pcie_link_aspm_mask;
 
 	if (apmc != PCIE_ASPM_NONE) {
 		/* Set ASPM control in root port's Link Control register */
@@ -672,6 +688,8 @@ static void pciexp_enable_aspm(struct device *root, unsigned int root_cap,
 					   PCIE_ASPM_L1);
 	if (exit_latency >= 0 && exit_latency <= ok_latency)
 		apmc |= PCIE_ASPM_L1;
+
+	apmc &= ~root->pcie_link_aspm_mask;
 
 	if (apmc != PCIE_ASPM_NONE) {
 		/* Set APMC in root port first */
