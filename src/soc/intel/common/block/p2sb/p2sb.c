@@ -84,6 +84,11 @@ void p2sb_hide(void)
 	p2sb_dev_hide(PCH_DEV_P2SB);
 }
 
+bool p2sb_hide_checked(void)
+{
+	return p2sb_dev_hide_checked(PCH_DEV_P2SB);
+}
+
 static void p2sb_configure_endpoints(int epmask_id, uint32_t mask)
 {
 	uint32_t reg32;
