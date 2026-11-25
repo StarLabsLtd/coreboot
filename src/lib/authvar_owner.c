@@ -24,6 +24,8 @@ enum local_buffer {
 	LOCAL_BUFFER_COUNT,
 };
 
+_Static_assert(LOCAL_BUFFER_COUNT == AUTHVAR_OWNER_BUFFER_COUNT, "Variable buffer count");
+
 struct local_workspace {
 	size_t entries_offset, copies_offset, size;
 	uint32_t records;
@@ -32,24 +34,15 @@ struct local_workspace {
 static struct local_workspace workspace_layout(size_t size)
 {
 	struct local_workspace layout = { 0 };
-	const size_t entry_alignment = _Alignof(struct payload_mm_authvar_store_entry);
-	const size_t copy_alignment = _Alignof(struct payload_mm_authvar_reclaim_copy);
 
 	if (size > AUTHVAR_OWNER_MAX_STORE_SIZE ||
 	    size < PAYLOAD_MM_AUTHVAR_STORE_HEADER_SIZE + PAYLOAD_MM_AUTHVAR_RECORD_HEADER_SIZE + 4U)
 		return layout;
 	/* Every serialized record has a header and a nonempty UTF-16 name. */
-	layout.records = (size - PAYLOAD_MM_AUTHVAR_STORE_HEADER_SIZE) /
-		(PAYLOAD_MM_AUTHVAR_RECORD_HEADER_SIZE + 4U);
-	if (layout.records > PAYLOAD_MM_AUTHVAR_STORE_DEFAULT_MAX_RECORDS)
-		layout.records = PAYLOAD_MM_AUTHVAR_STORE_DEFAULT_MAX_RECORDS;
-	layout.entries_offset = (LOCAL_BUFFER_COUNT * size + entry_alignment - 1U) &
-		~(entry_alignment - 1U);
-	layout.copies_offset = (layout.entries_offset + 4U * layout.records *
-		sizeof(struct payload_mm_authvar_store_entry) + copy_alignment - 1U) &
-		~(copy_alignment - 1U);
-	layout.size = layout.copies_offset + layout.records *
-		sizeof(struct payload_mm_authvar_reclaim_copy);
+	layout.records = AUTHVAR_OWNER_RECORDS(size);
+	layout.entries_offset = AUTHVAR_OWNER_ENTRIES_OFFSET(size);
+	layout.copies_offset = AUTHVAR_OWNER_COPIES_OFFSET(size, layout.records);
+	layout.size = AUTHVAR_OWNER_WORKSPACE_SIZE(size, layout.records);
 	return layout;
 }
 

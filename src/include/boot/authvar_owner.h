@@ -4,10 +4,28 @@
 #define BOOT_AUTHVAR_OWNER_H
 
 #include <boot/payload_mm_authvar_candidate.h>
+#include <boot/payload_mm_authvar_store_semantics.h>
 #include <boot/payload_mm_authvar_view.h>
 #include <boot/payload_mm_authvar_writer.h>
+#include <commonlib/helpers.h>
 
 #define AUTHVAR_OWNER_MAX_STORE_SIZE (512U * 1024U)
+
+#define AUTHVAR_OWNER_BUFFER_COUNT 5
+#define AUTHVAR_OWNER_RECORDS(size) \
+	MIN_UNSAFE(((size) - PAYLOAD_MM_AUTHVAR_STORE_HEADER_SIZE) / \
+		(PAYLOAD_MM_AUTHVAR_RECORD_HEADER_SIZE + 4U), \
+		PAYLOAD_MM_AUTHVAR_STORE_DEFAULT_MAX_RECORDS)
+#define AUTHVAR_OWNER_ENTRIES_OFFSET(size) \
+	ALIGN_UP(AUTHVAR_OWNER_BUFFER_COUNT * (size), \
+		_Alignof(struct payload_mm_authvar_store_entry))
+#define AUTHVAR_OWNER_COPIES_OFFSET(size, records) \
+	ALIGN_UP(AUTHVAR_OWNER_ENTRIES_OFFSET(size) + \
+		4U * (records) * sizeof(struct payload_mm_authvar_store_entry), \
+		_Alignof(struct payload_mm_authvar_reclaim_copy))
+#define AUTHVAR_OWNER_WORKSPACE_SIZE(size, records) \
+	(AUTHVAR_OWNER_COPIES_OFFSET(size, records) + \
+		(records) * sizeof(struct payload_mm_authvar_reclaim_copy))
 
 typedef uint64_t authvar_owner_commit_fn(void *context, const void *store, size_t size,
 	const struct payload_mm_authvar_write_plan *append, const void *record);

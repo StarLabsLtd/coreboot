@@ -159,6 +159,7 @@ config DRIVERS_EFI_CAPSULE_OTHER_PUBLIC_CERT
 
 config DRIVERS_EFI_CAPSULE_TRUSTED_PUBLIC_CERT
 	string "Trusted root certificate for capsule signing (PEM)"
+	default "" if ASS && !PAYLOAD_EDK2
 	default "BaseTools/Source/Python/Pkcs7Sign/TestRoot.pub.pem"
 	depends on DRIVERS_EFI_UPDATE_CAPSULES
 	help
@@ -166,6 +167,7 @@ config DRIVERS_EFI_CAPSULE_TRUSTED_PUBLIC_CERT
 	  signature for the capsule.
 
 	  If the path is relative, it is interpreted relative to the configured
-	  EDK2 repository (payloads/external/edk2 workspace).
+	  EDK2 repository (payloads/external/edk2 workspace). Native ASS
+	  requires an absolute path when building without an EDK2 payload.
 
 endmenu

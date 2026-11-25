@@ -90,7 +90,10 @@ BUILD_STR += -D DISABLE_SERIAL_TERMINAL=TRUE
 endif
 # VARIABLE_SUPPORT		= EMU
 # MAX_VARIABLE_SIZE		= 0x10000
-ifeq ($(CONFIG_SMMSTORE),y)
+ifeq ($(CONFIG_ASS),y)
+BUILD_STR += -D VARIABLE_SUPPORT=SPI
+BUILD_STR += -D ASS=TRUE
+else ifeq ($(CONFIG_SMMSTORE),y)
 BUILD_STR += -D VARIABLE_SUPPORT=SMMSTORE
 BUILD_STR += --pcd gEfiMdeModulePkgTokenSpaceGuid.PcdMaxVariableSize=0x8000
 endif
@@ -128,10 +131,12 @@ BUILD_STR += -D SD_MMC_TIMEOUT=$(shell echo $$(( $(CONFIG_EDK2_SD_MMC_TIMEOUT) *
 endif
 # EDK2_SECURE_BOOT_SUPPORT      = FALSE
 ifeq ($(CONFIG_EDK2_SECURE_BOOT_SUPPORT), y)
+ifneq ($(CONFIG_ASS),y)
 BUILD_STR += -D SECURE_BOOT_ENABLE=TRUE
 # SECURE_BOOT_DEFAULT_ENABLE   = FALSE
 ifeq ($(CONFIG_EDK2_SECURE_BOOT_DEFAULT_ENABLE), y)
 BUILD_STR += -D SECURE_BOOT_DEFAULT_ENABLE=TRUE
+endif
 endif
 endif
 # PCIEXP_SUPPORT_RESIZABLE_BARS = FALSE
@@ -264,6 +269,16 @@ bootloader = $(word 8,$(subst /, ,$(BUILD_STR)))
 
 ifneq ($(CONFIG_EDK2_CUSTOM_BUILD_PARAMS),)
 BUILD_STR += $(CONFIG_EDK2_CUSTOM_BUILD_PARAMS)
+endif
+
+ifeq ($(CONFIG_ASS),y)
+# BaseTools uses the last definition. Keep it in sync with the native MM owner.
+BUILD_STR += -D SECURE_BOOT_ENABLE=$(if $(filter y,$(CONFIG_EDK2_SECURE_BOOT_SUPPORT)),TRUE,FALSE)
+BUILD_STR += --pcd gUefiPayloadPkgTokenSpaceGuid.PcdDefaultSecureBootEnable=$(if $(filter y,$(CONFIG_EDK2_SECURE_BOOT_DEFAULT_ENABLE)),TRUE,FALSE)
+BUILD_STR += --pcd gUefiPayloadPkgTokenSpaceGuid.PcdAssSecureBootEnrollment=$(if $(filter y,$(CONFIG_EDK2_SECURE_BOOT_SUPPORT)),TRUE,FALSE)
+BUILD_STR += --pcd gEfiMdePkgTokenSpaceGuid.PcdHardwareErrorRecordLevel=0
+BUILD_STR += --pcd gEfiMdeModulePkgTokenSpaceGuid.PcdPublishSmmVarCheckProtocol=FALSE
+BUILD_STR += --pcd gEfiSecurityPkgTokenSpaceGuid.PcdSecureBootConfigEnforcementReadOnly=TRUE
 endif
 
 all: UefiPayloadPkg
@@ -410,11 +425,20 @@ $(WORKSPACE)/Build/UefiPayloadPkgX64/$(RELEASE_STR)_GCC/FV/UEFIPAYLOAD.fd: \
 		source $(EDK2_PATH)/edksetup.sh; \
 		echo -n "EDK2: Building... "; \
 		build -a IA32 -a X64 -b $(RELEASE_STR) $(BUILD_STR) -D BUILD_ARCH=X64 \
-			-y $(WORKSPACE)/Build/UefiPayloadPkgX64/UEFIPAYLOAD.txt; \
+			-y $(WORKSPACE)/Build/UefiPayloadPkgX64/UEFIPAYLOAD.txt || exit 1; \
 		if [ ! -f $@ ]; then \
 			echo "Failed!"; \
 			exit 1; \
 		fi
+ifeq ($(CONFIG_ASS),y)
+	# GenFv lists the file GUIDs actually placed in the payload's DXE volume.
+	@for guid in 78A770F8-FC43-4B88-9230-12AA3E0E1D23 8CF1D7C4-2B1D-44C1-82E8-B37DC68B24C9; do \
+		grep -Eiq "^0x[[:xdigit:]]+[[:space:]]+$$guid[[:space:]]*$$" "$(dir $@)DXEFV.Fv.txt" || { \
+			echo "EDK2: ASS requires CorebootMmCommunicationDxe and CorebootMmEventDxe in DXEFV (missing $$guid)"; \
+			exit 1; \
+		}; \
+	done
+endif
 		echo "Success!"; \
 
 $(WORKSPACE)/Build/UefiPayloadPkgIA32/UniversalPayload.fit: \
@@ -447,7 +471,8 @@ clean:
 distclean:
 	rm -rf $(WORKSPACE)
 
-.PHONY: $(EDK2_PATH) checktools logo UefiPayloadPkg UniversalPayload clean distclean
+.PHONY: $(EDK2_PATH) checktools logo \
+	UefiPayloadPkg UniversalPayload clean distclean
 
 .PHONY: coreboot_capsule capsule_keys
 

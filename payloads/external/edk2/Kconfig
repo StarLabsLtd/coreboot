@@ -3,7 +3,7 @@
 if PAYLOAD_EDK2
 
 config PAYLOAD_FILE
-	string "edk2 binary"
+	string "edk2 binary" if !ASS
 	default "$(obj)/UEFIPAYLOAD.fd" if EDK2_UEFIPAYLOAD
 	default "$(obj)/UniversalPayload.fit" if EDK2_UNIVERSAL_PAYLOAD
 	help
@@ -290,17 +290,18 @@ config EDK2_SECURE_BOOT_SUPPORT
 	depends on !EDK2_REPO_OFFICIAL && SMMSTORE
 	default y if EDK2_REPO_MRCHROMEBOX && SMMSTORE
 	help
-	  Select this option to enable UEFI SecureBoot support in edk2.
-	  By default, keys are enrolled on first boot but Secure Boot stays
-	  disabled until enabled from the setup menu (or via
-	  EDK2_SECURE_BOOT_DEFAULT_ENABLE config).
+	  Enable UEFI Secure Boot support and first-boot key enrollment.
+	  With ASS, setup displays the current state and
+	  EDK2_SECURE_BOOT_DEFAULT_ENABLE sets the owner's enrollment policy.
+	  Other supported payload builds can enable enforcement in setup.
 
 config EDK2_SECURE_BOOT_DEFAULT_ENABLE
 	bool "Enable UEFI Secure Boot by default"
-	depends on EDK2_SECURE_BOOT_SUPPORT && EDK2_REPO_MRCHROMEBOX
+	depends on EDK2_SECURE_BOOT_SUPPORT && (EDK2_REPO_MRCHROMEBOX || ASS)
 	help
-	  After EnrollDefaultKeys provisions the default PK/KEK/db/dbx on
-	  first boot, leave Secure Boot enabled instead of forcing it off.
+	  Enable enforcement when enrolling the default PK/KEK/db/dbx.
+	  With ASS, the owner records this setting when it enrolls PK.
+	  Existing enrolled stores keep their saved preference.
 
 config EDK2_USE_LVGL_RENDERER
 	bool "Use the LVGL graphical setup renderer"
@@ -363,6 +364,7 @@ config EDK2_CUSTOM_BUILD_PARAMS
 	  additional build options that should have been upstreamed but have not.
 
 	  This option can support both macros `-D` and Pcds `--pcd`.
+	  With native ASS, control Secure Boot through the options above.
 
 config EDK2_ENABLE_IPXE
 	bool "Include iPXE in edk2 payload"

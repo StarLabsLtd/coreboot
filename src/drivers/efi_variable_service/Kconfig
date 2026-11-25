@@ -1,4 +1,19 @@
 ## SPDX-License-Identifier: GPL-2.0-only
 
 config ASS
-	bool
+	bool "Enable the Authorised SMM Service"
+	depends on HAVE_SMI_HANDLER && SMM_TSEG && ARCH_SMM_X86_32
+	depends on BOOT_DEVICE_SUPPORTS_WRITES && !CONSOLE_SPI_FLASH
+	depends on !BOOTMEDIA_LOCK_WHOLE_RO && !BOOTMEDIA_LOCK_WHOLE_NO_ACCESS
+	depends on SOC_INTEL_COMMON_BLOCK_SMM && SOC_INTEL_COMMON_BLOCK_FAST_SPI
+	# These SoCs reserve enough TSEG space for ASS.
+	depends on SOC_INTEL_ALDERLAKE || SOC_INTEL_CANNONLAKE_BASE || SOC_INTEL_METEORLAKE || \
+		   SOC_INTEL_SKYLAKE || SOC_INTEL_TIGERLAKE
+	depends on SMMSTORE && DRIVERS_EFI_VARIABLE_STORE
+	depends on !VBOOT_SLOTS_RW_AB || !DRIVERS_EFI_UPDATE_CAPSULES
+	depends on PAYLOAD_EDK2 && EDK2_REPO_CUSTOM && EDK2_UEFIPAYLOAD
+	select SPI_FLASH_SMM if BOOT_DEVICE_SPI_FLASH_RW_NOMMAP
+	help
+	  Run the EFI variable and capsule service in SMRAM. The payload submits
+	  requests through a shared buffer. With EDK2, the selected repository
+	  must provide the coreboot MM communication driver.

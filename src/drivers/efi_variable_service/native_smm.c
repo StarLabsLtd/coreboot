@@ -20,6 +20,31 @@ struct ass_smm_owner {
 	_Alignas(16) uint8_t message[EFI_VARIABLE_SERVICE_MESSAGE_CAPACITY];
 };
 
+#if ENV_SMM && CONFIG(ASS)
+#include <commonlib/payload_mm_authvar_fv.h>
+#include <fmap_config.h>
+
+#define STORE_BLOCKS(block) (FMAP_SECTION_SMMSTORE_SIZE / (block))
+#define STORE_SIZE(block) \
+	((STORE_BLOCKS(block) - STORE_BLOCKS(block) / 2 - 1) * (block) - \
+	 PAYLOAD_MM_AUTHVAR_FV_HEADER_SIZE)
+#define ARENA_SIZE(block) \
+	(EFI_VARIABLE_SERVICE_STATE_AREA_SIZE + ALIGN_UP(sizeof(struct ass_smm_owner), 16) + \
+	 ALIGN_UP(sizeof(struct authvar_owner), 16) + \
+	 AUTHVAR_OWNER_WORKSPACE_SIZE(STORE_SIZE(block), AUTHVAR_OWNER_RECORDS(STORE_SIZE(block))) + \
+	 2 * FMAP_SECTION_SMMSTORE_SIZE + 3 * (block))
+
+_Static_assert(ARENA_SIZE(CONFIG_SMMSTORE_BLOCK_SIZE) <= EFI_VARIABLE_SERVICE_SMRAM_SIZE,
+	       "SMMSTORE does not fit in the native ASS arena");
+
+/* A valid retained store may already use 64 KiB blocks. */
+_Static_assert(CONFIG_SMMSTORE_BLOCK_SIZE != 0x1000 ||
+	       FMAP_SECTION_SMMSTORE_SIZE % 0x10000 ||
+	       STORE_BLOCKS(0x10000) < PAYLOAD_MM_AUTHVAR_FV_MIN_BLOCKS ||
+	       ARENA_SIZE(0x10000) <= EFI_VARIABLE_SERVICE_SMRAM_SIZE,
+	       "Legacy SMMSTORE does not fit in the native ASS arena");
+#endif
+
 uint64_t ass_native_smm_open(void *arena, size_t arena_size,
 	const struct region_device *region, uint32_t block_size, size_t maximum_data_size,
 	bool (*write_enabled)(void), bool secure_boot,
