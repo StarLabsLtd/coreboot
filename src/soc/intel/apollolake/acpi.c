@@ -137,7 +137,7 @@ static unsigned long soc_fill_dmar(unsigned long current)
 		tmp = current;
 		union p2sb_bdf ibdf = p2sb_get_ioapic_bdf();
 		union p2sb_bdf hbdf = p2sb_get_hpet_bdf();
-		if (!p2sb_hide())
+		if (!p2sb_hide() && CONFIG(SECURITY_FAIL_CLOSED))
 			die_with_post_code(POSTCODE_HW_INIT_FAILURE,
 				   "Unable to change P2SB visibility\n");
 
