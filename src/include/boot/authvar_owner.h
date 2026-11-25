@@ -24,6 +24,7 @@ struct authvar_owner {
 	uint8_t active, volatile_active, modes;
 	bool end_of_dxe, ready, runtime, failed, restart_required;
 	bool secure_boot;
+	bool defer_secure_boot_on_enrollment;
 };
 
 /* Actual initialization observations, consumed by the native diagnostic adapter. */

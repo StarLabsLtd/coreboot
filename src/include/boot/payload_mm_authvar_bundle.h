@@ -26,6 +26,7 @@ struct payload_mm_authvar_bundle_facts {
 	bool secure_boot;
 	bool vendor_keys;
 	bool firmware_modes;
+	bool defer_secure_boot_on_enrollment;
 };
 
 struct payload_mm_authvar_bundle_snapshot {
