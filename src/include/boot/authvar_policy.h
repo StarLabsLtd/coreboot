@@ -10,6 +10,7 @@
 #define AUTHVAR_POLICY_BYTES 512U
 #define AUTHVAR_POLICY_SLOTS 128U
 #define AUTHVAR_POLICY_REVISION 0x00010000U
+#define AUTHVAR_POLICY_LOCK_ON_VAR_STATE 3U
 
 struct authvar_policy_entry {
 	uint32_t version;
@@ -24,9 +25,17 @@ _Static_assert(sizeof(struct authvar_policy_entry) == 44 &&
 	offsetof(struct authvar_policy_entry, lock_policy_type) == 40,
 	"VariablePolicy entry wire layout");
 
+struct authvar_policy_lock_state {
+	uint8_t name_space[16];
+	uint8_t value, padding;
+} __packed;
+
+_Static_assert(sizeof(struct authvar_policy_lock_state) == 18, "VariablePolicy lock-state ABI");
+
 struct authvar_policy {
 	_Alignas(uint16_t) uint8_t entries[AUTHVAR_POLICY_SLOTS][AUTHVAR_POLICY_BYTES];
 	size_t count;
+	size_t dump_count;
 	bool locked;
 };
 
@@ -34,7 +43,7 @@ typedef uint64_t authvar_policy_get_fn(void *context, const uint16_t *name,
 	const void *guid, uint32_t *attributes, size_t *size, void *data);
 
 /* Calls, including the borrowed getter, are serialized with registry changes. */
-bool authvar_policy_has_match(const struct authvar_policy *policy,
+const struct authvar_policy_entry *authvar_policy_find(const struct authvar_policy *policy,
 	const uint16_t *name, size_t name_size, const void *guid);
 uint64_t authvar_policy_register(struct authvar_policy *policy,
 	const struct authvar_policy_entry *entry);

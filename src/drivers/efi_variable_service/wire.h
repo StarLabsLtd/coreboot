@@ -3,6 +3,7 @@
 #ifndef EFI_VARIABLE_SERVICE_WIRE_H
 #define EFI_VARIABLE_SERVICE_WIRE_H
 
+#include <boot/authvar_policy.h>
 #include <types.h>
 #include <Uefi/UefiBaseType.h>
 
@@ -73,13 +74,45 @@ struct smm_variable_policy32 {
 	uint8_t data[];
 } __packed;
 
+struct smm_variable_policy_dump32 {
+	uint32_t page_requested;
+	uint32_t total_size;
+	uint32_t page_size;
+	uint8_t has_more;
+	uint8_t data[];
+} __packed;
+
+_Static_assert(sizeof(struct smm_variable_policy_dump32) == 13,
+	       "Unexpected MM variable policy dump layout");
+
+/* EDK2 reserves space for the X64 MM and policy headers on both architectures. */
+#define ASS_POLICY_DUMP_PAGE_SIZE (16 * 1024 - 24 - 20 - sizeof(struct smm_variable_policy_dump32))
+
+struct smm_variable_policy_query32 {
+	uint8_t guid[16];
+	uint32_t input_name_size;
+	uint32_t output_name_size;
+	union {
+		struct authvar_policy_entry entry;
+		struct authvar_policy_lock_state state;
+	} result;
+	uint8_t names[];
+} __packed;
+
+_Static_assert(sizeof(struct smm_variable_policy_query32) == 68 &&
+	       offsetof(struct smm_variable_policy_query32, result) == 24,
+	       "Unexpected MM variable policy query layout");
+
 #define ASS_VARIABLE_POLICY_SIGNATURE 0x43504356U
 #define ASS_VARIABLE_POLICY_REVISION 1U
 enum ass_variable_policy_command {
 	ASS_POLICY_DISABLE = 1,
 	ASS_POLICY_ENABLED = 2,
 	ASS_POLICY_REGISTER = 3,
+	ASS_POLICY_DUMP = 4,
 	ASS_POLICY_LOCK = 5,
+	ASS_POLICY_GET_INFO = 6,
+	ASS_POLICY_GET_LOCK_STATE = 7,
 };
 
 _Static_assert(sizeof(struct mm_communication_header32) == 20,

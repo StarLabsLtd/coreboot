@@ -4,12 +4,6 @@
 #include <boot/payload_mm_authvar_store.h>
 #include <string.h>
 
-struct lock_state {
-	uint8_t name_space[16];
-	uint8_t value, padding;
-} __packed;
-_Static_assert(sizeof(struct lock_state) == 18, "VariablePolicy lock-state ABI");
-
 static bool status_error(uint64_t status)
 {
 	return (status & PAYLOAD_MM_AUTHVAR_STATUS_ERROR_BIT) != 0;
@@ -59,10 +53,10 @@ static const struct authvar_policy_entry *best_policy(
 	return best;
 }
 
-bool authvar_policy_has_match(const struct authvar_policy *policy,
+const struct authvar_policy_entry *authvar_policy_find(const struct authvar_policy *policy,
 	const uint16_t *name, size_t name_size, const void *guid)
 {
-	return best_policy(policy, name, name_size, guid, false) != NULL;
+	return best_policy(policy, name, name_size, guid, false);
 }
 
 uint64_t authvar_policy_register(struct authvar_policy *store,
@@ -75,10 +69,10 @@ uint64_t authvar_policy_register(struct authvar_policy *store,
 	    entry->size > AUTHVAR_POLICY_BYTES || (entry->size & 1U) ||
 	    (entry->offset_to_name & 1U) || entry->offset_to_name < minimum ||
 	    entry->offset_to_name > entry->size || !entry->max_size ||
-	    entry->min_size > entry->max_size || entry->lock_policy_type > 3U)
+	    entry->min_size > entry->max_size || entry->lock_policy_type > AUTHVAR_POLICY_LOCK_ON_VAR_STATE)
 		return PAYLOAD_MM_AUTHVAR_STATUS_INVALID_PARAMETER;
-	if (entry->lock_policy_type == 3U) {
-		minimum += sizeof(struct lock_state);
+	if (entry->lock_policy_type == AUTHVAR_POLICY_LOCK_ON_VAR_STATE) {
+		minimum += sizeof(struct authvar_policy_lock_state);
 		if (entry->offset_to_name <= minimum ||
 		    name_size((const void *)((const uint8_t *)entry + minimum),
 			entry->offset_to_name - minimum) != entry->offset_to_name - minimum)
@@ -129,8 +123,8 @@ uint64_t authvar_policy_check(const struct authvar_policy *store,
 			return status;
 		locked = status == PAYLOAD_MM_AUTHVAR_STATUS_SUCCESS ||
 			status == PAYLOAD_MM_AUTHVAR_STATUS_BUFFER_TOO_SMALL;
-	} else if (entry->lock_policy_type == 3U) {
-		const struct lock_state *state = (const void *)((const uint8_t *)entry + sizeof(*entry));
+	} else if (entry->lock_policy_type == AUTHVAR_POLICY_LOCK_ON_VAR_STATE) {
+		const struct authvar_policy_lock_state *state = (const void *)((const uint8_t *)entry + sizeof(*entry));
 		uint8_t value;
 		size_t value_size = sizeof(value);
 		uint64_t status = get(context, (const void *)(state + 1), state->name_space,
