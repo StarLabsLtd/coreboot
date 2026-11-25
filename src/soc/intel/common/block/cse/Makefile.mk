@@ -1,4 +1,10 @@
 ## SPDX-License-Identifier: GPL-2.0-only
+ifneq ($(filter y,$(CONFIG_SOC_INTEL_COMMON_BLOCK_CSE) $(CONFIG_HAVE_INTEL_PTT)),)
+romstage-y += cse_status.c
+ramstage-y += cse_status.c
+endif
+verstage-$(CONFIG_HAVE_INTEL_PTT) += cse_status.c
+postcar-$(CONFIG_HAVE_INTEL_PTT) += cse_status.c
 romstage-$(CONFIG_SOC_INTEL_COMMON_BLOCK_CSE) += cse.c
 ramstage-$(CONFIG_SOC_INTEL_COMMON_BLOCK_CSE) += cse.c
 romstage-$(CONFIG_SOC_INTEL_CSE_LITE_SKU) += cse_lite.c

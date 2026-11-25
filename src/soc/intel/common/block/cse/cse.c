@@ -285,11 +285,6 @@ bool cse_is_hfs1_com_secover_mei_msg(void)
 	return cse_check_hfs1_com(ME_HFS1_COM_SECOVER_MEI_MSG);
 }
 
-bool cse_is_hfs1_com_soft_temp_disable(void)
-{
-	return cse_check_hfs1_com(ME_HFS1_COM_SOFT_TEMP_DISABLE);
-}
-
 bool cse_is_hfs1_cos_default(void)
 {
 	union me_hfsts1 hfs1;

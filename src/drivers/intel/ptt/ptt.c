@@ -3,6 +3,7 @@
 #include <console/console.h>
 #include <device/mmio.h>
 #include <device/pci_ops.h>
+#include <intelblocks/cse.h>
 #include <security/intel/txt/txt_register.h>
 #include <soc/pci_devs.h>
 #include <stdint.h>
@@ -31,7 +32,11 @@ static uint32_t read_register(int reg_addr)
 bool ptt_active(void)
 {
 	uint32_t sts_ftif;
-	uint32_t fwsts4 = read_register(PCI_ME_HFSTS4);
+	uint32_t fwsts4;
+
+	if (cse_is_hfs1_com_soft_temp_disable())
+		return false;
+	fwsts4 = read_register(PCI_ME_HFSTS4);
 
 	if (fwsts4 == 0xFFFFFFFF)
 		return false;
