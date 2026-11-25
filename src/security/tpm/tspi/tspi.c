@@ -227,6 +227,12 @@ tpm_result_t tpm_extend_pcr(int pcr, enum vb2_hash_algorithm digest_algo,
 	if (!digest)
 		return TPM_IOERROR;
 
+	/* Resume retains the original PCRs and event log; verification still runs. */
+	if (CONFIG(VBOOT) && vboot_logic_executed() &&
+	    (vboot_get_context()->flags & VB2_CONTEXT_S3_RESUME))
+		return TPM_SUCCESS;
+
+
 	if (tspi_tpm_is_setup()) {
 		rc = tlcl_lib_init();
 		if (rc != TPM_SUCCESS) {
