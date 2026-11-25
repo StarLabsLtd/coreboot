@@ -47,7 +47,7 @@ static uint16_t p2sb_dev_set_hide_bit(pci_devfn_t dev, bool hide)
 	return pci_read_config16(dev, PCI_VENDOR_ID);
 }
 
-static bool p2sb_dev_unhide_checked(pci_devfn_t dev)
+bool p2sb_dev_unhide(pci_devfn_t dev)
 {
 	if (p2sb_dev_set_hide_bit(dev, false) != PCI_VID_INTEL) {
 		printk(BIOS_ERR, "Unable to unhide the P2SB device!\n");
@@ -68,7 +68,7 @@ bool p2sb_dev_hide_checked(pci_devfn_t dev)
 	return false;
 }
 
-static bool p2sb_dev_hide_legacy(pci_devfn_t dev)
+bool p2sb_dev_hide(pci_devfn_t dev)
 {
 	/* Legacy callers treat an unexpected vendor ID as hidden. */
 	if (p2sb_dev_set_hide_bit(dev, true) != PCI_VID_INTEL)
@@ -76,18 +76,6 @@ static bool p2sb_dev_hide_legacy(pci_devfn_t dev)
 
 	printk(BIOS_ERR, "Unable to hide the P2SB device!\n");
 	return false;
-}
-
-void p2sb_dev_unhide(pci_devfn_t dev)
-{
-	if (!p2sb_dev_unhide_checked(dev))
-		die_with_post_code(POSTCODE_HW_INIT_FAILURE, "Unable to unhide P2SB\n");
-}
-
-void p2sb_dev_hide(pci_devfn_t dev)
-{
-	if (!p2sb_dev_hide_legacy(dev))
-		die_with_post_code(POSTCODE_HW_INIT_FAILURE, "Unable to hide P2SB\n");
 }
 
 static void p2sb_send_sideband_msg(pci_devfn_t dev, uint8_t cmd, uint8_t pid,
@@ -114,12 +102,16 @@ static void p2sb_execute_sbi_in_smm(pci_devfn_t dev, uint8_t cmd, uint8_t pid,
 						uint16_t reg, uint32_t *data)
 {
 	/* Unhide the P2SB device */
-	p2sb_dev_unhide(dev);
+	if (!p2sb_dev_unhide(dev))
+		die_with_post_code(POSTCODE_HW_INIT_FAILURE,
+				   "Unable to change P2SB visibility\n");
 
 	p2sb_send_sideband_msg(dev, cmd, pid, reg, data);
 
 	/* Hide the P2SB device */
-	p2sb_dev_hide(dev);
+	if (!p2sb_dev_hide(dev))
+		die_with_post_code(POSTCODE_HW_INIT_FAILURE,
+				   "Unable to change P2SB visibility\n");
 }
 
 static void p2sb_execute_sideband_access(pci_devfn_t dev, uint8_t cmd, uint8_t pid,
