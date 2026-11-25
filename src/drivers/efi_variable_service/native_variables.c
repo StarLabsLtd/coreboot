@@ -737,7 +737,7 @@ uint32_t ass_native_mailbox_dispatch(struct authvar_owner *owner,
 	const uintptr_t shared = (uintptr_t)mailbox, private = (uintptr_t)scratch;
 	uint32_t result = EFI_VARIABLE_SERVICE_RET_FAILURE;
 
-	if (!buffer || !scratch || shared % _Alignof(uint32_t) ||
+	if (!buffer || !scratch || shared % _Alignof(struct efi_variable_service_buffer) ||
 	    private % _Alignof(uint16_t) || mailbox_size != EFI_VARIABLE_SERVICE_BUFFER_SIZE ||
 	    (private >= shared ? private - shared < mailbox_size :
 				 shared - private < scratch_size))
