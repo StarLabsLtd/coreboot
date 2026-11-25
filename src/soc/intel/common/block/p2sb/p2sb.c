@@ -45,7 +45,7 @@ union p2sb_bdf p2sb_get_hpet_bdf(void)
 
 	union p2sb_bdf bdf = { .raw = pci_read_config16(PCH_DEV_P2SB, PCH_P2SB_HBDF) };
 
-	if (was_hidden && !p2sb_hide())
+	if (was_hidden && !p2sb_hide() && CONFIG(SECURITY_FAIL_CLOSED))
 		die_with_post_code(POSTCODE_HW_INIT_FAILURE,
 				   "Unable to change P2SB visibility\n");
 
@@ -66,7 +66,7 @@ union p2sb_bdf p2sb_get_ioapic_bdf(void)
 
 	union p2sb_bdf bdf = { .raw = pci_read_config16(PCH_DEV_P2SB, PCH_P2SB_IBDF) };
 
-	if (was_hidden && !p2sb_hide())
+	if (was_hidden && !p2sb_hide() && CONFIG(SECURITY_FAIL_CLOSED))
 		die_with_post_code(POSTCODE_HW_INIT_FAILURE,
 				   "Unable to change P2SB visibility\n");
 

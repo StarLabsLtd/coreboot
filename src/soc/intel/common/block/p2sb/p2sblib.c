@@ -109,7 +109,7 @@ static void p2sb_execute_sbi_in_smm(pci_devfn_t dev, uint8_t cmd, uint8_t pid,
 	p2sb_send_sideband_msg(dev, cmd, pid, reg, data);
 
 	/* Hide the P2SB device */
-	if (!p2sb_dev_hide(dev))
+	if (!p2sb_dev_hide(dev) && CONFIG(SECURITY_FAIL_CLOSED))
 		die_with_post_code(POSTCODE_HW_INIT_FAILURE,
 				   "Unable to change P2SB visibility\n");
 }
