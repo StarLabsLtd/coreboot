@@ -304,7 +304,7 @@ static void opal_s3_restore_nvme_bar0_if_needed(pci_devfn_t nvme_dev, u32 saved_
 
 static bool opal_s3_unlock_should_keep_armed(u32 rc)
 {
-	return rc == 1 || rc == 3;
+	return rc == OPAL_UNLOCK_RETRY || rc == OPAL_UNLOCK_FAILED;
 }
 
 static u32 opal_s3_unlock_if_armed(void)
@@ -355,7 +355,7 @@ static u32 opal_s3_unlock_if_armed(void)
 		opal_s3_restore_nvme_bar0_if_needed(nvme_dev, s->nvme_bar0_low,
 						    s->nvme_bar0_high);
 
-		one_rc = 1;
+		one_rc = OPAL_UNLOCK_RETRY;
 		for (int attempt = 0; attempt < OPAL_S3_UNLOCK_RETRIES; attempt++) {
 			if (attempt)
 				mdelay(OPAL_S3_UNLOCK_RETRY_DELAY_MS);
@@ -364,20 +364,20 @@ static u32 opal_s3_unlock_if_armed(void)
 						       s->password_len,
 						       (void *)(uintptr_t)aligned_base,
 						       aligned_size);
-			if (one_rc == 0)
+			if (one_rc == OPAL_UNLOCK_SUCCESS)
 				break;
-			if (one_rc != 1)
+			if (one_rc != OPAL_UNLOCK_RETRY)
 				break;
 		}
 
-		if (one_rc == 0) {
+		if (one_rc == OPAL_UNLOCK_SUCCESS) {
 			s->unlocked_cycle = st->sleep_cycle;
 			continue;
 		}
 
 		if (opal_s3_unlock_should_keep_armed(one_rc)) {
 			keep_armed = true;
-			if (rc == 0 || rc == 1)
+			if (rc == OPAL_UNLOCK_SUCCESS || rc == OPAL_UNLOCK_RETRY)
 				rc = one_rc;
 			continue;
 		}

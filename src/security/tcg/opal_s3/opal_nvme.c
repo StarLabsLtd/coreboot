@@ -142,7 +142,8 @@ static int nvme_admin_cmd(struct opal_nvme *nvme, const struct nvme_sq_entry *cm
 	return (int)(c->dw[3] >> 17);
 }
 
-int opal_nvme_init(struct opal_nvme *nvme, pci_devfn_t dev, void *scratch, size_t scratch_size)
+enum opal_nvme_status opal_nvme_init(struct opal_nvme *nvme, pci_devfn_t dev,
+				     void *scratch, size_t scratch_size)
 {
 	u64 regs;
 	u16 pmcap;
@@ -154,14 +155,14 @@ int opal_nvme_init(struct opal_nvme *nvme, pci_devfn_t dev, void *scratch, size_
 	nvme->dev = dev;
 
 	if (pci_read_config16(dev, PCI_VENDOR_ID) == 0xffff)
-		return -1;
+		return OPAL_NVME_RETRY;
 
 	if (scratch_size < NVME_SCRATCH_MIN_BYTES)
-		return -1;
+		return OPAL_NVME_RETRY;
 
 	p = (u8 *)ALIGN_UP((uintptr_t)p, NVME_PAGE_SIZE);
 	if ((uintptr_t)p + NVME_SCRATCH_MIN_BYTES > (uintptr_t)scratch + scratch_size)
-		return -1;
+		return OPAL_NVME_RETRY;
 
 	nvme->sq = (struct nvme_sq_entry *)p;
 	p += NVME_PAGE_SIZE;
@@ -184,7 +185,7 @@ int opal_nvme_init(struct opal_nvme *nvme, pci_devfn_t dev, void *scratch, size_
 	if (nvme_read_bar0(dev, &regs)) {
 		printk(BIOS_ERR, "OPAL NVMe: invalid BAR0\n");
 		pci_and_config16(dev, PCI_COMMAND, ~(PCI_COMMAND_MEMORY | PCI_COMMAND_MASTER));
-		return -1;
+		return OPAL_NVME_RETRY;
 	}
 
 	nvme->regs = (u8 *)(uintptr_t)regs;
@@ -196,7 +197,7 @@ int opal_nvme_init(struct opal_nvme *nvme, pci_devfn_t dev, void *scratch, size_
 	if (smm_points_to_smram(nvme->regs, register_size)) {
 		printk(BIOS_ERR, "OPAL NVMe: doorbell overlaps SMRAM or wraps\n");
 		pci_and_config16(dev, PCI_COMMAND, ~(PCI_COMMAND_MEMORY | PCI_COMMAND_MASTER));
-		return -1;
+		return OPAL_NVME_RETRY;
 	}
 	pci_or_config16(dev, PCI_COMMAND, PCI_COMMAND_MASTER);
 	nvme->sq_db = (u32 *)(nvme->regs + 0x1000 + (0 * nvme->dstrd_bytes));
@@ -224,7 +225,7 @@ int opal_nvme_init(struct opal_nvme *nvme, pci_devfn_t dev, void *scratch, size_
 			nvme->sq_tail = 0;
 			nvme->cq_head = 0;
 			nvme->cq_phase = (read32(&nvme->cq[0].dw[3]) >> 16) & 0x1;
-			return 0;
+			return OPAL_NVME_SUCCESS;
 		}
 
 		printk(BIOS_DEBUG, "OPAL NVMe: controller running, reinitializing\n");
@@ -234,7 +235,7 @@ int opal_nvme_init(struct opal_nvme *nvme, pci_devfn_t dev, void *scratch, size_
 	write32(nvme->regs + 0x14, 0);
 	if (nvme_wait_ready(nvme->regs, false)) {
 		printk(BIOS_ERR, "OPAL NVMe: failed to disable controller\n");
-		return -1;
+		return OPAL_NVME_RETRY;
 	}
 
 	/* Now that the controller is disabled, it is safe to clear our queues. */
@@ -252,13 +253,13 @@ int opal_nvme_init(struct opal_nvme *nvme, pci_devfn_t dev, void *scratch, size_
 				 NVME_CC_IOSQES_64B | NVME_CC_IOCQES_16B);
 	if (nvme_wait_ready(nvme->regs, true)) {
 		printk(BIOS_ERR, "OPAL NVMe: controller not ready\n");
-		return -1;
+		return OPAL_NVME_RETRY;
 	}
 	nvme->sq_tail = 0;
 	nvme->cq_head = 0;
 	nvme->cq_phase = 0;
 
-	return 0;
+	return OPAL_NVME_SUCCESS;
 }
 
 void opal_nvme_deinit(struct opal_nvme *nvme)

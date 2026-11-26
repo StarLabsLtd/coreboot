@@ -390,39 +390,41 @@ u32 opal_nvme_opal_unlock(pci_devfn_t dev, u16 base_comid, const u8 *password,
 	OPAL_SESSION Session;
 	TCG_RESULT Ret;
 	u8 *io_buf;
-	u32 rc = 0;
+	u32 rc = OPAL_UNLOCK_SUCCESS;
 	u8 *queue_base;
+	enum opal_nvme_status status;
 
 	if (!password || !password_len) {
 		printk(BIOS_ERR, "OPAL: missing password\n");
-		return 4;
+		return OPAL_UNLOCK_INVALID_PASSWORD;
 	}
 
 	if (!scratch || scratch_size < OPAL_NVME_SCRATCH_MIN_BYTES) {
 		printk(BIOS_ERR, "OPAL: invalid scratch buffer\n");
-		return 2;
+		return OPAL_UNLOCK_INVALID_SCRATCH;
 	}
 
 	if (smm_points_to_smram(scratch, scratch_size)) {
 		printk(BIOS_ERR, "OPAL: scratch overlaps SMRAM\n");
-		return 2;
+		return OPAL_UNLOCK_INVALID_SCRATCH;
 	}
 
 	queue_base = (u8 *)ALIGN_UP((uintptr_t)scratch, OPAL_NVME_PAGE_SIZE);
 	if ((uintptr_t)queue_base + OPAL_NVME_SCRATCH_MIN_BYTES >
 	    (uintptr_t)scratch + scratch_size) {
 		printk(BIOS_ERR, "OPAL: scratch alignment overflow\n");
-		rc = 2;
+		rc = OPAL_UNLOCK_INVALID_SCRATCH;
 		goto out_early;
 	}
 
 	/* Use a 4KiB IO buffer after the queue pages. */
 	io_buf = queue_base + OPAL_NVME_QUEUE_BYTES;
 
-	if (opal_nvme_init(&nvme, dev, scratch, scratch_size)) {
+	status = opal_nvme_init(&nvme, dev, scratch, scratch_size);
+	if (status != OPAL_NVME_SUCCESS) {
 		/* Fail closed and ensure stale DMA-visible buffers are cleared. */
 		opal_explicit_bzero(queue_base, OPAL_NVME_SCRATCH_MIN_BYTES);
-		return 1;
+		return OPAL_UNLOCK_RETRY;
 	}
 
 	memset(&Session, 0, sizeof(Session));
@@ -440,7 +442,7 @@ u32 opal_nvme_opal_unlock(pci_devfn_t dev, u16 base_comid, const u8 *password,
 	opal_explicit_bzero(queue_base, OPAL_NVME_QUEUE_BYTES);
 	opal_nvme_deinit(&nvme);
 
-	rc = (Ret == TcgResultSuccess) ? 0 : 3;
+	rc = (Ret == TcgResultSuccess) ? OPAL_UNLOCK_SUCCESS : OPAL_UNLOCK_FAILED;
 	return rc;
 
 out_early:
