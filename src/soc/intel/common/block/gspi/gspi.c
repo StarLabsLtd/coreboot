@@ -128,8 +128,7 @@ static void gspi_set_base_addr(int devfn, DEVTREE_CONST struct device *dev,
 {
 	pci_devfn_t pci_dev = PCI_DEV(0, PCI_SLOT(devfn), PCI_FUNC(devfn));
 	pci_write_config32(pci_dev, PCI_BASE_ADDRESS_0, base);
-	pci_write_config32(pci_dev, PCI_COMMAND, PCI_COMMAND_MEMORY |
-			   PCI_COMMAND_MASTER);
+	pci_or_config16(pci_dev, PCI_COMMAND, PCI_COMMAND_MEMORY);
 }
 
 void gspi_early_bar_init(void)
@@ -173,8 +172,7 @@ static uintptr_t gspi_get_base_addr(int devfn, struct device *dev)
 static void gspi_set_base_addr(int devfn, struct device *dev, uintptr_t base)
 {
 	pci_write_config32(dev, PCI_BASE_ADDRESS_0, base);
-	pci_write_config32(dev, PCI_COMMAND, PCI_COMMAND_MEMORY |
-			   PCI_COMMAND_MASTER);
+	pci_or_config16(dev, PCI_COMMAND, PCI_COMMAND_MEMORY);
 }
 
 #endif
