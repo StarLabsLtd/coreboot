@@ -97,15 +97,15 @@ static void heci_assign_resource(pci_devfn_t dev, uintptr_t tempbar)
 	/* Assign Resources */
 	/* Clear BIT 1-2 of Command Register */
 	pcireg = pci_read_config16(dev, PCI_COMMAND);
-	pcireg &= ~(PCI_COMMAND_MASTER | PCI_COMMAND_MEMORY);
-	pci_write_config16(dev, PCI_COMMAND, pcireg);
+	pci_write_config16(dev, PCI_COMMAND,
+			   pcireg & ~(PCI_COMMAND_MASTER | PCI_COMMAND_MEMORY));
 
 	/* Program Temporary BAR for HECI device */
 	pci_write_config32(dev, PCI_BASE_ADDRESS_0, tempbar);
 	pci_write_config32(dev, PCI_BASE_ADDRESS_1, 0x0);
 
-	/* Enable Bus Master and MMIO Space */
-	pci_or_config16(dev, PCI_COMMAND, PCI_COMMAND_MASTER | PCI_COMMAND_MEMORY);
+	/* Restore the command register and enable MMIO space. */
+	pci_write_config16(dev, PCI_COMMAND, pcireg | PCI_COMMAND_MEMORY);
 }
 
 /*
@@ -1067,7 +1067,7 @@ static enum cse_device_state ensure_cse_active(pci_devfn_t dev)
 {
 	if (!disable_cse_idle(dev))
 		return DEV_IDLE;
-	pci_or_config32(dev, PCI_COMMAND, PCI_COMMAND_MEMORY | PCI_COMMAND_MASTER);
+	pci_or_config16(dev, PCI_COMMAND, PCI_COMMAND_MEMORY);
 
 	return DEV_ACTIVE;
 }
