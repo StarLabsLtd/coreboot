@@ -424,7 +424,8 @@ u32 opal_nvme_opal_unlock(pci_devfn_t dev, u16 base_comid, const u8 *password,
 	if (status != OPAL_NVME_SUCCESS) {
 		/* Fail closed and ensure stale DMA-visible buffers are cleared. */
 		opal_explicit_bzero(queue_base, OPAL_NVME_SCRATCH_MIN_BYTES);
-		return OPAL_UNLOCK_RETRY;
+		return status == OPAL_NVME_INVALID_RANGE ? OPAL_UNLOCK_INVALID_RANGE :
+			OPAL_UNLOCK_RETRY;
 	}
 
 	memset(&Session, 0, sizeof(Session));
