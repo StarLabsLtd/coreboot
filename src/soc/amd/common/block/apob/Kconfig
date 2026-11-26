@@ -20,3 +20,12 @@ config SOC_AMD_COMMON_BLOCK_APOB_HASH
 	help
 	  Select this to use a hash of the APOB data to determine when to update
 	  the non-volatile APOB store.
+
+config SOC_AMD_COMMON_BLOCK_APOB_MEM_RESTORE_SIGNOFF
+	bool
+	depends on SOC_AMD_COMMON_BLOCK_APOB && SOC_AMD_OPENSIL
+	help
+	  Select this option if you're running a client SoC with OpenSIL
+	  in order to prevent memory re-training on every boot, it will write
+	  CMOS bits "MEM_RESTORE_BOOT_FAIL" and "APOB_SAVED" which is required
+	  to prevent memory re-training on every boot while running OpenSIL.
