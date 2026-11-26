@@ -25,12 +25,18 @@ struct opal_nvme {
 	u8 cq_phase;
 };
 
+enum opal_nvme_status {
+	OPAL_NVME_RETRY = -1,
+	OPAL_NVME_SUCCESS = 0,
+};
+
 /*
  * Initialize a minimal NVMe admin queue in the provided scratch buffer.
  *
  * The scratch memory must not be in SMRAM. It must be preserved across S3.
  */
-int opal_nvme_init(struct opal_nvme *nvme, pci_devfn_t dev, void *scratch, size_t scratch_size);
+enum opal_nvme_status opal_nvme_init(struct opal_nvme *nvme, pci_devfn_t dev,
+				     void *scratch, size_t scratch_size);
 void opal_nvme_deinit(struct opal_nvme *nvme);
 
 int opal_nvme_security_send(struct opal_nvme *nvme, u8 protocol, u16 sp_specific,
