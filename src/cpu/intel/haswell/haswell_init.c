@@ -8,6 +8,7 @@
 #include <cpu/x86/msr.h>
 #include <cpu/x86/mp.h>
 #include <cpu/intel/microcode.h>
+#include <cpu/intel/rapl_options.h>
 #include <cpu/intel/smm_reloc.h>
 #include <cpu/intel/speedstep.h>
 #include <cpu/intel/turbo.h>
@@ -275,8 +276,8 @@ void set_power_limits(u8 power_limit_1_time)
 
 	power_limit_1_val = power_limit_time_sec_to_msr[power_limit_1_time];
 
-	const unsigned int pl1_override_w = get_uint_option("tdp_pl1_override", 0);
-	const unsigned int pl2_override_w = get_uint_option("tdp_pl2_override", 0);
+	const unsigned int pl1_override_w = get_rapl_pl1_override(0);
+	const unsigned int pl2_override_w = get_rapl_pl2_override(0);
 
 	/* Set long term power limit to TDP if not overridden */
 	limit.lo = 0;
