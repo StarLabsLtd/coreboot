@@ -26,29 +26,25 @@ void *memalign(size_t boundary, size_t size)
 	MALLOCDBG("%s Enter, boundary %zu, size %zu, free_mem_ptr %p\n",
 		__func__, boundary, size, free_mem_ptr);
 
-	free_mem_ptr = (void *)ALIGN_UP((unsigned long)free_mem_ptr, boundary);
+	p = (void *)ALIGN_UP((uintptr_t)free_mem_ptr, boundary);
+	if (p < free_mem_ptr || p >= free_mem_end_ptr ||
+	    size >= (uintptr_t)free_mem_end_ptr - (uintptr_t)p) {
+		printk(BIOS_ERR, "%s(boundary=%zu, size=%zu): failed: ",
+		       __func__, boundary, size);
+		printk(BIOS_ERR, "Tried to round up free_mem_ptr %p to %p\n",
+		       free_mem_ptr, p);
+		printk(BIOS_ERR, "but free_mem_end_ptr is %p\n", free_mem_end_ptr);
+		printk(BIOS_ERR, "Error! %s: Out of memory\n", __func__);
+		return NULL;
+	}
 
-	p = free_mem_ptr;
-	free_mem_ptr += size;
+	free_mem_ptr = p + size;
 	/*
 	 * Store last allocation pointer after ALIGN, as malloc() will
 	 * return it. This may cause n bytes of gap between allocations
 	 * where n < boundary.
 	 */
 	free_last_alloc_ptr = p;
-
-	if (free_mem_ptr >= free_mem_end_ptr) {
-		printk(BIOS_ERR, "%s(boundary=%zu, size=%zu): failed: ",
-				__func__, boundary, size);
-		printk(BIOS_ERR, "Tried to round up free_mem_ptr %p to %p\n",
-				p, free_mem_ptr);
-		printk(BIOS_ERR, "but free_mem_end_ptr is %p\n",
-				free_mem_end_ptr);
-		printk(BIOS_ERR, "Error! %s: Out of memory "
-				"(free_mem_ptr >= free_mem_end_ptr)\n",
-				__func__);
-		return NULL;
-	}
 
 	MALLOCDBG("%s %p\n", __func__, p);
 
