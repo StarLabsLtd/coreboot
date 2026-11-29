@@ -121,10 +121,12 @@ static void *fill_blt_buffer(struct bmp_image_header *header,
 	struct bmp_color_map *color_map;
 	size_t image_index;
 
-	gop_blt_ptr = malloc(blt_buffer_size);
-	if (!gop_blt_ptr)
-		die("%s: out of memory. Consider increasing the `CONFIG_HEAP_SIZE`\n",
-			 __func__);
+	gop_blt_ptr = calloc(1, blt_buffer_size);
+	if (!gop_blt_ptr) {
+		printk(BIOS_ERR, "%s: out of memory. Consider increasing `CONFIG_HEAP_SIZE`\n",
+		       __func__);
+		return NULL;
+	}
 
 	bmp_image = ((uint8_t *)logo) + header->ImageOffset;
 	bmp_header = bmp_image;
@@ -230,6 +232,10 @@ static bool convert_bmp_to_gop_blt_common(uintptr_t logo, size_t logo_size,
 	size_t blt_buffer_size;
 	struct bmp_image_header *bmp_header;
 
+	*blt = 0;
+	*blt_size = 0;
+	*pixel_height = 0;
+	*pixel_width = 0;
 	if (!logo || logo_size < sizeof(*bmp_header))
 		return false;
 
@@ -266,10 +272,12 @@ static bool convert_bmp_to_gop_blt_common(uintptr_t logo, size_t logo_size,
 	if (bmp_get_color_map_num(bmp_header) < 0)
 		return false;
 
+	*blt = (uintptr_t)fill_blt_buffer(bmp_header, logo, blt_buffer_size, orientation);
+	if (!*blt)
+		return false;
+
 	*blt_size = blt_buffer_size;
 	bmp_get_oriented_dimensions(bmp_header, orientation, pixel_width, pixel_height);
-	*blt = (uintptr_t)fill_blt_buffer(bmp_header, logo, blt_buffer_size, orientation);
-
 	return true;
 }
 
@@ -284,16 +292,17 @@ void load_and_convert_bmp_to_blt(uintptr_t *logo, size_t *logo_size,
 	if (!logo || !logo_size || !blt || !blt_size || !pixel_height || !pixel_width)
 		return;
 
+	*logo = 0;
+	*logo_size = 0;
+	bmp_size = 0;
 	bmp = (uintptr_t)bmp_load_logo(&bmp_size);
-
-	if (!bmp || bmp_size < sizeof(struct bmp_image_header))
+	if (!convert_bmp_to_gop_blt_common(bmp, bmp_size, blt, blt_size,
+					   pixel_height, pixel_width, orientation)) {
+		bmp_release_logo();
 		return;
-
+	}
 	*logo = bmp;
 	*logo_size = bmp_size;
-
-	convert_bmp_to_gop_blt_common(*logo, *logo_size, blt, blt_size,
-				      pixel_height, pixel_width, orientation);
 }
 
 /* Convert a *.BMP graphics image (as per input `logo`) to a GOP blt buffer */
@@ -302,9 +311,6 @@ void convert_bmp_to_blt(uintptr_t logo, size_t logo_size,
 	enum lb_fb_orientation orientation)
 {
 	if (!blt || !blt_size || !pixel_height || !pixel_width)
-		return;
-
-	if (!logo || logo_size < sizeof(struct bmp_image_header))
 		return;
 
 	convert_bmp_to_gop_blt_common(logo, logo_size, blt, blt_size,
