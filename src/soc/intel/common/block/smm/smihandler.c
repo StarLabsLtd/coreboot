@@ -712,6 +712,8 @@ void smihandler_southbridge_apmc(
 			if (node >= 0)
 				save_state_ops->set_reg(RAX, node, &ret, sizeof(ret));
 		}
+		if (CONFIG(BOOTMEDIA_LOCK_FAILURE_FATAL) && enable_smm_bios_protection())
+			fast_spi_check_smm_bios_protection();
 		break;
 	case APM_CNT_SMM_DISABLE:
 		if (CONFIG(SOC_INTEL_COMMON_BLOCK_SMM_DISABLE_BEFORE_OS)) {
