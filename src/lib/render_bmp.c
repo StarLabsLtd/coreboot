@@ -15,15 +15,12 @@
 
 static size_t calculate_blt_buffer_size(struct bmp_image_header *header)
 {
-	size_t blt_buffer_size;
+	const uint64_t pixels = (uint64_t)header->PixelWidth * header->PixelHeight;
 
-	/* Calculate the size required for BLT buffer */
-	blt_buffer_size = header->PixelWidth * header->PixelHeight * sizeof(struct blt_pixel);
-
-	if (!blt_buffer_size || blt_buffer_size > UINT32_MAX)
+	if (pixels > UINT32_MAX / sizeof(struct blt_pixel))
 		return 0;
 
-	return blt_buffer_size;
+	return pixels * sizeof(struct blt_pixel);
 }
 
 /*
@@ -233,11 +230,29 @@ static bool convert_bmp_to_gop_blt_common(uintptr_t logo, size_t logo_size,
 	size_t blt_buffer_size;
 	struct bmp_image_header *bmp_header;
 
+	if (!logo || logo_size < sizeof(*bmp_header))
+		return false;
+
 	bmp_header = (struct bmp_image_header *)logo;
 
 	/* Authenticate BMP header and validate size against provided logo_size */
 	if (!bmp_do_image_authentication(bmp_header) || (bmp_header->Size != logo_size))
 		return false;
+
+	if (bmp_header->Planes != 1 || bmp_header->PixelWidth > INT32_MAX ||
+	    bmp_header->PixelHeight > INT32_MAX)
+		return false;
+
+	switch (bmp_header->BitPerPixel) {
+	case 1:
+	case 4:
+	case 8:
+	case 24:
+	case 32:
+		break;
+	default:
+		return false;
+	}
 
 	if (!bmp_pixel_data_fits(bmp_header, logo_size)) {
 		printk(BIOS_ERR, "%s: BMP pixel data exceeds file bounds.\n", __func__);
