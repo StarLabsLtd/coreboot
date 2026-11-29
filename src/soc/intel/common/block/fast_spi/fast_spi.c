@@ -135,6 +135,19 @@ void fast_spi_set_eiss(void)
 	fast_spi_read_post_write(SPI_BIOS_CONTROL);
 }
 
+void fast_spi_check_smm_bios_protection(void)
+{
+	const uint8_t required = SPI_BIOS_CONTROL_BILD | SPI_BIOS_CONTROL_LOCK_ENABLE |
+				SPI_BIOS_CONTROL_EISS;
+	const uint8_t control = pci_read_config8(PCH_DEV_SPI, SPI_BIOS_CONTROL);
+
+	if ((control & (required | SPI_BIOS_CONTROL_WPD)) == required)
+		return;
+
+	printk(BIOS_ERR, "FAST_SPI: BIOS control readback failed: %#x\n", control);
+	die("Required SMM BIOS write protection is inactive\n");
+}
+
 static void fast_spi_check_opcode_menu(void *spibar)
 {
 	if (!CONFIG(FAST_SPI_SUPPORTS_SWSEQ))
