@@ -29,6 +29,8 @@ void fast_spi_set_ext_bios_lock_enable(void);
  * Set FAST_SPIBAR BIOS Control EISS bit.
  */
 void fast_spi_set_eiss(void);
+/* Stop if the controller did not apply SMM BIOS write protection. */
+void fast_spi_check_smm_bios_protection(void);
 /*
  * Set FAST_SPI opcode menu.
  */
