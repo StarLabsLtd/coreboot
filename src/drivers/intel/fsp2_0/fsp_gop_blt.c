@@ -12,8 +12,16 @@ void fsp_load_and_convert_bmp_to_gop_blt(efi_uintn_t *logo, uint32_t *logo_size,
 	efi_uintn_t *blt_ptr, efi_uintn_t *blt_size, uint32_t *pixel_height, uint32_t *pixel_width,
 	enum lb_fb_orientation orientation)
 {
-	load_and_convert_bmp_to_blt((uintptr_t *)logo, (size_t *)logo_size, (uintptr_t *)blt_ptr,
+	size_t bmp_size = 0;
+
+	if (!logo_size)
+		return;
+
+	load_and_convert_bmp_to_blt((uintptr_t *)logo, &bmp_size, (uintptr_t *)blt_ptr,
 				(size_t *)blt_size, pixel_height, pixel_width, orientation);
+
+	/* A successful load matches the 32-bit size in the BMP header. */
+	*logo_size = bmp_size;
 }
 
 /* Convert a *.BMP graphics image (as per input `logo_ptr`) to a GOP blt buffer */
