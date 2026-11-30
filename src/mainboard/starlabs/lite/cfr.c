@@ -77,10 +77,19 @@ static struct sm_obj_form performance_group = {
 	},
 };
 
+static const struct sm_object lite_s0ix_enable = SM_DECLARE_BOOL({
+	.opt_name	= "s0ix_enable",
+	.ui_name	= "Modern Standby (S0ix)",
+	.ui_helptext	= "Enabled: Use S0ix for device sleep.\n"
+			  "Disabled: Use ACPI S3 for device sleep.\n"
+			  "Requires Intel ME to be enabled.",
+	.default_value	= false,
+});
+
 static struct sm_obj_form suspend_lid_group = {
 	.ui_name = "Suspend & Lid",
 	.obj_list = (const struct sm_object *[]) {
-		&s0ix_enable,
+		&lite_s0ix_enable,
 		NULL
 	},
 };
