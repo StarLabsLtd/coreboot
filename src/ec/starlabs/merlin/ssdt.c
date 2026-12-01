@@ -1,7 +1,9 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 
 #include <acpi/acpigen.h>
+#include <boot/coreboot_tables.h>
 #include <device/device.h>
+#include <ec/acpi/ec.h>
 
 #if CONFIG(SYSTEM_TYPE_DETACHABLE)
 #include <soc/gpio.h>
@@ -18,6 +20,29 @@
 #define EC_ACPI_PATH           "\\_SB.PCI0.LPCB.EC"
 #define EC_ACPI_METHOD(method) EC_ACPI_PATH "." method
 #define EC_ACPI_FIELD(field)   EC_ACPI_PATH "." field
+
+static bool has_battery(void)
+{
+	return CONFIG(SYSTEM_TYPE_LAPTOP) || CONFIG(SYSTEM_TYPE_DETACHABLE);
+}
+
+enum cb_err fill_lb_ec_battery(struct lb_ec_battery_descriptor *descriptor)
+{
+	if (!CONFIG(PAYLOAD_EDIIE) || !CONFIG(EC_STARLABS_MERLIN) || !has_battery())
+		return CB_ERR_NOT_IMPLEMENTED;
+
+	*descriptor = (struct lb_ec_battery_descriptor) {
+		.tag = LB_TAG_EC_BATTERY_DESCRIPTOR,
+		.size = sizeof(*descriptor),
+		.revision = LB_EC_BATTERY_DESCRIPTOR_REVISION,
+		.header_size = sizeof(*descriptor),
+		.profile = LB_EC_BATTERY_PROFILE_MERLIN,
+		.transport = LB_EC_BATTERY_TRANSPORT_ACPI_IO8,
+		.data_port = EC_DATA,
+		.status_port = EC_SC,
+	};
+	return CB_SUCCESS;
+}
 
 static void write_ec_resources(void)
 {
@@ -38,8 +63,8 @@ static void write_ec_resources(void)
 	{
 		acpigen_write_resourcetemplate_header();
 		{
-			acpigen_write_io16(0x62, 0x62, 0, 1, 1);
-			acpigen_write_io16(0x66, 0x66, 0, 1, 1);
+			acpigen_write_io16(EC_DATA, EC_DATA, 0, 1, 1);
+			acpigen_write_io16(EC_SC, EC_SC, 0, 1, 1);
 		}
 		acpigen_write_resourcetemplate_footer();
 	}
@@ -1571,7 +1596,7 @@ void merlin_fill_ssdt(const struct device *dev)
 			write_ac_adapter();
 			if (CONFIG(EC_STARLABS_MERLIN))
 				write_shutdown_event();
-			if (CONFIG(SYSTEM_TYPE_LAPTOP) || CONFIG(SYSTEM_TYPE_DETACHABLE)) {
+			if (has_battery()) {
 				write_battery();
 				write_lid();
 			}

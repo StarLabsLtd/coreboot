@@ -16,6 +16,7 @@
 #include <device/pci_def.h>
 #include <device/pci_ops.h>
 #include <elog.h>
+#include <efi_variable_service.h>
 #include <intelblocks/fast_spi.h>
 #include <intelblocks/msr.h>
 #include <intelblocks/oc_wdt.h>
@@ -338,6 +339,43 @@ static void southbridge_smi_store(
 	}
 }
 
+bool efi_variable_service_spi_begin(bool *restore)
+{
+	*restore = !fast_spi_wpd_status();
+	if (*restore) {
+		set_insmm_sts(true);
+		smmstore_drain_sync_smi();
+		fast_spi_disable_wp();
+	}
+	if (fast_spi_wpd_status())
+		return true;
+	efi_variable_service_spi_end(*restore);
+	return false;
+}
+
+void efi_variable_service_spi_end(bool restore)
+{
+	if (!restore)
+		return;
+	smmstore_drain_sync_smi();
+	fast_spi_enable_wp();
+	set_insmm_sts(false);
+	if (fast_spi_wpd_status())
+		die("EFI variable service: cannot restore SPI write protection.");
+}
+
+static void southbridge_smi_efi_variable_service(
+	const struct smm_save_state_ops *save_state_ops)
+{
+	int node = save_state_ops->apmc_node(APM_CNT_EFI_VARIABLE_SERVICE);
+	if (node < 0)
+		return;
+
+	uint32_t ret = efi_variable_service_communicate();
+
+	save_state_ops->set_reg(RAX, node, &ret, sizeof(ret));
+}
+
 __weak int soc_gpio_lock_finalize(void)
 {
 	return 0;
@@ -399,25 +437,54 @@ static void enable_smm_code_access_check(void)
 	printk(BIOS_DEBUG, "Enabled SMM code access check\n");
 }
 
-static enum cb_err finalize(void)
+static int finalize(void)
 {
 	static int finalize_done;
-	static enum cb_err finalize_result = CB_SUCCESS;
+	static int finalize_result;
+	const int other_error = CONFIG(ASS) ? APM_FINALIZE_OTHER_ERROR : CB_ERR;
 
 	if (finalize_done) {
 		printk(BIOS_DEBUG, "SMM already finalized.\n");
 		return finalize_result;
 	}
 
+	if (CONFIG(ASS)) {
+		const bool wp_enabled = !fast_spi_wpd_status();
+
+		/* FTW recovery may need to write while the service is initialized. */
+		if (wp_enabled) {
+			set_insmm_sts(true);
+			smmstore_drain_sync_smi();
+			fast_spi_disable_wp();
+		}
+		int ret = fast_spi_wpd_status() ? efi_variable_service_finalize() : -1;
+
+		if (ret == EFI_VARIABLE_SERVICE_REBOOT_REQUIRED)
+			finalize_result |= APM_FINALIZE_REBOOT_REQUIRED;
+		else if (ret)
+			finalize_result |= APM_FINALIZE_EFI_ERROR;
+		if (wp_enabled) {
+			smmstore_drain_sync_smi();
+			fast_spi_enable_wp();
+			set_insmm_sts(false);
+			if (fast_spi_wpd_status())
+				finalize_result |= APM_FINALIZE_EFI_ERROR;
+		}
+	}
+
+	if (opal_s3_finalize_resources())
+		printk(BIOS_WARNING, "OPAL: PCI resource snapshot unavailable\n");
+
 	enable_smm_code_access_check();
 
-	if (CONFIG(SPI_FLASH_SMM))
-		/* Re-init SPI driver to handle locked BAR */
+	/* The private service already uses SPI. Do not reopen writes or clear EISS. */
+	if (CONFIG(SPI_FLASH_SMM) && !CONFIG(ASS))
 		fast_spi_init();
 
 	boot_device_init();
 
-	if (enable_smm_bios_protection()) {
+	const bool bios_protection = enable_smm_bios_protection();
+	if (bios_protection) {
 		fast_spi_enable_wp();
 		set_insmm_sts(false);
 	}
@@ -428,15 +495,24 @@ static enum cb_err finalize(void)
 	 * therefore, this call must precede smihandler_soc_at_finalize().
 	 */
 	if (mainboard_smi_finalize())
-		finalize_result = CB_ERR;
+		finalize_result |= other_error;
 
 	/* Lock down all GPIOs that may have been requested by the SoC and/or the mainboard. */
 	if (CONFIG(SOC_INTEL_COMMON_BLOCK_SMM_LOCK_GPIO_PADS) && soc_lock_gpios())
-		finalize_result = CB_ERR;
+		finalize_result |= other_error;
 
 	/* Specific SOC SMI handler during ramstage finalize phase */
 	if (smihandler_soc_at_finalize())
-		finalize_result = CB_ERR;
+		finalize_result |= other_error;
+
+	/* Hooks and fast_spi_init() may have opened writes: close last, before RSM. */
+	if (CONFIG(ASS)) {
+		fast_spi_enable_wp();
+		set_insmm_sts(false);
+		if (fast_spi_wpd_status() ||
+		    (bios_protection && !fast_spi_bios_protected()))
+			finalize_result |= APM_FINALIZE_EFI_ERROR;
+	}
 	finalize_done = 1;
 
 	return finalize_result;
@@ -463,11 +539,17 @@ void smihandler_southbridge_apmc(
 		if (CONFIG(SMMSTORE))
 			southbridge_smi_store(save_state_ops);
 		break;
+	case APM_CNT_EFI_VARIABLE_SERVICE:
+		if (CONFIG(ASS))
+			southbridge_smi_efi_variable_service(save_state_ops);
+		break;
 	case APM_CNT_FINALIZE:
 		{
 			int node = save_state_ops->apmc_node(APM_CNT_FINALIZE);
 			uint32_t ret = finalize();
 
+			if (CONFIG(BOOTMEDIA_LOCK_FAILURE_FATAL) && enable_smm_bios_protection())
+				fast_spi_check_smm_bios_protection();
 			if (node >= 0)
 				save_state_ops->set_reg(RAX, node, &ret, sizeof(ret));
 		}

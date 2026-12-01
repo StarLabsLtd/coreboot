@@ -3,12 +3,15 @@
 #include <acpi/acpi.h>
 #include <acpi/acpigen.h>
 #include <acpi/acpi_gnvs.h>
+#include <boot/coreboot_tables.h>
 #include <console/uart.h>
 #include <cpu/x86/smm.h>
 #include <device/device.h>
+#include <device/mmio.h>
 #include <device/pci.h>
 #include <device/pci_ids.h>
 #include <device/pci_ops.h>
+#include <drivers/uart/uart8250reg.h>
 #include <intelblocks/irq.h>
 #include <intelblocks/lpss.h>
 #include <intelblocks/uart.h>
@@ -16,7 +19,10 @@
 #include <soc/iomap.h>
 #include <soc/nvs.h>
 
-#define UART_PCI_ENABLE	(PCI_COMMAND_MEMORY | PCI_COMMAND_MASTER)
+#define LPSS_UART_BAR_SIZE	(4 * KiB)
+#define LPSS_UART_CPR		0xf4
+#define LPSS_UART_CPR_FIFO_SHIFT	16
+#define LPSS_UART_CPR_FIFO_MASK	0xff
 
 extern const unsigned int uart_devices[];
 extern const int uart_devices_size;
@@ -55,7 +61,7 @@ static pci_devfn_t uart_console_get_pci_bdf(void)
 	if (!CONFIG(INTEL_LPSS_UART_FOR_CONSOLE))
 		return PCI_DEV_INVALID;
 
-	if (CONFIG_UART_FOR_CONSOLE > uart_devices_size)
+	if (CONFIG_UART_FOR_CONSOLE >= uart_devices_size)
 		return PCI_DEV_INVALID;
 
 	devfn = uart_devices[CONFIG_UART_FOR_CONSOLE];
@@ -82,7 +88,7 @@ bool uart_is_controller_initialized(void)
 	if (dev == PCI_DEV_INVALID)
 		return false;
 
-	base = pci_s_read_config32(dev, PCI_BASE_ADDRESS_0) & ~0xFFF;
+	base = pci_s_read_config32(dev, PCI_BASE_ADDRESS_0) & ~(LPSS_UART_BAR_SIZE - 1);
 	if (!base)
 		return false;
 
@@ -91,8 +97,7 @@ bool uart_is_controller_initialized(void)
 		die("SMM BAR exploitation attempt detected.");
 	}
 
-	if ((pci_s_read_config16(dev, PCI_COMMAND) & UART_PCI_ENABLE)
-	    != UART_PCI_ENABLE)
+	if (!(pci_s_read_config16(dev, PCI_COMMAND) & PCI_COMMAND_MEMORY))
 		return false;
 
 	return !lpss_is_controller_in_reset(base);
@@ -109,13 +114,57 @@ void uart_bootblock_init(void)
 	/* Set UART base address */
 	pci_s_write_config32(dev, PCI_BASE_ADDRESS_0, baseaddr);
 
-	/* Enable memory access and bus master */
-	pci_s_write_config16(dev, PCI_COMMAND, UART_PCI_ENABLE);
+	/* The polled UART uses MMIO and leaves bus mastering disabled. */
+	pci_s_write_config16(dev, PCI_COMMAND, PCI_COMMAND_MEMORY);
 
 	uart_lpss_init(dev, baseaddr);
 }
 
 #if ENV_RAMSTAGE
+
+#if CONFIG(PAYLOAD_RESOURCE_HANDOFF) && CONFIG(INTEL_LPSS_UART_FOR_CONSOLE)
+enum cb_err fill_lb_serial_capability(struct lb_prh_serial_capability *serial)
+{
+	const pci_devfn_t dev = uart_console_get_pci_bdf();
+	const uintptr_t base = uart_platform_base(CONFIG_UART_FOR_CONSOLE);
+	struct lb_serial port = { 0 };
+
+	/* Match the console that lb_add_serial() describes in this boot. */
+	if (!console_serial_enabled() || dev == PCI_DEV_INVALID || !base ||
+	    (pci_s_read_config32(dev, PCI_BASE_ADDRESS_0) & ~(LPSS_UART_BAR_SIZE - 1)) != base ||
+	    !uart_is_controller_initialized() || fill_lb_serial(&port) != CB_SUCCESS ||
+	    port.type != LB_SERIAL_TYPE_MEMORY_MAPPED || port.regwidth != 4 ||
+	    !port.input_hertz)
+		return CB_ERR_NOT_IMPLEMENTED;
+
+	const uint32_t cpr = read32((void *)(base + LPSS_UART_CPR));
+	const uint32_t fifo_capacity = 16 * ((cpr >> LPSS_UART_CPR_FIFO_SHIFT) &
+					    LPSS_UART_CPR_FIFO_MASK);
+	if (!fifo_capacity || !IS_POWER_OF_2(fifo_capacity) || fifo_capacity > 2048)
+		return CB_ERR_NOT_IMPLEMENTED;
+
+	const uint32_t iir = read32((void *)(base + port.regwidth * UART8250_IIR));
+	if (iir == UINT32_MAX)
+		return CB_ERR_NOT_IMPLEMENTED;
+
+	*serial = (struct lb_prh_serial_capability) {
+		.revision = LB_PRH_SERIAL_CAPABILITY_REVISION,
+		.family = LB_PRH_SERIAL_FAMILY_INTEL_LPSS,
+		.base = base,
+		.input_hertz = port.input_hertz,
+		.register_window = LPSS_UART_BAR_SIZE,
+		.fifo_capacity = fifo_capacity,
+		.type = port.type,
+		.register_width = port.regwidth,
+		.register_stride = port.regwidth,
+		.flags = LB_PRH_SERIAL_INITIALIZED,
+	};
+	if ((iir & UART8250_IIR_FIFO_EN) == UART8250_IIR_FIFO_EN)
+		serial->flags |= LB_PRH_SERIAL_FIFO_ENABLED;
+
+	return CB_SUCCESS;
+}
+#endif
 
 static void uart_read_resources(struct device *dev)
 {
@@ -127,7 +176,7 @@ static void uart_read_resources(struct device *dev)
 		struct resource *res = find_resource(dev, PCI_BASE_ADDRESS_0);
 		/* Need to set the base and size for the resource allocator. */
 		res->base = CONFIG_CONSOLE_UART_BASE_ADDRESS;
-		res->size = 0x1000;
+		res->size = LPSS_UART_BAR_SIZE;
 		res->flags = IORESOURCE_MEM | IORESOURCE_ASSIGNED |
 				IORESOURCE_FIXED;
 	}

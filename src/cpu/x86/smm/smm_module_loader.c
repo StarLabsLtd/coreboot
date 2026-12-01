@@ -10,6 +10,7 @@
 #include <cpu/x86/smm.h>
 #include <device/device.h>
 #include <device/mmio.h>
+#include <efi_variable_service.h>
 #include <rmodule.h>
 #include <smmstore.h>
 #include <stdio.h>
@@ -331,6 +332,7 @@ static void setup_smihandler_params(struct smm_runtime *mod_params,
 	mod_params->smm_size = tseg_size;
 	mod_params->save_state_size = loader_params->cpu_save_state_size;
 	mod_params->num_cpus = loader_params->num_cpus;
+	mod_params->s3_resume = acpi_is_wakeup_s3();
 	mod_params->gnvs_ptr = (uint32_t)(uintptr_t)acpi_get_gnvs();
 	const struct cbmem_entry *cbmemc;
 	if (CONFIG(CONSOLE_CBMEM) && (cbmemc = cbmem_entry_find(CBMEM_ID_CONSOLE))) {
@@ -353,20 +355,15 @@ static void setup_smihandler_params(struct smm_runtime *mod_params,
 		smm_pci_resource_store_init(mod_params);
 
 	if (CONFIG(SMMSTORE)) {
-		struct smmstore_params_info info;
-		if (smmstore_get_info(&info) < 0) {
-			printk(BIOS_INFO, "SMMSTORE: Failed to get meta data\n");
+		if (smmstore_init_com_buffer(&mod_params->smmstore_com_buffer_base,
+					    &mod_params->smmstore_com_buffer_size)) {
+			printk(BIOS_ERR, "SMMSTORE: Failed to reserve communication buffer\n");
 			return;
 		}
-
-		void *ptr = cbmem_add(CBMEM_ID_SMM_COMBUFFER, info.block_size);
-		if (!ptr) {
-			printk(BIOS_ERR, "SMMSTORE: Failed to add com buffer\n");
-			return;
-		}
-		mod_params->smmstore_com_buffer_base = (uintptr_t)ptr;
-		mod_params->smmstore_com_buffer_size = info.block_size;
 	}
+
+	if (CONFIG(ASS))
+		efi_variable_service_load(mod_params);
 
 #if CONFIG(SMM_OPAL_S3_SCRATCH_CBMEM)
 	/*

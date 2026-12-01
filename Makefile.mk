@@ -16,6 +16,8 @@ CONFIG_OVERRIDE_DEVICETREE:=$(call strip_quotes, $(CONFIG_OVERRIDE_DEVICETREE))
 CONFIG_CHIPSET_DEVICETREE:=$(call strip_quotes, $(CONFIG_CHIPSET_DEVICETREE))
 CONFIG_MEMLAYOUT_LD_FILE:=$(call strip_quotes, $(CONFIG_MEMLAYOUT_LD_FILE))
 
+include $(top)/src/drivers/efi/capsule.mk
+
 #######################################################################
 # misleadingly named, this is the coreboot version
 ifeq ($(KERNELVERSION),)
@@ -81,15 +83,31 @@ finalised_rom:: | files_added
 # Optional post-build targets.
 .PHONY: capsule
 capsule::
+ifeq ($(CONFIG_PAYLOAD_EDIIE),y)
+	@echo "Capsule generation for edIIe is unsupported" >&2
+	@false
+endif
 
 ifeq ($(CONFIG_PAYLOAD_EDK2)$(CONFIG_DRIVERS_EFI_UPDATE_CAPSULES)$(CONFIG_DRIVERS_EFI_GENERATE_CAPSULE),yyy)
 finalised_rom:: $(obj)/coreboot.cap
 capsule:: $(obj)/coreboot.cap
 
-$(obj)/coreboot.cap: $(obj)/coreboot.rom $(DOTCONFIG) | files_added
+ifneq ($(filter y,$(CONFIG_STARLABS_VBOOT_RELEASE_POLICY) $(CONFIG_BOARD_STARLABS_STARBOOK_MTL)),)
+ifneq ($(or $(filter yy,$(CONFIG_STARLABS_VBOOT_RELEASE_POLICY)$(CONFIG_VBOOT)),\
+	$(strip $(CAPSULE_GUID) $(CAPSULE_LAYOUT_TRANSITION))),)
+# Validate explicit requests even when an earlier capsule is up to date.
+.PHONY: $(obj)/coreboot.cap
+endif
+endif
+
+$(obj)/coreboot.cap: $(obj)/coreboot.rom $(DOTCONFIG) payloads/external/Makefile.mk \
+	payloads/external/edk2/Makefile util/efi_capsule/validate_capsule.py \
+	$(efi-capsule-makefiles) | files_added
 	$(MAKE) -C payloads/external/edk2 coreboot_capsule \
 		COREBOOT_ROM="$(abspath $<)" \
 		COREBOOT_CAPSULE_OUT="$(abspath $@)" \
+		COREBOOT_FMAP_LAYOUT="$(abspath $(obj)/fmap.fmap)" \
+		CBFSTOOL="$(abspath $(CBFSTOOL))" \
 		$(EDK2_CAPSULE_ARGS)
 endif
 
@@ -1294,7 +1312,7 @@ $(obj)/fmap.fmd: $(top)/Makefile.mk $(obj)/config.h
 endif # ifeq ($(CONFIG_ARCH_X86),y)
 
 else # ifeq ($(CONFIG_FMDFILE),)
-$(obj)/fmap.fmd: $(CONFIG_FMDFILE) $(obj)/config.h
+$(obj)/fmap.fmd: $(CONFIG_FMDFILE) $(obj)/config.h $(efi-capsule-makefiles)
 	$(HOSTCC) $(PREPROCESS_ONLY) -include $(obj)/config.h $< -o $@.pre
 	mv $@.pre $@
 endif # ifeq ($(CONFIG_FMDFILE),)

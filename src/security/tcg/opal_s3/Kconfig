@@ -4,8 +4,11 @@ config TCG_OPAL_S3_UNLOCK
 	bool "SMM-assisted OPAL NVMe unlock on S3 resume"
 	depends on ARCH_X86
 	depends on HAVE_SMI_HANDLER
+	depends on SOC_INTEL_COMMON_BLOCK_SMM
 	depends on HAVE_ACPI_RESUME
 	depends on PCI
+	default y if VENDOR_STARLABS
+	select SMM_PCI_RESOURCE_STORE
 	select SMM_OPAL_S3_SCRATCH_CBMEM
 	select SMM_OPAL_S3_STATE_SMRAM
 	help

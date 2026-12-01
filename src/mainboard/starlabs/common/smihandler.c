@@ -4,6 +4,7 @@
 #include <commonlib/helpers.h>
 #include <cpu/x86/smm.h>
 #include <ec/starlabs/merlin/ec.h>
+#include <efi_variable_service.h>
 #if CONFIG(SOC_INTEL_COMMON_BLOCK_FAST_SPI)
 #include <cpu/intel/msr.h>
 #include <cpu/x86/msr.h>
@@ -174,8 +175,9 @@ int starlabs_efi_option_smi(u8 data)
 		if (dnvs->status != CB_SUCCESS)
 			break;
 
-		const bool wp_enabled = chipset_disable_wp();
-		dnvs->status = set_uint_option(opt->name, value);
+		const bool wp_enabled = !CONFIG(ASS) && chipset_disable_wp();
+		dnvs->status = CONFIG(ASS) ? efi_variable_service_set_uint(opt->name, value) :
+			set_uint_option(opt->name, value);
 		if (wp_enabled)
 			chipset_enable_wp();
 		break;
