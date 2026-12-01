@@ -371,6 +371,8 @@ enum cse_tx_rx_status heci_send_receive(const void *snd_msg, size_t snd_sz, void
 int heci_reset(void);
 /* Disable HECI1 using the configured interface. Returns CB_SUCCESS on success. */
 enum cb_err heci1_disable(void);
+/* Reflect hidden MEI functions in ramstage after SMM finalization. */
+void cse_finalize_in_smm(void);
 
 /* Reads config value from a specified offset in the CSE PCI Config space. */
 uint32_t me_read_config32(int offset);

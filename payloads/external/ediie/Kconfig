@@ -1,0 +1,144 @@
+## SPDX-License-Identifier: GPL-2.0-only
+
+# Symbols consumed by coreboot. The optional source defines their policy.
+config EDIIE_ASS_LATE_EXIT
+	bool
+
+config EDIIE_CAPSULE
+	bool
+
+config EDIIE_PAYLOAD
+	bool
+
+config EDIIE_S4_LAYOUT_REQUIRED
+	bool
+
+config EDIIE_SCREEN_READER
+	bool
+
+config EDIIE_SECURE_BOOT
+	bool
+
+config EDIIE_SECURE_BOOT_FIXED_KEYS
+	bool
+
+config EDIIE_SECURE_BOOT_VARIABLE_KEYS
+	bool
+
+if PAYLOAD_EDIIE
+
+# Coreboot does not provide the DMA handoff required by early DMA protection.
+config PAYLOAD_DMA_HANDOFF
+	bool
+
+config EDIIE_ATA
+	bool
+
+config EDIIE_CONSOLE
+	bool
+
+config EDIIE_COREBOOT_CAPSULE_PROFILE
+	bool
+
+config EDIIE_LINEAR_SETUP_HOTKEY
+	bool
+
+config EDIIE_NATIVE_ATA_ATAPI_PASS_THRU
+	bool
+
+config EDIIE_NATIVE_ATA_BUS
+	bool
+
+config EDIIE_NATIVE_CON_SPLITTER
+	bool
+
+config EDIIE_NATIVE_CPU_ARCH
+	bool
+
+config EDIIE_NATIVE_CPU_IO2
+	bool
+
+config EDIIE_NATIVE_DXE_CORE
+	bool
+
+config EDIIE_NATIVE_LOCAL_APIC_TIMER
+	bool
+
+config EDIIE_NATIVE_MONOTONIC_COUNTER
+	bool
+
+config EDIIE_NATIVE_NVME
+	bool
+
+config EDIIE_NATIVE_PCAT_RTC
+	bool
+
+config EDIIE_NATIVE_PCI_BUS
+	bool
+
+config EDIIE_NATIVE_RESET_SYSTEM
+	bool
+
+config EDIIE_NATIVE_RUNTIME_ARCH
+	bool
+
+config EDIIE_NATIVE_SATA_CONTROLLER
+	bool
+
+config EDIIE_NATIVE_USB_BUS
+	bool
+
+config EDIIE_NATIVE_USB_KEYBOARD
+	bool
+
+config EDIIE_NATIVE_USB_MASS_STORAGE
+	bool
+
+config EDIIE_NATIVE_WATCHDOG
+	bool
+
+config EDIIE_NATIVE_XHCI
+	bool
+
+config EDIIE_NVME
+	bool
+
+config EDIIE_PCI
+	bool
+
+config EDIIE_USB
+	bool
+
+source "payloads/external/ediie/ediie/Kconfig"
+
+config EDIIE_PAYLOAD
+	select EDIIE_CONSOLE
+	select EDIIE_PCI
+	select EDIIE_COREBOOT_CAPSULE_PROFILE
+
+# Keep the source modules required by the native image inventory enabled.
+config EDIIE_COREBOOT_CAPSULE_PROFILE
+	select EDIIE_ATA
+	select EDIIE_NATIVE_ATA_ATAPI_PASS_THRU
+	select EDIIE_NATIVE_ATA_BUS
+	select EDIIE_NATIVE_CON_SPLITTER
+	select EDIIE_NATIVE_CPU_ARCH
+	select EDIIE_NATIVE_CPU_IO2
+	select EDIIE_NATIVE_DXE_CORE
+	select EDIIE_NATIVE_LOCAL_APIC_TIMER
+	select EDIIE_NATIVE_MONOTONIC_COUNTER
+	select EDIIE_NATIVE_NVME
+	select EDIIE_NATIVE_PCAT_RTC
+	select EDIIE_NATIVE_PCI_BUS
+	select EDIIE_NATIVE_RESET_SYSTEM
+	select EDIIE_NATIVE_RUNTIME_ARCH
+	select EDIIE_NATIVE_SATA_CONTROLLER
+	select EDIIE_NATIVE_USB_BUS
+	select EDIIE_NATIVE_USB_KEYBOARD if EDIIE_LINEAR_SETUP_HOTKEY
+	select EDIIE_NATIVE_USB_MASS_STORAGE
+	select EDIIE_NATIVE_WATCHDOG
+	select EDIIE_NATIVE_XHCI
+	select EDIIE_NVME
+	select EDIIE_USB
+
+endif

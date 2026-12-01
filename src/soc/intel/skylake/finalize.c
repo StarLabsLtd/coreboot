@@ -66,10 +66,9 @@ static enum cb_err pch_finalize_script(struct device *dev)
 	if (soc_disable_heci1_at_pre_boot())
 		ret = heci1_disable();
 
-	/* Hide p2sb device as the OS must not change BAR0. */
-	if (!p2sb_hide() && CONFIG(SECURITY_FAIL_CLOSED))
-		die_with_post_code(POSTCODE_HW_INIT_FAILURE,
-				   "Unable to change P2SB visibility\n");
+	/* Hide P2SB so the OS cannot change BAR0. */
+	if (!p2sb_hide())
+		ret = CB_ERR;
 
 	pmc_clear_pmcon_sts();
 

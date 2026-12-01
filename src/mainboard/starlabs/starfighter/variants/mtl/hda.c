@@ -1,9 +1,11 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 
 #include <common/hda.h>
+#include <boot/coreboot_tables.h>
 #include <device/azalia_codec/realtek.h>
 #include <device/azalia_device.h>
 #include <option.h>
+#include <soc/pci_devs.h>
 
 #define STARFIGHTER_GPIO2	0x04
 #define STARFIGHTER_EAPD	0x02
@@ -31,4 +33,26 @@ void mainboard_azalia_program_runtime_verbs(uint8_t *base, uint32_t viddid)
 	    get_uint_option_checked("firmware_enable_amp", 1, OPTION_BOOL))
 		azalia_program_verb_table(base, speaker_amp_enable_verb,
 					  ARRAY_SIZE(speaker_amp_enable_verb));
+}
+
+void lb_board(struct lb_header *header)
+{
+	if (!CONFIG(PAYLOAD_EDIIE))
+		return;
+
+	if (starlabs_hda_use_legacy_subsystem_id() &&
+	    !get_uint_option_checked("firmware_enable_amp", 1, OPTION_BOOL))
+		return;
+
+	struct lb_hda_speaker_amp *amp = (void *)lb_new_record(header);
+
+	*amp = (struct lb_hda_speaker_amp) {
+		.tag = LB_TAG_HDA_SPEAKER_AMP,
+		.size = sizeof(*amp),
+		.codec_id = 0x10ec0235,
+		.bdf = PCI_DEVFN_HDA,
+		.gpio = 2,
+		.eapd_node = ALC269_LINE2,
+		.active_high = 1,
+	};
 }
