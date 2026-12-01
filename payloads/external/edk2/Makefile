@@ -41,6 +41,7 @@ endif
 
 EDK2_UEFIPAYLOAD_OUT ?= ../../../build/UEFIPAYLOAD.fd
 EDK2_UNIVERSAL_PAYLOAD_OUT ?= ../../../build/UniversalPayload.fit
+EDK2_CAPSULE_ARTIFACTS = $(dir $(EDK2_UEFIPAYLOAD_OUT))edk2-capsule
 
 ifeq ($(CONFIG_EDK2_UEFIPAYLOAD),y)
 BUILD_STR += -p UefiPayloadPkg/UefiPayloadPkg.dsc
@@ -161,9 +162,109 @@ ifeq ($(CONFIG_DRIVERS_EFI_CAPSULE_EMBED_FMP_DXE),y)
 BUILD_STR += -D CAPSULE_EMBED_FMP_DXE=TRUE
 endif
 
-CAPSULE_GUID := $(call strip_quotes,$(CONFIG_DRIVERS_EFI_MAIN_FW_GUID))
-CAPSULE_REGIONS := $(call strip_quotes,$(CONFIG_DRIVERS_EFI_CAPSULE_REGIONS))
-CAPSULE_LOCALVERSION := $(call strip_quotes,$(CONFIG_LOCALVERSION))
+ifeq ($(CONFIG_STARLABS_VBOOT_RELEASE_POLICY)$(CONFIG_VBOOT),yy)
+ifneq ($(CONFIG_EDK2_SECURE_BOOT_SUPPORT),y)
+$(error Star Labs VBOOT requires EDK2 Secure Boot support)
+endif
+ifeq ($(CONFIG_EDK2_USE_EDK2_PLATFORMS),y)
+$(error Star Labs VBOOT does not support edk2-platforms)
+endif
+ifeq ($(CONFIG_EDK2_DISABLE_TPM),y)
+$(error Star Labs VBOOT requires EDK2 TPM support)
+endif
+starlabs-vboot-custom-params := $(subst --define=, ,$(subst --pcd=, ,\
+	$(subst ',,$(call strip_quotes,$(CONFIG_EDK2_CUSTOM_BUILD_PARAMS)))))
+starlabs-vboot-custom-policy := $(filter SECURE_BOOT_ENABLE=% TPM_ENABLE=% TPM2_ENABLE=% CAPSULE_SUPPORT=% \
+	CAPSULE_MAIN_FW_GUID=% \
+	gUefiPayloadPkgTokenSpaceGuid.PcdDefaultSecureBootEnable=% \
+	gEfiMdeModulePkgTokenSpaceGuid.PcdTpm2MeasurementRequired=%, \
+	$(subst -D, ,$(starlabs-vboot-custom-params)))
+ifneq ($(filter-out SECURE_BOOT_ENABLE=TRUE TPM_ENABLE=TRUE TPM2_ENABLE=TRUE CAPSULE_SUPPORT=TRUE \
+	CAPSULE_MAIN_FW_GUID=$(call strip_quotes,$(CONFIG_DRIVERS_EFI_MAIN_FW_GUID)) \
+	gUefiPayloadPkgTokenSpaceGuid.PcdDefaultSecureBootEnable=TRUE \
+	gEfiMdeModulePkgTokenSpaceGuid.PcdTpm2MeasurementRequired=TRUE, \
+	$(starlabs-vboot-custom-policy)),)
+$(error Star Labs VBOOT payload parameters must preserve measured Secure Boot)
+endif
+ifneq ($(or $(findstring FMP_DEVICE_PKCS7_PCD_INC,$(starlabs-vboot-custom-params)), \
+	$(findstring PcdFmpDevicePkcs7CertBufferXdr,$(starlabs-vboot-custom-params))),)
+$(error Star Labs VBOOT capsule trust must come from the configured public certificate)
+endif
+ifneq ($(findstring ImageVerificationPolicy,$(starlabs-vboot-custom-params)),)
+$(error Star Labs VBOOT uses the required EDK2 image verification policies)
+endif
+endif
+
+ifneq ($(filter coreboot_capsule,$(MAKECMDGOALS)),)
+override FIRMWARE_GUID := $(call strip_quotes,$(CONFIG_DRIVERS_EFI_MAIN_FW_GUID))
+override CAPSULE_GUID := $(or $(strip $(CAPSULE_GUID)),$(FIRMWARE_GUID))
+override CAPSULE_LAYOUT_TRANSITION := $(strip $(CAPSULE_LAYOUT_TRANSITION))
+CAPSULE_REGIONS := $(strip $(call strip_quotes,$(CONFIG_DRIVERS_EFI_CAPSULE_REGIONS)))
+COREBOOT_LOCALVERSION := $(call strip_quotes,$(CONFIG_LOCALVERSION))
+CAPSULE_LOCALVERSION := $(COREBOOT_LOCALVERSION)
+capsule-starlabs-profile := $(filter y,$(CONFIG_STARLABS_VBOOT_RELEASE_POLICY) $(CONFIG_BOARD_STARLABS_STARBOOK_MTL))
+ifneq ($(capsule-starlabs-profile),)
+capsule-guid-lower = $(shell printf '%s' '$(1)' | tr A-F a-f)
+capsule-target-guid := $(call capsule-guid-lower,$(CAPSULE_GUID))
+capsule-firmware-guid := $(call capsule-guid-lower,$(FIRMWARE_GUID))
+ifneq ($(filter 00112233-4455-6677-8899-aabbccddeeff,$(capsule-target-guid) $(capsule-firmware-guid)),)
+$(error The shared legacy GUID cannot identify a Star Labs board; verify the installed board and use its complete matching ROM with EC firmware for a direct flash)
+endif
+ifneq ($(CAPSULE_LAYOUT_TRANSITION),1)
+ifneq ($(capsule-target-guid),$(capsule-firmware-guid))
+$(error Star Labs capsule GUID must match the configured firmware GUID)
+endif
+endif
+endif
+
+ifeq ($(CAPSULE_LAYOUT_TRANSITION),1)
+ifneq ($(CONFIG_STARLABS_VBOOT_RELEASE_POLICY)$(CONFIG_VBOOT),yy)
+$(error Layout-transition capsules require the Star Labs vboot profile)
+endif
+ifeq ($(CONFIG_DRIVERS_EFI_CAPSULE_EMBED_FMP_DXE),y)
+$(error Layout-transition capsules require the installed FMP driver)
+endif
+endif
+ifeq ($(CONFIG_STARLABS_VBOOT_RELEASE_POLICY)$(CONFIG_VBOOT),yy)
+ifeq ($(CAPSULE_LAYOUT_TRANSITION),1)
+capsule-installed-guid := $(call capsule-guid-lower,$(call strip_quotes,$(CONFIG_STARLABS_FW_GUID_NO_VBOOT)))
+ifeq ($(capsule-installed-guid),)
+$(error Missing installed firmware GUID for the selected Star Labs board)
+endif
+ifneq ($(capsule-target-guid),$(capsule-installed-guid))
+$(error A layout-transition capsule must target the selected board's installed non-vboot GUID $(capsule-installed-guid))
+endif
+ifeq ($(capsule-target-guid),$(capsule-firmware-guid))
+$(error The installed GUID must differ from the new firmware GUID for a layout transition)
+endif
+else
+ifeq ($(CONFIG_VBOOT_SLOTS_RW_AB),y)
+ifneq ($(CAPSULE_REGIONS),EC)
+ifneq ($(CAPSULE_REGIONS),FW_MAIN_A RW_FWID_A VBLOCK_A FW_MAIN_B RW_FWID_B VBLOCK_B)
+$(error Star Labs A/B VBOOT capsules must contain EC only or both signed RW slot tuples)
+endif
+endif
+else
+ifneq ($(CAPSULE_REGIONS),EC RW_NVRAM FW_MAIN_A RW_FWID_A VBLOCK_A)
+$(error Star Labs VBOOT capsules must update EC RW_NVRAM FW_MAIN_A RW_FWID_A VBLOCK_A)
+endif
+endif
+endif
+ifneq ($(CAPSULE_LOCALVERSION),$(COREBOOT_LOCALVERSION))
+$(error Star Labs VBOOT capsule version must match CONFIG_LOCALVERSION)
+endif
+endif
+
+ifneq ($(capsule-starlabs-profile),)
+capsule-ec-required := $(or $(filter 1,$(CAPSULE_LAYOUT_TRANSITION)),$(filter EC,$(CAPSULE_REGIONS)))
+ifneq ($(capsule-ec-required),)
+ifneq ($(CONFIG_EC_STARLABS_ADD_ITE_BIN),y)
+$(error The selected Star Labs capsule requires an EC image; enable CONFIG_EC_STARLABS_ADD_ITE_BIN)
+endif
+endif
+endif
+endif
+
 CAPSULE_SIGNER_PRIVATE_CERT := $(call strip_quotes,$(CONFIG_DRIVERS_EFI_CAPSULE_SIGNER_PRIVATE_CERT))
 CAPSULE_OTHER_PUBLIC_CERT := $(call strip_quotes,$(CONFIG_DRIVERS_EFI_CAPSULE_OTHER_PUBLIC_CERT))
 CAPSULE_TRUSTED_PUBLIC_CERT := $(call strip_quotes,$(CONFIG_DRIVERS_EFI_CAPSULE_TRUSTED_PUBLIC_CERT))
@@ -175,6 +276,15 @@ CAPSULE_TRUSTED_PUBLIC_CERT_PATH := $(call edk2_abspath,$(CAPSULE_TRUSTED_PUBLIC
 # Workspace-local PCD include for FmpDxe; path is relative to EDK2 WORKSPACE for DSC (!include).
 CAPSULE_FMP_PCD_INC_REL := Conf/CapsuleFmpPkcs7Pcd.inc
 CAPSULE_FMP_PCD_INC_PCD_NAME := gFmpDevicePkgTokenSpaceGuid.PcdFmpDevicePkcs7CertBufferXdr
+
+ifeq ($(CONFIG_STARLABS_VBOOT_RELEASE_POLICY)$(CONFIG_VBOOT)$(CONFIG_DRIVERS_EFI_UPDATE_CAPSULES),yyy)
+CAPSULE_ROOT_FINGERPRINT := $(WORKSPACE)/Conf/CapsuleFmpCert.sha256
+
+define publish_capsule_root
+	cp "$(CAPSULE_ROOT_FINGERPRINT)" "$(1).capsule-root.tmp"
+	mv "$(1).capsule-root.tmp" "$(1).capsule-root"
+endef
+endif
 
 ifeq ($(CONFIG_DRIVERS_EFI_UPDATE_CAPSULES),y)
 ifneq ($(CAPSULE_TRUSTED_PUBLIC_CERT),)
@@ -190,8 +300,20 @@ EDK2_APPEND_RMAP_MANIFEST = $(firstword $(wildcard \
 	$(EDK2_PATH)/BaseTools/Scripts/AppendRmapManifest.py \
 ))
 
-# If FmpDxe is built, edk2 also places it in the top-level X64 output dir.
-EDK2_FMP_DXE = $(WORKSPACE)/Build/UefiPayloadPkgX64/$(RELEASE_STR)_GCC/X64/FmpDxe.efi
+EDK2_BUILD_ARCH := X64
+EDK2_BUILD_DIR = $(WORKSPACE)/Build/UefiPayloadPkg$(EDK2_BUILD_ARCH)/$(RELEASE_STR)_GCC
+EDK2_FMP_DXE = $(EDK2_BUILD_DIR)/$(EDK2_BUILD_ARCH)/FmpDxe.efi
+EDK2_FMP_MODULE_DIR = $(EDK2_BUILD_DIR)/$(EDK2_BUILD_ARCH)/FmpDevicePkg/FmpDxe
+EDK2_DXE_FV = $(EDK2_BUILD_DIR)/FV/DXEFV.Fv
+ifeq ($(CONFIG_STARLABS_VBOOT_RELEASE_POLICY)$(CONFIG_VBOOT),yy)
+CAPSULE_FMP_DXE = $(EDK2_CAPSULE_ARTIFACTS)/FmpDxe.efi
+else
+CAPSULE_FMP_DXE = $(EDK2_FMP_DXE)
+endif
+CAPSULE_VALIDATOR = ../../../util/efi_capsule/validate_capsule.py
+EDK2_PIN_CHECK = $(abspath check-pinned-source.sh)
+CBFS_PREFIX := $(call strip_quotes,$(CONFIG_CBFS_PREFIX))
+CBFS_PAYLOAD_NAME := $(if $(CBFS_PREFIX),$(CBFS_PREFIX)/)payload
 
 #
 # One or more downstream edk2 repositories support the following additional options:
@@ -266,6 +388,22 @@ ifneq ($(CONFIG_EDK2_CUSTOM_BUILD_PARAMS),)
 BUILD_STR += $(CONFIG_EDK2_CUSTOM_BUILD_PARAMS)
 endif
 
+# The release profile owns these settings, including alternate CLI spellings.
+ifeq ($(CONFIG_STARLABS_VBOOT_RELEASE_POLICY)$(CONFIG_VBOOT),yy)
+BUILD_STR += -D SECURE_BOOT_ENABLE=TRUE
+BUILD_STR += -D TPM_ENABLE=TRUE -D TPM2_ENABLE=TRUE
+BUILD_STR += --pcd gUefiPayloadPkgTokenSpaceGuid.PcdDefaultSecureBootEnable=TRUE
+BUILD_STR += --pcd gEfiMdeModulePkgTokenSpaceGuid.PcdTpm2MeasurementRequired=TRUE
+BUILD_STR += --pcd gEfiSecurityPkgTokenSpaceGuid.PcdOptionRomImageVerificationPolicy=0x04
+BUILD_STR += --pcd gEfiSecurityPkgTokenSpaceGuid.PcdFixedMediaImageVerificationPolicy=0x04
+BUILD_STR += --pcd gEfiSecurityPkgTokenSpaceGuid.PcdRemovableMediaImageVerificationPolicy=0x04
+ifeq ($(CONFIG_DRIVERS_EFI_UPDATE_CAPSULES),y)
+BUILD_STR += -D CAPSULE_SUPPORT=TRUE
+BUILD_STR += -D CAPSULE_MAIN_FW_GUID=$(CONFIG_DRIVERS_EFI_MAIN_FW_GUID)
+BUILD_STR += -D FMP_DEVICE_PKCS7_PCD_INC=$(CAPSULE_FMP_PCD_INC_REL)
+endif
+endif
+
 all: UefiPayloadPkg
 
 $(WORKSPACE):
@@ -290,8 +428,11 @@ $(EDK2_PLATFORMS_PATH): $(WORKSPACE)
 
 $(EDK2_PATH): $(WORKSPACE)
 	if [ ! -d "$(EDK2_PATH)" ]; then \
-		git clone --recurse-submodules $(CONFIG_EDK2_REPOSITORY) $(EDK2_PATH) -j5; \
+		git clone --recurse-submodules -j5 -- "$(EDK2_REPOSITORY)" "$(EDK2_PATH)"; \
 	fi
+ifeq ($(CONFIG_STARLABS_VBOOT_RELEASE_POLICY)$(CONFIG_VBOOT),yy)
+	$(EDK2_PIN_CHECK) "$(EDK2_PATH)" "$(CONFIG_EDK2_TAG_OR_REV)"
+else
 	cd $(EDK2_PATH); \
 		git checkout MdeModulePkg/Logo/Logo.bmp > /dev/null 2>&1 || true; \
 		echo "    Fetching new commits from $(CONFIG_EDK2_REPOSITORY)"; \
@@ -308,16 +449,24 @@ $(EDK2_PATH): $(WORKSPACE)
 			echo "    Working directory not clean; will not overwrite"; \
 		fi; \
 		git submodule update --init --checkout --recursive
+endif
 
-logo: $(EDK2_PATH)
 ifneq ($(CONFIG_EDK2_CBFS_ASSETS),y)
-	case "$(CONFIG_EDK2_BOOTSPLASH_FILE)" in \
-		"") ;; \
-		/*) convert -background None $(CONFIG_EDK2_BOOTSPLASH_FILE) \
-			BMP3:$(EDK2_PATH)/MdeModulePkg/Logo/Logo.bmp;; \
-		*) convert -background None $(top)/$(CONFIG_EDK2_BOOTSPLASH_FILE) \
-			BMP3:$(EDK2_PATH)/MdeModulePkg/Logo/Logo.bmp;; \
-	esac
+ifneq ($(call strip_quotes,$(CONFIG_EDK2_BOOTSPLASH_FILE)),)
+define stage_bootsplash
+	logo="$(EDK2_PATH)/MdeModulePkg/Logo/Logo.bmp"; \
+	backup=$$(mktemp "$(WORKSPACE)/.logo.XXXXXX"); \
+	cp -p "$$logo" "$$backup"; \
+	trap 'if ! cp -p "$$backup" "$$logo"; then \
+		echo "EDK2: Cannot restore Logo.bmp; original saved in $$backup" >&2; \
+		exit 1; \
+	fi; rm -f "$$backup"' EXIT; \
+	trap 'exit 1' HUP INT TERM; \
+	splash="$(call strip_quotes,$(CONFIG_EDK2_BOOTSPLASH_FILE))"; \
+	case "$$splash" in /*) ;; *) splash="$(top)/$$splash";; esac; \
+	convert -background None "$$splash" "BMP3:$$logo";
+endef
+endif
 endif
 
 ipxe_rom: $(EDK2_PATH)
@@ -355,6 +504,25 @@ checktools:
 		fi; \
 	fi
 
+ifeq ($(CONFIG_STARLABS_VBOOT_RELEASE_POLICY)$(CONFIG_VBOOT),yy)
+.PHONY: release_capsule_trust
+define check_release_capsule_trust
+	set -e; \
+	trusted=$$(openssl x509 -in "$(CAPSULE_TRUSTED_PUBLIC_CERT_PATH)" -noout -sha256 -fingerprint); \
+	test_root=$$(openssl x509 -in "$(EDK2_PATH)/BaseTools/Source/Python/Pkcs7Sign/TestRoot.pub.pem" \
+		-noout -sha256 -fingerprint); \
+	if [ "$$trusted" = "$$test_root" ]; then \
+		echo "Star Labs VBOOT cannot use the EDK2 test capsule root" >&2; \
+		exit 1; \
+	fi
+endef
+
+release_capsule_trust: $(EDK2_PATH)
+	$(check_release_capsule_trust)
+
+coreboot_capsule: release_capsule_trust
+endif
+
 ifeq ($(CONFIG_DRIVERS_EFI_UPDATE_CAPSULES),y)
 define generate_capsule_keys
 	set -e; \
@@ -373,10 +541,13 @@ define generate_capsule_keys
 	trap 'rm -f "$$der"' EXIT; \
 	openssl x509 -in "$(CAPSULE_TRUSTED_PUBLIC_CERT_PATH)" -outform der -out "$$der"; \
 	python3 "$$binto_pcd" -q -x -i "$$der" \
-		-o "$(WORKSPACE)/$(CAPSULE_FMP_PCD_INC_REL)" -p "$(CAPSULE_FMP_PCD_INC_PCD_NAME)"
+		-o "$(WORKSPACE)/$(CAPSULE_FMP_PCD_INC_REL)" -p "$(CAPSULE_FMP_PCD_INC_PCD_NAME)"; \
+	$(if $(CAPSULE_ROOT_FINGERPRINT),openssl x509 -inform der -in "$$der" \
+		-noout -sha256 -fingerprint > "$(CAPSULE_ROOT_FINGERPRINT)")
 endef
 
 capsule_keys: $(EDK2_PATH)
+	$(check_release_capsule_trust)
 	$(generate_capsule_keys)
 endif
 
@@ -396,8 +567,9 @@ print:
 		-e 's/s /Build:          Silent/' \
 		-e 's/t /Toolchain:      /'
 
-prep: $(EDK2_PATH) $(EDK2_PLATFORMS_PATH) clean checktools logo ipxe_rom
+prep: $(EDK2_PATH) $(EDK2_PLATFORMS_PATH) clean checktools ipxe_rom
 ifeq ($(CONFIG_DRIVERS_EFI_UPDATE_CAPSULES),y)
+	$(check_release_capsule_trust)
 	$(generate_capsule_keys)
 endif
 	cd $(WORKSPACE); \
@@ -406,8 +578,9 @@ endif
 
 $(WORKSPACE)/Build/UefiPayloadPkgX64/$(RELEASE_STR)_GCC/FV/UEFIPAYLOAD.fd: \
 	prep print
-	cd $(WORKSPACE); \
-		source $(EDK2_PATH)/edksetup.sh; \
+	set -e; cd "$(WORKSPACE)"; \
+		$(stage_bootsplash) \
+		source "$(EDK2_PATH)/edksetup.sh"; \
 		echo -n "EDK2: Building... "; \
 		build -a IA32 -a X64 -b $(RELEASE_STR) $(BUILD_STR) -D BUILD_ARCH=X64 \
 			-y $(WORKSPACE)/Build/UefiPayloadPkgX64/UEFIPAYLOAD.txt; \
@@ -419,12 +592,13 @@ $(WORKSPACE)/Build/UefiPayloadPkgX64/$(RELEASE_STR)_GCC/FV/UEFIPAYLOAD.fd: \
 
 $(WORKSPACE)/Build/UefiPayloadPkgIA32/UniversalPayload.fit: \
 	prep print
-	cd $(WORKSPACE); \
-		source $(EDK2_PATH)/edksetup.sh; \
+	set -e; cd "$(WORKSPACE)"; \
+		$(stage_bootsplash) \
+		source "$(EDK2_PATH)/edksetup.sh"; \
 		echo -n "EDK2: Building... "; \
 		bash $(EDK2_PATH)/UefiPayloadPkg/UniversalPayloadBuild.sh -a IA32 -b $(RELEASE_STR) $(BUILD_STR) \
 			-D BUILD_ARCH=IA32 --Fit \
-			--pcd gUefiPayloadPkgTokenSpaceGuid.PcdHandOffFdtEnable=TRUE
+			--pcd gUefiPayloadPkgTokenSpaceGuid.PcdHandOffFdtEnable=TRUE; \
 		if [ ! -f $@ ]; then \
 			echo "Failed!"; \
 			exit 1; \
@@ -432,14 +606,28 @@ $(WORKSPACE)/Build/UefiPayloadPkgIA32/UniversalPayload.fit: \
 		echo "Success!"; \
 
 UefiPayloadPkg: $(WORKSPACE)/Build/UefiPayloadPkgX64/$(RELEASE_STR)_GCC/FV/UEFIPAYLOAD.fd
-	mkdir -p $(dir $(EDK2_UEFIPAYLOAD_OUT))
+	mkdir -p "$(dir $(EDK2_UEFIPAYLOAD_OUT))"
+ifeq ($(CONFIG_STARLABS_VBOOT_RELEASE_POLICY)$(CONFIG_VBOOT)$(CONFIG_DRIVERS_EFI_UPDATE_CAPSULES),yyy)
+	set -e; \
+	artifacts=$$(mktemp -d "$(EDK2_CAPSULE_ARTIFACTS).XXXXXX"); \
+	trap 'rm -rf "$$artifacts"' EXIT; \
+	cp "$(EDK2_DXE_FV)" "$$artifacts/"; \
+	if [ "$(CONFIG_DRIVERS_EFI_CAPSULE_EMBED_FMP_DXE)" = "y" ]; then \
+		cp "$(EDK2_FMP_DXE)" "$$artifacts/"; \
+		cp -R "$(EDK2_FMP_MODULE_DIR)" "$$artifacts/"; \
+	fi; \
+	rm -rf "$(EDK2_CAPSULE_ARTIFACTS)"; \
+	mv "$$artifacts" "$(EDK2_CAPSULE_ARTIFACTS)"
+endif
 	mv $(WORKSPACE)/Build/UefiPayloadPkgX64/$(RELEASE_STR)_GCC/FV/UEFIPAYLOAD.fd \
 		$(EDK2_UEFIPAYLOAD_OUT)
+	$(call publish_capsule_root,$(EDK2_UEFIPAYLOAD_OUT))
 
 UniversalPayload: $(WORKSPACE)/Build/UefiPayloadPkgIA32/UniversalPayload.fit
 	mkdir -p $(dir $(EDK2_UNIVERSAL_PAYLOAD_OUT))
 	mv $(WORKSPACE)/Build/UefiPayloadPkgIA32/UniversalPayload.fit \
 		$(EDK2_UNIVERSAL_PAYLOAD_OUT)
+	$(call publish_capsule_root,$(EDK2_UNIVERSAL_PAYLOAD_OUT))
 
 clean:
 	test -d $(WORKSPACE) && (cd $(WORKSPACE); rm -rf Build; rm -f Conf/tools_def.txt Conf/CapsuleFmpPkcs7Pcd.inc) || exit 0
@@ -447,7 +635,7 @@ clean:
 distclean:
 	rm -rf $(WORKSPACE)
 
-.PHONY: $(EDK2_PATH) checktools logo UefiPayloadPkg UniversalPayload clean distclean
+.PHONY: $(EDK2_PATH) checktools UefiPayloadPkg UniversalPayload clean distclean
 
 .PHONY: coreboot_capsule capsule_keys
 
@@ -455,21 +643,48 @@ coreboot_capsule: $(EDK2_PATH)
 	test -n "$(COREBOOT_ROM)"
 	test -n "$(COREBOOT_CAPSULE_OUT)"
 	test -f "$(COREBOOT_ROM)"
+	set -e; \
+	if [ "$(CONFIG_STARLABS_VBOOT_RELEASE_POLICY)$(CONFIG_VBOOT)" = "yy" ]; then \
+		test -n "$(COREBOOT_FMAP_LAYOUT)"; \
+		test -n "$(CBFSTOOL)"; \
+		test "$(CBFS_ARCH)" = "x86"; \
+		test -f "$(COREBOOT_FMAP_LAYOUT)"; \
+		test -x "$(CBFSTOOL)"; \
+	fi
 	test -x "$(EDK2_PATH)/BaseTools/BinWrappers/PosixLike/GenerateCapsule"
 	test -f "$(CAPSULE_SIGNER_PRIVATE_CERT_PATH)"
 	test -f "$(CAPSULE_OTHER_PUBLIC_CERT_PATH)"
 	test -f "$(CAPSULE_TRUSTED_PUBLIC_CERT_PATH)"
-	rmap_rom="$${COREBOOT_CAPSULE_OUT%.cap}.rmap.rom"; \
+	rmap_rom="$${COREBOOT_CAPSULE_OUT%.cap}.rmap.rom.$$$$"; \
+	capsule_tmp="$(COREBOOT_CAPSULE_OUT).$$$$"; \
+	firmware_rom="$${COREBOOT_CAPSULE_OUT%.cap}.rom.$$$$"; \
+	payload="$${COREBOOT_CAPSULE_OUT%.cap}.payload.$$$$"; \
+	ec_region="$${COREBOOT_CAPSULE_OUT%.cap}.ec.$$$$"; \
+	cleanup() { rm -f "$$rmap_rom" "$$capsule_tmp" "$$firmware_rom" "$$payload" "$$ec_region"; }; \
+	trap cleanup EXIT; \
 	set -e; \
-	if [ -f "$(EDK2_APPEND_RMAP_MANIFEST)" ]; then \
-		python3 "$(EDK2_APPEND_RMAP_MANIFEST)" -o "$$rmap_rom" $(foreach r,$(CAPSULE_REGIONS),-r $(r)) "$(COREBOOT_ROM)"; \
+	cp "$(COREBOOT_ROM)" "$$firmware_rom"; \
+	if [ -n "$(capsule-ec-required)" ]; then \
+		if ! "$(CBFSTOOL)" "$$firmware_rom" read -r EC -f "$$ec_region" || \
+		   ! python3 -c 'import sys; sys.exit(not open(sys.argv[1], "rb").read().strip(b"\xff"))' "$$ec_region"; then \
+			echo "The selected Star Labs capsule requires populated EC firmware in the ROM" >&2; \
+			exit 1; \
+		fi; \
+	fi; \
+	if [ "$(CAPSULE_LAYOUT_TRANSITION)" = "1" ]; then \
+		cp "$$firmware_rom" "$$rmap_rom"; \
+	elif [ -f "$(EDK2_APPEND_RMAP_MANIFEST)" ]; then \
+		python3 "$(EDK2_APPEND_RMAP_MANIFEST)" -o "$$rmap_rom" $(foreach r,$(CAPSULE_REGIONS),-r $(r)) "$$firmware_rom"; \
+	elif [ -n "$(capsule-starlabs-profile)" ]; then \
+		echo "The selected Star Labs capsule requires AppendRmapManifest.py" >&2; \
+		exit 1; \
 	else \
-		cp "$(COREBOOT_ROM)" "$$rmap_rom"; \
+		cp "$$firmware_rom" "$$rmap_rom"; \
 	fi; \
 	embedded_driver_args=(); \
 	if [ "$(CONFIG_DRIVERS_EFI_CAPSULE_EMBED_FMP_DXE)" = "y" ]; then \
-		test -f "$(EDK2_FMP_DXE)"; \
-		embedded_driver_args=( --embedded-driver "$(EDK2_FMP_DXE)" ); \
+		test -f "$(CAPSULE_FMP_DXE)"; \
+		embedded_driver_args=( --embedded-driver "$(CAPSULE_FMP_DXE)" ); \
 	fi; \
 	fw_version=$$(( $(CONFIG_DRIVERS_EFI_MAIN_FW_VERSION) )); \
 	if [ $$fw_version -eq 0 ]; then \
@@ -485,7 +700,7 @@ coreboot_capsule: $(EDK2_PATH)
 	if [ "$(CONFIG_DRIVERS_EFI_CAPSULE_INITIATE_RESET)" = "y" ]; then \
 		capflags+=( --capflag InitiateReset ); \
 	fi; \
-	"$(EDK2_PATH)/BaseTools/BinWrappers/PosixLike/GenerateCapsule" -e -o "$(COREBOOT_CAPSULE_OUT)" \
+	"$(EDK2_PATH)/BaseTools/BinWrappers/PosixLike/GenerateCapsule" -e -o "$$capsule_tmp" \
 		--guid "$(CAPSULE_GUID)" \
 		"$${capflags[@]}" \
 		--fw-version $$fw_version --lsv $$lsv \
@@ -493,4 +708,24 @@ coreboot_capsule: $(EDK2_PATH)
 		--other-public-cert "$(CAPSULE_OTHER_PUBLIC_CERT_PATH)" \
 		--trusted-public-cert "$(CAPSULE_TRUSTED_PUBLIC_CERT_PATH)" \
 		"$${embedded_driver_args[@]}" \
-		"$$rmap_rom"
+		"$$rmap_rom"; \
+	if [ "$(CONFIG_STARLABS_VBOOT_RELEASE_POLICY)$(CONFIG_VBOOT)" = "yy" ]; then \
+		"$(CBFSTOOL)" "$$firmware_rom" extract -r FW_MAIN_A \
+			-m "$(CBFS_ARCH)" -n "$(CBFS_PAYLOAD_NAME)" -f "$$payload"; \
+		embedded_driver_count=0; \
+		if [ "$(CONFIG_DRIVERS_EFI_CAPSULE_EMBED_FMP_DXE)" = "y" ]; then \
+			embedded_driver_count=1; \
+		fi; \
+		python3 "$(CAPSULE_VALIDATOR)" \
+			--capsule "$$capsule_tmp" \
+			--firmware-volume "$(EDK2_CAPSULE_ARTIFACTS)/DXEFV.Fv" \
+			--guid "$(CAPSULE_GUID)" \
+			--embedded-drivers "$$embedded_driver_count" \
+			--fmp-module-dir "$(EDK2_CAPSULE_ARTIFACTS)/FmpDxe" \
+			--firmware-rom "$$firmware_rom" --layout-fmap "$(COREBOOT_FMAP_LAYOUT)" \
+			--payload "$$payload" \
+			$(if $(filter 1,$(CAPSULE_LAYOUT_TRANSITION)),--firmware-guid "$(FIRMWARE_GUID)",$(foreach r,$(CAPSULE_REGIONS),--rmap-region "$(r)")); \
+	fi; \
+	mv -f "$$capsule_tmp" "$(COREBOOT_CAPSULE_OUT)"; \
+	trap - EXIT; \
+	rm -f "$$rmap_rom" "$$firmware_rom" "$$payload" "$$ec_region"

@@ -280,3 +280,47 @@ ux_locales-test-mocks += _cbfs_alloc \
 			vb2api_get_locale_id \
 			vboot_get_context
 ux_locales-test-config += CONFIG_VBOOT=1
+
+# Exercise strict recovery locking without changing permissive recovery policy.
+tests-y += vboot-recovery-lock-test vboot-recovery-permissive-test
+vboot-recovery-lock-test-srcs += tests/lib/vboot-recovery-lock-test.c tests/stubs/console.c
+vboot-recovery-lock-test-stage := romstage
+vboot-recovery-lock-test-cflags += -I tests/include/tests/lib/fmap
+vboot-recovery-lock-test-config += CONFIG_VBOOT=1 CONFIG_TPM=1 CONFIG_TPM1=0 CONFIG_TPM2=1 \
+	CONFIG_SECURITY_FAIL_CLOSED=1 CONFIG_VBOOT_CBFS_INTEGRATION=1 \
+	CONFIG_VBOOT_HASH_BLOCK_SIZE=0x1000 CONFIG_TPM_GOOGLE=0 \
+	CONFIG_BOOTMEDIA_LOCK_IN_VERSTAGE=0 CONFIG_RESUME_PATH_SAME_AS_BOOT=0 \
+	CONFIG_VBOOT_DISABLE_DEV_ON_RECOVERY=0 CONFIG_VBOOT_WIPEOUT_SUPPORTED=0 \
+	CONFIG_VBOOT_LID_SWITCH=0 CONFIG_VBOOT_MUST_REQUEST_DISPLAY=0 \
+	CONFIG_TPM_SETUP_HIBERNATE_ON_ERR=0 CONFIG_EC_GOOGLE_CHROMEEC=0 \
+	CONFIG_VBOOT_HAS_REC_HASH_SPACE=0 CONFIG_VBOOT_SLOTS_RW_AB=1
+$(call copy-test,vboot-recovery-lock-test,vboot-recovery-permissive-test)
+vboot-recovery-permissive-test-config += CONFIG_SECURITY_FAIL_CLOSED=0
+
+tests-y += vboot-floor-write-test vboot-floor-write-permissive-test
+vboot-floor-write-test-srcs += tests/lib/vboot-floor-write-test.c tests/stubs/console.c
+vboot-floor-write-test-stage := romstage
+vboot-floor-write-test-config += CONFIG_VBOOT=1 CONFIG_SECURITY_FAIL_CLOSED=1 \
+	CONFIG_VBOOT_MOCK_SECDATA=0
+$(call copy-test,vboot-floor-write-test,vboot-floor-write-permissive-test)
+vboot-floor-write-permissive-test-config += CONFIG_SECURITY_FAIL_CLOSED=0
+
+vboot-test-2lib := $(abspath $(VBOOT_SOURCE))/firmware/2lib
+tests-y += vboot-fallback-floor-test vboot-fallback-floor-default-test
+vboot-fallback-floor-test-srcs += tests/lib/vboot-fallback-floor-test.c \
+	$(vboot-test-2lib)/2common.c \
+	$(vboot-test-2lib)/2secdata_firmware.c \
+	$(vboot-test-2lib)/2crc8.c \
+	$(vboot-test-2lib)/2sha256.c \
+	$(vboot-test-2lib)/2sha_utility.c \
+	$(vboot-test-2lib)/2stub_hwcrypto.c
+vboot-fallback-floor-test-stage := romstage
+vboot-fallback-floor-test-config += CONFIG_VBOOT_SLOTS_RW_AB=1 \
+	CONFIG_VBOOT_CBFS_INTEGRATION=0 CONFIG_VBOOT_HASH_BLOCK_SIZE=1024 \
+	CONFIG_VBOOT_PRESERVE_FALLBACK_ROLLBACK_FLOOR=1
+vboot-fallback-floor-test-cflags += -DCHROMEOS_ENVIRONMENT \
+	-DVB2_SUPPORT_SHA1=0 -DVB2_SUPPORT_SHA512=0 \
+	-I$(vboot-test-2lib)/include \
+	-Itests/include/tests/lib/fmap
+$(call copy-test,vboot-fallback-floor-test,vboot-fallback-floor-default-test)
+vboot-fallback-floor-default-test-config += CONFIG_VBOOT_PRESERVE_FALLBACK_ROLLBACK_FLOOR=0
