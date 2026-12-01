@@ -55,7 +55,7 @@ static pci_devfn_t uart_console_get_pci_bdf(void)
 	if (!CONFIG(INTEL_LPSS_UART_FOR_CONSOLE))
 		return PCI_DEV_INVALID;
 
-	if (CONFIG_UART_FOR_CONSOLE > uart_devices_size)
+	if (CONFIG_UART_FOR_CONSOLE >= uart_devices_size)
 		return PCI_DEV_INVALID;
 
 	devfn = uart_devices[CONFIG_UART_FOR_CONSOLE];
