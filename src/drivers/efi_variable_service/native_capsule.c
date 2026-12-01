@@ -424,7 +424,7 @@ uint64_t ass_native_capsule_begin(struct ass_capsule_plan *plan,
 		ranges, count, &mask);
 	if (!status && geometry->read_flash) {
 		status = compare_flash_maps(source, geometry, live_fmap, fmap);
-		/* Single-slot updates only require the selected regions to match. */
+		/* Fixed MM used the bounds of the selected regions on single-slot updates. */
 		if (status == CAPSULE_LAYOUT_MISMATCH && geometry->allow_unrelated_fmap_changes)
 			status = 0;
 	} else if (!status && live_fmap.offset != fmap.offset) {
