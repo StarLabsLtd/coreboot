@@ -119,6 +119,17 @@ static vb2_error_t handle_digest_result(void *slot_hash, size_t slot_hash_sz)
 	return VB2_SUCCESS;
 }
 
+__weak vb2_error_t vboot_body_block(const struct vb2_context *ctx, const void *data,
+				    size_t size, size_t offset, size_t total)
+{
+	return VB2_SUCCESS;
+}
+
+__weak vb2_error_t vboot_body_verified(const struct vb2_context *ctx)
+{
+	return VB2_SUCCESS;
+}
+
 static vb2_error_t hash_body(struct vb2_context *ctx,
 			     struct region_device *fw_body)
 {
@@ -159,11 +170,15 @@ static vb2_error_t hash_body(struct vb2_context *ctx,
 			block_size = remaining;
 
 		temp_ts = timestamp_get();
-		if (rdev_readat(fw_body, block, offset, block_size) < 0)
+		if (rdev_readat(fw_body, block, offset, block_size) != (ssize_t)block_size)
 			return VB2_ERROR_UNKNOWN;
 		load_ts += timestamp_get() - temp_ts;
 
 		rc = vb2api_extend_hash(ctx, block, block_size);
+		if (rc)
+			return rc;
+
+		rc = vboot_body_block(ctx, block, block_size, offset, region_device_sz(fw_body));
 		if (rc)
 			return rc;
 
@@ -180,6 +195,10 @@ static vb2_error_t hash_body(struct vb2_context *ctx,
 		return rc;
 
 	timestamp_add_now(TS_HASH_BODY_END);
+
+	rc = vboot_body_verified(ctx);
+	if (rc)
+		return rc;
 
 	return handle_digest_result(hash_digest, hash_digest_sz);
 }
@@ -340,6 +359,10 @@ void verstage_main(void)
 		if (rv == VB2_ERROR_API_PHASE1_RECOVERY) {
 			printk(BIOS_INFO, "Recovery requested (%#x)\n", rv);
 			vboot_save_data(ctx);
+			/* Capsule repair must not leave the firmware rollback floor unlocked. */
+			if (CONFIG(SECURITY_FAIL_CLOSED) &&
+			    antirollback_lock_space_firmware() != TPM_SUCCESS)
+				die("Unable to lock firmware rollback floor in recovery\n");
 			extend_pcrs(ctx); /* ignore failures */
 			goto verstage_main_exit;
 		}
@@ -355,7 +378,7 @@ void verstage_main(void)
 	/* Try that slot (verify its keyblock and preamble) */
 	printk(BIOS_INFO, "Phase 3\n");
 	timestamp_add_now(TS_VERIFY_SLOT_START);
-	rv = vb2api_fw_phase3(ctx);
+	rv = vboot_verify_firmware(ctx);
 	timestamp_add_now(TS_VERIFY_SLOT_END);
 	if (rv)
 		vboot_save_and_reboot(ctx, rv);
@@ -378,6 +401,7 @@ void verstage_main(void)
 
 	if (rv)
 		vboot_fail_and_reboot(ctx, VB2_RECOVERY_FW_GET_FW_BODY, rv);
+	vboot_update_firmware_floor(ctx);
 	vboot_save_data(ctx);
 
 	/* Only extend PCRs once on boot. */

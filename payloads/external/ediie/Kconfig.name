@@ -1,0 +1,31 @@
+## SPDX-License-Identifier: GPL-2.0-only
+
+config PAYLOAD_EDIIE
+	bool "edIIe"
+	depends on ARCH_X86 && PCI && ECAM_MMCONF_SUPPORT
+	depends on COMPILER_GCC
+	depends on HAVE_SMI_HANDLER && SMM_TSEG && ARCH_SMM_X86_32
+	depends on BOOT_DEVICE_SUPPORTS_WRITES && !CONSOLE_SPI_FLASH
+	depends on !BOOTMEDIA_LOCK_WHOLE_RO && !BOOTMEDIA_LOCK_WHOLE_NO_ACCESS
+	depends on SOC_INTEL_COMMON_BLOCK_SMM && SOC_INTEL_COMMON_BLOCK_FAST_SPI
+	# These SoCs reserve enough TSEG space for ASS.
+	depends on SOC_INTEL_ALDERLAKE || SOC_INTEL_CANNONLAKE_BASE || SOC_INTEL_METEORLAKE || \
+		   SOC_INTEL_SKYLAKE || SOC_INTEL_TIGERLAKE
+	depends on !ENABLE_EARLY_DMA_PROTECTION
+	depends on !HAVE_ACPI_TABLES || DISABLE_ACPI_HIBERNATE || ACPI_COMMON_SLEEP_STATES
+	select EDIIE_PAYLOAD
+	select DRIVERS_EFI_VARIABLE_STORE
+	select SMMSTORE
+	select WANT_LINEAR_FRAMEBUFFER
+	select VBOOT_ALWAYS_ENABLE_DISPLAY if VBOOT
+	select PAYLOAD_OWNS_PCI_DEVICES
+	select PAYLOAD_LOCAL_APIC_TIMER_INFO
+	select PAYLOAD_RESOURCE_HANDOFF
+	help
+	  Build the native edIIe ELF as the primary payload. The payload
+	  consumes coreboot's assigned resources and uses ASS for EFI variables.
+	  The native framebuffer handoff requires a 32-bit linear framebuffer
+	  with normal panel orientation. Use native graphics or a firmware-specific
+	  32-bit VESA mode.
+	  Early DMA protection requires a handoff that is not implemented here.
+	  Platforms exposing S4 must describe the common sleep-state capability.

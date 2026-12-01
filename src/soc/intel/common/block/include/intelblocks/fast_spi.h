@@ -29,6 +29,8 @@ void fast_spi_set_ext_bios_lock_enable(void);
  * Set FAST_SPIBAR BIOS Control EISS bit.
  */
 void fast_spi_set_eiss(void);
+/* Stop if the controller did not apply SMM BIOS write protection. */
+void fast_spi_check_smm_bios_protection(void);
 /*
  * Set FAST_SPI opcode menu.
  */
@@ -41,7 +43,7 @@ void fast_spi_lock_bar(void);
  * Set FAST_SPIBAR + DLOCK (0x0C) register bits to discrete lock the
  * FAST_SPI Protected Range (PR) registers.
  */
-void fast_spi_pr_dlock(void);
+int fast_spi_pr_dlock(void);
 /*
  * Set FAST_SPIBAR + VSCC0 (0xC4) register VCL (bit 30).
  */
@@ -80,6 +82,9 @@ bool fast_spi_clear_sync_smi_status(void);
  * Read SPI Write protect disable bit.
  */
 bool fast_spi_wpd_status(void);
+/* Effective protected-owner policy, including immutable BIOS control bits. */
+bool fast_spi_bios_protected(void);
+bool fast_spi_eiss_status(void);
 /*
  * Enable SPI Write protect.
  */

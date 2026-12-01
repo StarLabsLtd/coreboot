@@ -8,6 +8,8 @@
 #include <console/uart.h>
 #include <cpu/cpu.h>
 #include <cpu/x86/smm.h>
+#include <security/tcg/opal_s3.h>
+#include <security/tcg/opal_s3_smm.h>
 #include <rmodule.h>
 #include <types.h>
 #include <security/intel/stm/SmmStm.h>
@@ -53,17 +55,48 @@ int get_console_loglevel(void)
 }
 #endif
 
+bool smm_is_s3_resume(void)
+{
+	return smm_runtime.s3_resume;
+}
+
 void smm_get_smmstore_com_buffer(uintptr_t *base, size_t *size)
 {
 	*base = smm_runtime.smmstore_com_buffer_base;
 	*size = smm_runtime.smmstore_com_buffer_size;
 }
 
+#if CONFIG(ASS)
+void smm_get_efi_variable_service(uintptr_t *base, size_t *size)
+{
+	*base = smm_runtime.efi_variable_service_base;
+	*size = smm_runtime.efi_variable_service_size;
+}
+
+void smm_get_efi_variable_service_buffer(uintptr_t *base, size_t *size)
+{
+	*base = smm_runtime.efi_variable_service_buffer;
+	*size = smm_runtime.efi_variable_service_buffer_size;
+}
+
+bool smm_efi_variable_service_is_s3_resume(void)
+{
+	return smm_runtime.efi_variable_service_s3_resume;
+}
+#endif
+
 #if CONFIG(SMM_OPAL_S3_SCRATCH_CBMEM)
 void smm_get_opal_s3_scratch_buffer(uintptr_t *base, size_t *size)
 {
 	*base = smm_runtime.opal_s3_scratch_base;
 	*size = smm_runtime.opal_s3_scratch_size;
+}
+#endif
+
+#if CONFIG(TCG_OPAL_S3_UNLOCK)
+int opal_s3_finalize_resources(void)
+{
+	return opal_s3_import_pci_resources(&smm_runtime);
 }
 #endif
 

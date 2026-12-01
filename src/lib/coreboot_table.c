@@ -26,6 +26,7 @@
 #include <inttypes.h>
 #include <spi_flash.h>
 #include <smmstore.h>
+#include <efi_variable_service.h>
 #include <types.h>
 #include <version.h>
 
@@ -36,6 +37,29 @@
 __weak enum cb_err fill_lb_pcie(struct lb_pcie *pcie)
 {
 	return CB_ERR_NOT_IMPLEMENTED;
+}
+
+__weak enum cb_err fill_lb_ec_battery(struct lb_ec_battery_descriptor *descriptor)
+{
+	return CB_ERR_NOT_IMPLEMENTED;
+}
+
+enum cb_err lb_add_ec_battery_descriptor(struct lb_header *header,
+				       const struct lb_ec_battery_descriptor *descriptor)
+{
+	if (!header || !descriptor || descriptor->tag != LB_TAG_EC_BATTERY_DESCRIPTOR ||
+	    descriptor->size != sizeof(*descriptor) ||
+	    descriptor->revision != LB_EC_BATTERY_DESCRIPTOR_REVISION ||
+	    descriptor->header_size != sizeof(*descriptor) ||
+	    descriptor->profile != LB_EC_BATTERY_PROFILE_MERLIN ||
+	    descriptor->transport != LB_EC_BATTERY_TRANSPORT_ACPI_IO8 ||
+	    !descriptor->data_port || !descriptor->status_port ||
+	    descriptor->data_port == UINT16_MAX || descriptor->status_port == UINT16_MAX ||
+	    descriptor->data_port == descriptor->status_port || descriptor->reserved)
+		return CB_ERR_ARG;
+
+	memcpy(lb_new_record(header), descriptor, sizeof(*descriptor));
+	return CB_SUCCESS;
 }
 
 static struct lb_header *lb_table_init(unsigned long addr)
@@ -85,6 +109,31 @@ struct lb_record *lb_new_record(struct lb_header *header)
 	rec->tag = LB_TAG_UNUSED;
 	rec->size = sizeof(*rec);
 	return rec;
+}
+
+struct lb_record *lb_new_record_bounded(struct lb_header *header, size_t table_size,
+					size_t record_size)
+{
+	size_t available;
+	const struct lb_record *last;
+
+	/* table_bytes excludes the last record until the next allocation. */
+	if (table_size < sizeof(*header) ||
+	    header->table_bytes > table_size - sizeof(*header))
+		return NULL;
+	available = table_size - sizeof(*header) - header->table_bytes;
+	if (header->table_entries) {
+		if (available < sizeof(*last))
+			return NULL;
+		last = lb_last_record(header);
+		if (last->size > available)
+			return NULL;
+		available -= last->size;
+	}
+	if (record_size < sizeof(*last) || record_size > available)
+		return NULL;
+
+	return lb_new_record(header);
 }
 
 static struct lb_memory *lb_memory(struct lb_header *header)
@@ -245,6 +294,24 @@ static void lb_boot_media_params(struct lb_header *header)
 	bmp->boot_media_size = region_device_sz(boot_dev);
 
 	bmp->fmap_offset = get_fmap_flash_offset();
+}
+
+static void lb_ediie_speech(struct lb_header *header)
+{
+	struct lb_ediie_speech *speech;
+	size_t offset, size;
+
+	if (cbfs_locate_boot_raw(LB_EDIIE_SPEECH_NAME, &offset, &size) != CB_SUCCESS ||
+	    !size || size > LB_EDIIE_SPEECH_MAX_BYTES ||
+	    offset > UINT32_MAX || size - 1 > UINT32_MAX - offset)
+		return;
+	speech = (void *)lb_new_record(header);
+	*speech = (struct lb_ediie_speech){
+		.tag = LB_TAG_EDIIE_SPEECH,
+		.size = sizeof(*speech),
+		.flash_offset = offset,
+		.source_size = size,
+	};
 }
 
 static void lb_mmc_info(struct lb_header *header)
@@ -525,6 +592,9 @@ static void lb_add_acpi_rsdp(struct lb_header *head)
 
 static void lb_add_boot_mode(struct lb_header *header)
 {
+	if (CONFIG(EDIIE_S4_LAYOUT_REQUIRED) && !cbmem_find(CBMEM_ID_BOOT_MODE))
+		return;
+
 	struct lb_boot_mode *mode = (struct lb_boot_mode *)lb_new_record(header);
 	memset(mode, 0, sizeof(*mode));
 
@@ -557,14 +627,14 @@ size_t write_coreboot_forwarding_table(uintptr_t entry, uintptr_t target)
 	return (uintptr_t)lb_table_fini(head) - entry;
 }
 
-static uintptr_t write_coreboot_table(uintptr_t rom_table_end)
+static uintptr_t write_coreboot_table(uintptr_t table_start, size_t table_size)
 {
 	struct lb_header *head;
 
 	printk(BIOS_DEBUG, "Writing coreboot table at 0x%08lx\n",
-		(long)rom_table_end);
+		(long)table_start);
 
-	head = lb_table_init(rom_table_end);
+	head = lb_table_init(table_start);
 
 #if CONFIG(USE_OPTION_TABLE)
 	{
@@ -606,6 +676,14 @@ static uintptr_t write_coreboot_table(uintptr_t rom_table_end)
 		lb_pcie(head);
 
 	/* Record our various random string information */
+	struct lb_ec_battery_descriptor ec_battery = { 0 };
+	enum cb_err ec_status = fill_lb_ec_battery(&ec_battery);
+
+	if (ec_status != CB_ERR_NOT_IMPLEMENTED &&
+	    (ec_status != CB_SUCCESS ||
+	     lb_add_ec_battery_descriptor(head, &ec_battery) != CB_SUCCESS))
+		die("EC battery descriptor is invalid\n");
+
 	lb_strings(head);
 	if (CONFIG(PLATFORM_USES_FSP2_0))
 		lb_string_platform_blob_version(head);
@@ -633,12 +711,16 @@ static uintptr_t write_coreboot_table(uintptr_t rom_table_end)
 	/* Add SPI flash description if available */
 	if (CONFIG(BOOT_DEVICE_SPI_FLASH))
 		lb_spi_flash(head);
+	if (CONFIG(PAYLOAD_EDIIE) && CONFIG(EDIIE_SCREEN_READER))
+		lb_ediie_speech(head);
 
 	add_cbmem_pointers(head);
 
 	/* SMMSTORE */
 	if (CONFIG(SMMSTORE))
 		lb_smmstorev2(head);
+	if (CONFIG(ASS))
+		lb_efi_variable_service(head);
 
 	/* Non-PCI SDHCI controller list for payloads */
 	lb_sdhci_nonpci(head);
@@ -667,6 +749,8 @@ static uintptr_t write_coreboot_table(uintptr_t rom_table_end)
 
 	/* Add architecture records. */
 	lb_arch_add_records(head);
+	if (CONFIG(PAYLOAD_LOCAL_APIC_TIMER_INFO))
+		lb_add_local_apic_timer(head);
 
 	/* Add all cbmem entries into the coreboot tables. */
 	cbmem_add_records_to_cbtable(head);
@@ -677,12 +761,19 @@ static uintptr_t write_coreboot_table(uintptr_t rom_table_end)
 	lb_add_boot_mode(head);
 	lb_add_boot_reason(head);
 
+	/* Let the variable-length record use only space left by the other records. */
+	if (CONFIG(PAYLOAD_RESOURCE_HANDOFF) &&
+	    lb_add_payload_resource_handoff(head, table_size - ((uintptr_t)head - table_start))
+		!= CB_SUCCESS)
+		die("Could not add payload resource handoff\n");
+
 	/* Remember where my valid memory ranges are */
 	return lb_table_fini(head);
 }
 
 void *write_tables(void)
 {
+	const struct cbmem_entry *entry;
 	uintptr_t cbtable_start;
 	uintptr_t cbtable_end;
 	size_t cbtable_size;
@@ -692,18 +783,19 @@ void *write_tables(void)
 	if (CONFIG(BMP_LOGO) && CONFIG(BOOT_SPLASH_HANDOFF))
 		bootsplash_render_primary();
 
-	cbtable_start = (uintptr_t)cbmem_add(CBMEM_ID_CBTABLE, max_table_size);
-
-	if (!cbtable_start) {
+	entry = cbmem_entry_add(CBMEM_ID_CBTABLE, max_table_size);
+	if (!entry || cbmem_entry_size(entry) < max_table_size) {
 		printk(BIOS_ERR, "Could not add CBMEM for coreboot table.\n");
 		return NULL;
 	}
+
+	cbtable_start = (uintptr_t)cbmem_entry_start(entry);
 
 	/* Add architecture specific tables. */
 	arch_write_tables(cbtable_start);
 
 	/* Write the coreboot table. */
-	cbtable_end = write_coreboot_table(cbtable_start);
+	cbtable_end = write_coreboot_table(cbtable_start, max_table_size);
 	cbtable_size = cbtable_end - cbtable_start;
 
 	if (cbtable_size > max_table_size) {
