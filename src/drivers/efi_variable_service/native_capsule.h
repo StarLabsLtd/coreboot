@@ -8,8 +8,6 @@
 
 struct authvar_owner;
 struct ass_capsule_source;
-struct payload_mm_crypto_owner;
-struct payload_mm_crypto_span;
 
 uint64_t ass_native_capsule_boot_floor(struct authvar_owner *owner,
 	const uint8_t image_guid[16], uint32_t compiled_floor, uint32_t *floor,
@@ -22,25 +20,13 @@ struct ass_capsule_geometry {
 	uint32_t flash_size;
 	uint32_t block_size;
 	uint32_t compiled_floor;
-	bool allow_unrelated_fmap_changes;
-	bool (*read_flash)(size_t offset, void *data, size_t size);
+	const uint8_t *installed_fmap;
 };
 
-/* The geometry is supplied by coreboot, never by the caller of the capsule service. */
-uint32_t ass_native_capsule_info(struct authvar_owner *owner,
-	const struct ass_capsule_geometry *geometry, void *message, size_t size);
-uint64_t ass_native_capsule_target(struct ass_capsule_source *source,
-	const struct ass_capsule_geometry *geometry, uint32_t image_offset, uint32_t floor);
-/* Return the selected names as an index mask into the trusted allowlist. */
-uint64_t ass_native_capsule_manifest(struct ass_capsule_source *source,
-	const struct ass_capsule_geometry *geometry, const char allowlist[][16],
-	size_t allowed, uint32_t *selected);
 struct ass_capsule_range {
 	uint32_t offset;
 	uint32_t size;
 };
-
-#define ASS_CAPSULE_MAX_RANGES 32
 
 /* Shared ASS capsule communication GUID, encoded as the IA32 wire bytes. */
 #define ASS_CAPSULE_GUID_BYTES \
@@ -54,25 +40,11 @@ enum ass_capsule_command {
 	ASS_CAPSULE_CLOSE = 5,
 };
 
-struct ass_capsule_wire_request {
-	uint32_t revision;
-	uint32_t command;
-	uint32_t transaction;
-};
-
-/* Validate the common request and return the payload after its revision header. */
-bool ass_capsule_wire_payload(void *message, size_t size,
-	struct ass_capsule_wire_request *request, uint8_t **payload, size_t *payload_size);
-
-/* Publish a selection only after all selected ranges and the store match. */
-uint64_t ass_native_capsule_select_ranges(struct ass_capsule_source *source,
-	const struct ass_capsule_geometry *geometry, struct ass_capsule_range fmap,
-	struct ass_capsule_range store, const char names[][16],
-	const struct ass_capsule_range *ranges, size_t count, uint32_t *selected);
-
 /* The platform callback owns write protection and immutable block handling. */
 typedef uint32_t ass_capsule_program_fn(uint32_t, const struct efi_capsule_range *,
 	uint32_t, uint8_t *, uint32_t);
+
+#define ASS_CAPSULE_MAX_RANGES 32
 
 struct ass_capsule_plan {
 	struct efi_capsule_range ranges[ASS_CAPSULE_MAX_RANGES];
@@ -88,9 +60,8 @@ struct ass_capsule_transaction {
 
 uint64_t ass_native_capsule_begin(struct ass_capsule_plan *plan,
 	struct ass_capsule_source *source,
-	const struct ass_capsule_geometry *geometry, struct ass_capsule_range fmap,
-	struct ass_capsule_range store, struct ass_capsule_range bios, const char names[][16],
-	const struct ass_capsule_range *ranges, size_t count, uint32_t floor,
+	const struct ass_capsule_geometry *geometry, size_t installed_size,
+	struct ass_capsule_range store, struct ass_capsule_range bios, uint32_t floor,
 	uint8_t *image, ass_capsule_program_fn *program);
 uint64_t ass_native_capsule_program(struct ass_capsule_plan *plan,
 	struct ass_capsule_source *source, uint32_t block, uint8_t *image,
@@ -104,11 +75,8 @@ uint32_t ass_native_capsule_continue(struct ass_capsule_transaction *transaction
 
 struct ass_capsule_platform {
 	struct ass_capsule_geometry geometry;
-	struct ass_capsule_range fmap, store, bios;
-	const char (*names)[16];
-	const struct ass_capsule_range *ranges;
-	size_t count;
-	const struct payload_mm_crypto_span *root;
+	struct ass_capsule_range store, bios;
+	size_t installed_fmap_size;
 	/* Validate the entire request range as usable, non-protected RAM. */
 	const void *(*map_source)(uint64_t address, size_t size);
 	ass_capsule_program_fn *program;
@@ -120,7 +88,7 @@ bool ass_capsule_source_in_ram(uint64_t address, size_t size, uintptr_t ram_star
 
 uint32_t ass_native_capsule_dispatch(struct ass_capsule_transaction *transaction,
 	struct ass_capsule_source *source, struct authvar_owner *owner,
-	struct payload_mm_crypto_owner *crypto, const struct ass_capsule_platform *platform,
+	const struct ass_capsule_platform *platform,
 	void *message, size_t size, uint8_t *image, size_t *response_size);
 
 #endif
