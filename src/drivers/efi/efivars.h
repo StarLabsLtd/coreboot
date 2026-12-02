@@ -20,6 +20,9 @@ extern const EFI_GUID efi_coreboot_nv_data_guid;
  */
 enum cb_err efi_fv_initialize(const struct region_device *rdev, size_t block_size);
 
+/* Reinitialize only after recovery fails and every candidate header is invalid. */
+enum cb_err efi_fv_reinitialize(const struct region_device *rdev, size_t block_size);
+
 /* Validate an existing store without changing it. */
 enum cb_err efi_fv_validate_store(const struct region_device *rdev, size_t block_size,
 				 bool *auth_format);
