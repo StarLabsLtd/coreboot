@@ -199,6 +199,11 @@ int efi_variable_service_finalize(void)
 	const uint64_t status = ass_native_smm_start(owner_arena, arena_size - metadata,
 		&variable_store_device, service->store_block_size, 0x10000, resume);
 
+	if (!resume && (status == PAYLOAD_MM_AUTHVAR_STATUS_COMPROMISED_DATA ||
+	    status == PAYLOAD_MM_AUTHVAR_STATUS_VOLUME_CORRUPTED) &&
+	    fast_spi_wpd_status() &&
+	    efi_fv_reinitialize(&variable_store_device, CONFIG_SMMSTORE_BLOCK_SIZE) == CB_SUCCESS)
+		return EFI_VARIABLE_SERVICE_REBOOT_REQUIRED;
 	if (status)
 		return -1;
 
