@@ -1,0 +1,503 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+
+#include <boot/authvar_owner.h>
+#include <boot/authvar_policy.h>
+#include <boot/payload_mm_authvar_format.h>
+#include <boot/payload_mm_authvar_route.h>
+#include <boot/payload_mm_authvar_service.h>
+#include <commonlib/endian.h>
+#include <console/console.h>
+#include <efi_variable_service.h>
+#include <mbedtls/constant_time.h>
+#include <Uefi/UefiBaseType.h>
+#include <Guid/GlobalVariable.h>
+#include <Guid/HardwareErrorVariable.h>
+#include <Guid/MemoryOverwriteControl.h>
+#include <IndustryStandard/MemoryOverwriteRequestControlLock.h>
+#include <string.h>
+
+#include "native_variables.h"
+#include "native_capsule.h"
+#include "payload_mm_authvar_ranges.h"
+#include "wire.h"
+
+/* Both clients use the IA32 EFI error bit. */
+static uint32_t wire_status(uint64_t status)
+{
+	return (uint32_t)status | ((status >> 32) & (1U << 31));
+}
+
+static bool terminated_name(const void *name, size_t size)
+{
+	return authvar_name_valid(name, size) && read_le16(name);
+}
+
+static uint64_t policy_get(void *context, const uint16_t *name, const void *guid,
+	uint32_t *attributes, size_t *size, void *data)
+{
+	struct authvar_owner *owner = context;
+	const bool runtime = owner->runtime;
+
+	/* Policies may refer to boot-service variables after ExitBootServices. */
+	owner->runtime = false;
+	const uint64_t status = authvar_owner_get(owner, name, guid, attributes, size, data);
+	owner->runtime = runtime;
+	return status;
+}
+
+enum variable_format {
+	VAR_BYTES,
+	VAR_ASCII,
+	VAR_ARRAY,
+	VAR_KEY_OPTION,
+	VAR_PATH,
+	VAR_LOAD_OPTION,
+	VAR_READ_ONLY,
+};
+
+static const EFI_GUID global_variable_guid = EFI_GLOBAL_VARIABLE;
+
+/* The standard global-variable formats. */
+static const struct {
+	const uint16_t *name;
+	uint8_t attributes, min_size, max_size;
+	enum variable_format format;
+} global_variables[] = {
+	{ u"LangCodes", 6, 1, 0, VAR_ASCII },
+	{ u"Lang", 7, 1, 0, VAR_ASCII },
+	{ u"Timeout", 7, 2, 2, VAR_BYTES },
+	{ u"PlatformLangCodes", 6, 1, 0, VAR_ASCII },
+	{ u"PlatformLang", 7, 1, 0, VAR_ASCII },
+	{ u"ConIn", 7, 4, 0, VAR_PATH },
+	{ u"ConOut", 7, 4, 0, VAR_PATH },
+	{ u"ErrOut", 7, 4, 0, VAR_PATH },
+	{ u"ConInDev", 6, 4, 0, VAR_PATH },
+	{ u"ConOutDev", 6, 4, 0, VAR_PATH },
+	{ u"ErrOutDev", 6, 4, 0, VAR_PATH },
+	{ u"BootOrder", 7, 2, 0, VAR_ARRAY },
+	{ u"BootNext", 7, 2, 2, VAR_BYTES },
+	{ u"BootCurrent", 6, 2, 2, VAR_BYTES },
+	{ u"BootOptionSupport", 6, 4, 4, VAR_BYTES },
+	{ u"DriverOrder", 7, 2, 0, VAR_ARRAY },
+	{ u"SysPrepOrder", 7, 2, 0, VAR_ARRAY },
+	{ u"HwErrRecSupport", 7, 2, 2, VAR_BYTES },
+	{ u"OsIndicationsSupported", 6, 8, 8, VAR_BYTES },
+	{ u"OsIndications", 7, 8, 8, VAR_BYTES },
+	{ u"Boot####", 7, 6, 0, VAR_LOAD_OPTION },
+	{ u"Driver####", 7, 6, 0, VAR_LOAD_OPTION },
+	{ u"SysPrep####", 7, 6, 0, VAR_LOAD_OPTION },
+	{ u"PlatformRecovery####", 6, 6, 0, VAR_LOAD_OPTION },
+	{ u"Key####", 7, 10, 22, VAR_KEY_OPTION },
+	{ u"SetupMode", 6, 1, 1, VAR_READ_ONLY },
+	{ u"SecureBoot", 0, 0, 0, VAR_READ_ONLY },
+	{ u"VendorKeys", 6, 1, 1, VAR_READ_ONLY },
+	{ u"SignatureSupport", 6, 16, 0, VAR_READ_ONLY },
+	{ u"PKDefault", 6, 1, 0, VAR_BYTES },
+	{ u"KEKDefault", 6, 1, 0, VAR_BYTES },
+	{ u"dbDefault", 6, 1, 0, VAR_BYTES },
+	{ u"dbxDefault", 6, 1, 0, VAR_BYTES },
+	{ u"dbtDefault", 6, 1, 0, VAR_BYTES },
+};
+
+static bool matches_variable(const uint16_t *pattern, const uint16_t *name)
+{
+	for (; *pattern; pattern++, name++) {
+		if (*pattern == '#') {
+			if (!(*name >= '0' && *name <= '9') &&
+			    !(*name >= 'A' && *name <= 'F'))
+				return false;
+		} else if (*pattern != *name) {
+			return false;
+		}
+	}
+	return !*name;
+}
+
+static bool is_hw_err_rec_support(const void *guid, const uint16_t *name)
+{
+	return !memcmp(guid, &global_variable_guid, sizeof(global_variable_guid)) &&
+		matches_variable(u"HwErrRecSupport", name);
+}
+
+static bool valid_device_path(const uint8_t *data, size_t size)
+{
+	while (size >= 4) {
+		const size_t length = read_le16(data + 2);
+
+		if (length < 4 || length > size)
+			return false;
+		if (data[0] == 0x7f && data[1] == 0xff)
+			return length == 4;
+		/* A media file-path node must end with a UTF-16 NUL. */
+		if (data[0] == 4 && data[1] == 4 &&
+		    (length < 6 || length % 2 || read_le16(data + length - 2)))
+			return false;
+		data += length;
+		size -= length;
+	}
+	return false;
+}
+
+static bool valid_load_option(const uint8_t *data, size_t size)
+{
+	const size_t path_size = read_le16(data + 4);
+
+	for (size_t offset = 6; size - offset >= 2; offset += 2)
+		if (!read_le16(data + offset))
+			return path_size <= size - offset - 2 &&
+				valid_device_path(data + offset + 2, path_size);
+	return false;
+}
+
+static uint64_t check_uefi_variable(const struct authvar_policy *policy,
+	const void *guid, const uint16_t *name, size_t name_size, uint32_t attributes,
+	const uint8_t *data, size_t size)
+{
+	static const EFI_GUID image_security = {
+		0xd719b2cb, 0x3d3a, 0x4596, { 0xa3, 0xbc, 0xda, 0xd0, 0x0e, 0x67, 0x65, 0x6f },
+	};
+	static const EFI_GUID hardware_error = EFI_HARDWARE_ERROR_VARIABLE;
+	const bool append = attributes & PAYLOAD_MM_AUTHVAR_ATTRIBUTE_APPEND;
+	const bool deletion = !attributes || (!size && !append);
+	const uint64_t invalid = PAYLOAD_MM_AUTHVAR_STATUS_INVALID_PARAMETER;
+	const uint32_t authenticated_database = PAYLOAD_MM_AUTHVAR_ATTR_NON_VOLATILE |
+		PAYLOAD_MM_AUTHVAR_ATTR_BOOTSERVICE_ACCESS | PAYLOAD_MM_AUTHVAR_ATTR_RUNTIME_ACCESS |
+		PAYLOAD_MM_AUTHVAR_ATTR_TIME_AUTHENTICATED;
+	bool valid;
+
+	/* Hardware error records are not supported by the native owner. */
+	if (attributes & PAYLOAD_MM_AUTHVAR_ATTR_HARDWARE_ERROR)
+		return invalid;
+	if (!memcmp(guid, &hardware_error, sizeof(hardware_error)))
+		return deletion ? 0 : invalid;
+	if (is_hw_err_rec_support(guid, name) && !deletion &&
+	    (append || size != sizeof(uint16_t) || read_le16(data)))
+		return invalid;
+	attributes &= ~PAYLOAD_MM_AUTHVAR_ATTRIBUTE_APPEND;
+	if (payload_mm_authvar_route_key_target(guid, name, name_size) !=
+	    PAYLOAD_MM_AUTHVAR_TARGET_PRIVATE)
+		return deletion || attributes == authenticated_database ? 0 : invalid;
+	if (!memcmp(guid, &image_security, sizeof(EFI_GUID)))
+		goto registered;
+	if (memcmp(guid, &global_variable_guid, sizeof(EFI_GUID)))
+		return 0;
+	for (size_t i = 0; i < ARRAY_SIZE(global_variables); i++) {
+		const typeof(*global_variables) *rule = &global_variables[i];
+
+		if (!matches_variable(rule->name, name))
+			continue;
+		if (rule->format == VAR_READ_ONLY)
+			return PAYLOAD_MM_AUTHVAR_STATUS_WRITE_PROTECTED;
+		if (deletion)
+			return 0;
+		if (attributes != rule->attributes)
+			return invalid;
+		if (!size && append)
+			return 0;
+		if (size < rule->min_size || (rule->max_size && size > rule->max_size))
+			return invalid;
+		switch (rule->format) {
+		case VAR_ASCII:
+			valid = strnlen((const char *)data, size) < size;
+			break;
+		case VAR_ARRAY:
+			valid = size % rule->min_size == 0;
+			break;
+		case VAR_KEY_OPTION:
+			valid = (size - rule->min_size) % 4 == 0;
+			break;
+		case VAR_PATH:
+			valid = valid_device_path(data, size);
+			break;
+		case VAR_LOAD_OPTION:
+			valid = valid_load_option(data, size);
+			break;
+		case VAR_BYTES:
+			return 0;
+		default:
+			return invalid;
+		}
+		return valid ? 0 : invalid;
+	}
+
+registered:
+	return deletion || authvar_policy_find(policy, name, name_size, guid) ?
+		0 : invalid;
+}
+
+static const char *language_string(const struct payload_mm_authvar_store_index *index,
+	const uint16_t *name, size_t name_size)
+{
+	const void *guid = &global_variable_guid;
+	const struct payload_mm_authvar_store_entry *entry =
+		payload_mm_authvar_store_find(index, guid, name, name_size);
+	const char *data = payload_mm_authvar_store_data(index, entry);
+
+	return entry && data && entry->data_size &&
+		strnlen(data, entry->data_size) < entry->data_size ? data : NULL;
+}
+
+static uint64_t set_language(struct authvar_owner *owner, const struct authvar_policy *policy,
+	bool iso, const char *data, size_t size, uint32_t attributes)
+{
+	const struct payload_mm_authvar_store_index *lists = &owner->volatile_index;
+	const char *codes = language_string(lists, u"LangCodes", sizeof(u"LangCodes"));
+	const char *tags = language_string(lists, u"PlatformLangCodes", sizeof(u"PlatformLangCodes"));
+	const uint16_t *name = iso ? u"Lang" : u"PlatformLang";
+	size_t length = iso ? MIN(strlen(data), 3) : strcspn(data, ";");
+	size_t best = 0, peer_length = 0;
+	const char *peer = NULL;
+
+	/* ISO 639 triples and RFC 4646 tags have matching positions. Prefer the
+	 * longest matching RFC prefix ending before a subtag (or the full input).
+	 */
+	while (codes && tags && *tags && strnlen(codes, 3) == 3) {
+		size_t n = strcspn(tags, ";");
+		const char *candidate = iso ? codes : tags;
+		size_t match = 0;
+
+		while (match < MIN(length, iso ? 3 : n) && candidate[match] == data[match])
+			match++;
+		if (iso && match < length)
+			match = 0;
+		while (match && match < length && data[match] != '-')
+			match--;
+		if (n && match > best) {
+			best = match;
+			peer = iso ? tags : codes;
+			peer_length = iso ? n : 3;
+			if (best == length)
+				break;
+		}
+		if (n)
+			codes += 3;
+		tags += n;
+		if (*tags)
+			tags++;
+	}
+	if (peer) {
+		const uint16_t *peer_name = iso ? u"PlatformLang" : u"Lang";
+		uint64_t status = authvar_policy_check(policy, peer_name, &global_variable_guid,
+			7, peer_length + 1, policy_get, owner, NULL);
+		if (status)
+			return status;
+		return authvar_owner_set_languages(owner, &global_variable_guid,
+			iso, data, size, attributes, peer, peer_length);
+	}
+	return authvar_owner_set(owner, name, &global_variable_guid, attributes, size,
+		data, false);
+}
+
+static uint64_t set_language_codes(struct authvar_owner *owner,
+	const struct authvar_policy *policy, const uint16_t *name, const void *data, size_t size)
+{
+	uint64_t status = authvar_owner_set(owner, name, &global_variable_guid, 6, size,
+		data, false);
+	if (status)
+		return status;
+	const char *saved = language_string(&owner->index, u"PlatformLang", sizeof(u"PlatformLang"));
+	const bool iso = !saved;
+
+	if (iso)
+		saved = language_string(&owner->index, u"Lang", sizeof(u"Lang"));
+	if (!saved)
+		return 0;
+	const size_t saved_size = strlen(saved) + 1;
+
+	status = authvar_policy_check(policy, iso ? u"Lang" : u"PlatformLang",
+		&global_variable_guid, 7, saved_size, policy_get, owner, NULL);
+	return status ? status : set_language(owner, policy, iso, saved, saved_size, 7);
+}
+
+static const EFI_GUID mor_guid = MEMORY_ONLY_RESET_CONTROL_GUID;
+static const EFI_GUID mor_lock_guid = MEMORY_OVERWRITE_REQUEST_CONTROL_LOCK_GUID;
+static const uint16_t mor_name[] = u"MemoryOverwriteRequestControl";
+static const uint16_t mor_lock_name[] = u"MemoryOverwriteRequestControlLock";
+
+enum { MOR_UNLOCKED, MOR_LOCKED, MOR_LOCKED_WITH_KEY };
+
+static uint64_t write_mor_lock(struct authvar_owner *owner, uint8_t value)
+{
+	return authvar_owner_set(owner, mor_lock_name, &mor_lock_guid, 7,
+		sizeof(value), &value, false);
+}
+
+/* Lock the memory overwrite request only if firmware provided it this boot. */
+static uint64_t seal_mor(struct authvar_owner *owner)
+{
+	size_t size = 0;
+
+	if (owner->mor_sealed)
+		return 0;
+	uint64_t status = authvar_owner_get(owner, mor_name, &mor_guid, NULL, &size, NULL);
+	if (status == PAYLOAD_MM_AUTHVAR_STATUS_NOT_FOUND) {
+		owner->mor_absent = true;
+		status = authvar_owner_set(owner, mor_lock_name, &mor_lock_guid, 0, 0,
+			NULL, false);
+		if (status == PAYLOAD_MM_AUTHVAR_STATUS_NOT_FOUND)
+			status = 0;
+	} else if (status == PAYLOAD_MM_AUTHVAR_STATUS_BUFFER_TOO_SMALL) {
+		status = write_mor_lock(owner, owner->mor_lock);
+	}
+	if (!status)
+		owner->mor_sealed = true;
+	return status;
+}
+
+static uint64_t set_mor_lock(struct authvar_owner *owner, uint32_t attributes,
+	const uint8_t *data, size_t size)
+{
+	uint8_t value;
+
+	if (owner->mor_absent || !attributes || !size)
+		return PAYLOAD_MM_AUTHVAR_STATUS_WRITE_PROTECTED;
+	if (attributes != 7 || (size != 1 && size != sizeof(owner->mor_key)))
+		return PAYLOAD_MM_AUTHVAR_STATUS_INVALID_PARAMETER;
+	if (owner->mor_lock != MOR_UNLOCKED) {
+		if (owner->mor_lock != MOR_LOCKED_WITH_KEY || size != sizeof(owner->mor_key))
+			return PAYLOAD_MM_AUTHVAR_STATUS_ACCESS_DENIED;
+		if (mbedtls_ct_memcmp(owner->mor_key, data, sizeof(owner->mor_key))) {
+			/* A wrong key consumes the one unlock attempt, even on an I/O error. */
+			memset(owner->mor_key, 0, sizeof(owner->mor_key));
+			owner->mor_lock = MOR_LOCKED;
+			write_mor_lock(owner, MOR_LOCKED);
+			return PAYLOAD_MM_AUTHVAR_STATUS_ACCESS_DENIED;
+		}
+		value = MOR_UNLOCKED;
+	} else {
+		if (size == 1 && *data > MOR_LOCKED)
+			return PAYLOAD_MM_AUTHVAR_STATUS_INVALID_PARAMETER;
+		value = size == 1 ? *data : MOR_LOCKED_WITH_KEY;
+	}
+	uint64_t status = write_mor_lock(owner, value);
+	if (!status) {
+		owner->mor_lock = value;
+		if (value == MOR_LOCKED_WITH_KEY)
+			memcpy(owner->mor_key, data, sizeof(owner->mor_key));
+		else
+			memset(owner->mor_key, 0, sizeof(owner->mor_key));
+	}
+	return status;
+}
+
+static const uint16_t error_flag_name[] = u"VarErrorFlag";
+static const EFI_GUID error_flag_guid = {
+	0x04b37fe8, 0xf6ae, 0x480b, { 0xbd, 0xd5, 0x37, 0xd9, 0x8c, 0x5e, 0x89, 0xaa },
+};
+
+static void update_error_flag(struct authvar_owner *owner)
+{
+	authvar_owner_update_flag(owner, error_flag_name, &error_flag_guid,
+		owner->store_full ? 0xef : 0xff);
+}
+
+static uint64_t ready_to_boot(struct authvar_owner *owner)
+{
+	uint64_t status = seal_mor(owner);
+
+	return status ? status : authvar_owner_ready(owner);
+}
+
+static uint64_t set_variable(struct authvar_owner *owner,
+	const struct authvar_policy *policy, const void *guid, const uint16_t *name,
+	size_t name_size, uint32_t attributes, const void *data, size_t size)
+{
+	if (!memcmp(guid, &error_flag_guid, sizeof(EFI_GUID)) && matches_variable(error_flag_name, name))
+		return PAYLOAD_MM_AUTHVAR_STATUS_WRITE_PROTECTED;
+	size_t payload_size = size;
+
+	uint64_t status = check_uefi_variable(policy, guid, name, name_size, attributes, data, size);
+	if (status)
+		return status;
+	if (attributes & PAYLOAD_MM_AUTHVAR_ATTR_TIME_AUTHENTICATED) {
+		struct payload_mm_authvar_auth2_view auth;
+
+		if (payload_mm_authvar_auth2_parse(data, size, &auth) !=
+		    PAYLOAD_MM_AUTHVAR_FORMAT_OK)
+			return PAYLOAD_MM_AUTHVAR_STATUS_SECURITY_VIOLATION;
+		payload_size = auth.payload.size;
+	}
+	status = authvar_policy_check(policy, name, guid,
+		attributes, payload_size, policy_get, owner, NULL);
+	if (status != PAYLOAD_MM_AUTHVAR_STATUS_SUCCESS)
+		return status;
+	if (!memcmp(guid, &mor_lock_guid, sizeof(mor_lock_guid)) &&
+	    matches_variable(mor_lock_name, name))
+		return set_mor_lock(owner, attributes, data, size);
+	if (!memcmp(guid, &mor_guid, sizeof(mor_guid)) &&
+	    matches_variable(mor_name, name)) {
+		if (owner->mor_absent)
+			return PAYLOAD_MM_AUTHVAR_STATUS_WRITE_PROTECTED;
+		if (attributes != 7 || size != 1)
+			return PAYLOAD_MM_AUTHVAR_STATUS_INVALID_PARAMETER;
+		if (owner->mor_lock != MOR_UNLOCKED)
+			return PAYLOAD_MM_AUTHVAR_STATUS_ACCESS_DENIED;
+	}
+	if (size && attributes && !memcmp(guid, &global_variable_guid, sizeof(EFI_GUID))) {
+		const bool iso = matches_variable(u"Lang", name);
+
+		if (iso || matches_variable(u"PlatformLang", name))
+			return set_language(owner, policy, iso, data, size, attributes);
+		if (attributes == 6 && (matches_variable(u"LangCodes", name) ||
+		    matches_variable(u"PlatformLangCodes", name)))
+			return set_language_codes(owner, policy, name, data, size);
+	}
+	return authvar_owner_set(owner, name, guid, attributes, size, data, false);
+}
+
+static uint64_t write_variable(struct authvar_owner *owner, const struct authvar_policy *policy,
+	const void *guid, const uint16_t *name, size_t name_size, uint32_t attributes,
+	const void *data, size_t size)
+{
+	const uint64_t status = set_variable(owner, policy, guid, name, name_size,
+		attributes, data, size);
+
+	if (status == PAYLOAD_MM_AUTHVAR_STATUS_OUT_OF_RESOURCES &&
+	    (attributes & PAYLOAD_MM_AUTHVAR_ATTR_NON_VOLATILE)) {
+		owner->store_full = true;
+		if (owner->end_of_dxe && !owner->failed)
+			update_error_flag(owner);
+	}
+	return status;
+}
+
+enum cb_err ass_native_option(struct authvar_owner *owner, const struct authvar_policy *policy,
+	const char *name, uint32_t *value, bool write)
+{
+	static const EFI_GUID guid = {
+		0xceae4c1d, 0x335b, 0x4685, { 0xa4, 0xa0, 0xfc, 0x4a, 0x94, 0xee, 0xa0, 0x85 },
+	};
+	/* Keep the name limit of the former 256-byte private option message. */
+	uint16_t wide[108];
+	const size_t length = strnlen(name, ARRAY_SIZE(wide));
+
+	if (length == ARRAY_SIZE(wide))
+		return write ? CB_ERR_ARG : CB_ERR_NOT_IMPLEMENTED;
+	if (!length)
+		return write ? CB_EFI_ACCESS_ERROR : CB_ERR_NOT_IMPLEMENTED;
+	for (size_t i = 0; i <= length; i++)
+		wide[i] = (uint8_t)name[i];
+
+	if (write)
+		return write_variable(owner, policy, &guid, wide, (length + 1) * sizeof(*wide),
+			PAYLOAD_MM_AUTHVAR_ATTR_NON_VOLATILE | PAYLOAD_MM_AUTHVAR_ATTR_BOOTSERVICE_ACCESS |
+			PAYLOAD_MM_AUTHVAR_ATTR_RUNTIME_ACCESS, value, sizeof(*value)) ?
+			CB_EFI_ACCESS_ERROR : CB_SUCCESS;
+
+	uint32_t attributes, data;
+	size_t size = sizeof(data);
+	const uint64_t status = authvar_owner_get(owner, wide, &guid, &attributes, &size, &data);
+
+	if (status == PAYLOAD_MM_AUTHVAR_STATUS_NOT_FOUND)
+		return CB_EFI_OPTION_NOT_FOUND;
+	if (status && status != PAYLOAD_MM_AUTHVAR_STATUS_BUFFER_TOO_SMALL)
+		return CB_EFI_ACCESS_ERROR;
+	if (!(attributes & PAYLOAD_MM_AUTHVAR_ATTR_NON_VOLATILE))
+		return CB_ERR_NOT_IMPLEMENTED;
+	if (status)
+		return CB_EFI_BUFFER_TOO_SMALL;
+	if (size != sizeof(data))
+		return CB_EFI_ACCESS_ERROR;
+	*value = data;
+	return CB_SUCCESS;
+}
