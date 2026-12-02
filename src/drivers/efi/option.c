@@ -9,9 +9,6 @@
 #include "efivars.h"
 #include "option.h"
 
-static const EFI_GUID EficorebootNvDataGuid = {
-	0xceae4c1d, 0x335b, 0x4685, { 0xa4, 0xa0, 0xfc, 0x4a, 0x94, 0xee, 0xa0, 0x85 } };
-
 enum cb_err efi_option_initialize_store(void)
 {
 	struct region_device rdev;
@@ -41,7 +38,7 @@ enum cb_err efi_option_get_uint(const char *name, uint32_t *value)
 		return CB_CMOS_OTABLE_DISABLED;
 
 	size = sizeof(*value);
-	ret = efi_fv_get_option(&rdev, &EficorebootNvDataGuid, name, value, &size);
+	ret = efi_fv_get_option(&rdev, &efi_coreboot_nv_data_guid, name, value, &size);
 	if (ret != CB_SUCCESS)
 		return ret;
 	if (size != sizeof(*value))
@@ -58,10 +55,13 @@ enum cb_err efi_option_set_uint(const char *name, uint32_t value)
 	if (!name)
 		return CB_ERR_ARG;
 
+	if (ENV_SMM && CONFIG(ASS))
+		return efi_variable_service_set_uint(name, value);
+
 	if (smmstore_lookup_region(&rdev))
 		return CB_CMOS_OTABLE_DISABLED;
 
-	return efi_fv_set_option(&rdev, &EficorebootNvDataGuid, name, &var, sizeof(var));
+	return efi_fv_set_option(&rdev, &efi_coreboot_nv_data_guid, name, &var, sizeof(var));
 }
 
 enum cb_err get_uint_option_status(const char *name, unsigned int fallback,
