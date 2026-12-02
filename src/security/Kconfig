@@ -3,7 +3,10 @@
 config SECURITY_FAIL_CLOSED
 	bool "Stop boot when security protection fails"
 	help
-	  Stop boot if GPIO locking or early DMA protection reports a failure.
+	  Stop boot if SMM finalization, GPIO locking or early DMA protection
+	  fails. With ASS, also stop if SPI write protection cannot be restored
+	  or the SPI BAR moves, and refuse variable writes and boot notices after
+	  store or MOR lock failures that stock EDK2 tolerates.
 	  Otherwise report the failure and continue without claiming that the
 	  failed protection is active. Checks and error reporting are enabled
 	  regardless of this setting.

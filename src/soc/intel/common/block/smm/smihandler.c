@@ -3,9 +3,11 @@
 #include <arch/hlt.h>
 #include <arch/io.h>
 #include <boot_device.h>
+#include <cf9_reset.h>
 #include <console/console.h>
 #include <cpu/x86/cache.h>
 #include <cpu/x86/msr.h>
+#include <cpu/x86/mtrr.h>
 #include <cpu/x86/smm.h>
 #include <cpu/intel/em64t100_save_state.h>
 #include <cpu/intel/em64t101_save_state.h>
@@ -17,6 +19,7 @@
 #include <device/pci_ops.h>
 #include <drivers/option/cfr_runtime.h>
 #include <elog.h>
+#include <efi_variable_service.h>
 #include <intelblocks/fast_spi.h>
 #include <intelblocks/msr.h>
 #include <intelblocks/oc_wdt.h>
@@ -281,19 +284,22 @@ static void southbridge_smi_gsmi(
 	save_state_ops->set_reg(RAX, node, &ret, sizeof(ret));
 }
 
+#define INSMM_STS_REG 0xfed30880
+#define INSMM_STS (1 << 0)
+
 static void set_insmm_sts(const bool enable_writes)
 {
 	if (!CONFIG(HAVE_INSMM_STS))
 		return;
 
 	msr_t msr = {
-		.lo = read32p(0xfed30880),
+		.lo = read32p(INSMM_STS_REG),
 		.hi = 0,
 	};
 	if (enable_writes)
-		msr.lo |= 1;
+		msr.lo |= INSMM_STS;
 	else
-		msr.lo &= ~1;
+		msr.lo &= ~INSMM_STS;
 
 	wrmsr(MSR_SPCL_CHIPSET_USAGE, msr);
 }
@@ -316,7 +322,7 @@ static void southbridge_smi_store(
 	if (save_state_ops->get_reg(RBX, node, &reg_ebx, sizeof(reg_ebx)) != 0)
 		return;
 
-	const bool wp_enabled = !fast_spi_wpd_status();
+	const bool wp_enabled = !CONFIG(ASS) && !fast_spi_wpd_status();
 	if (wp_enabled) {
 		set_insmm_sts(true);
 		/*
@@ -337,6 +343,81 @@ static void southbridge_smi_store(
 		fast_spi_enable_wp();
 		set_insmm_sts(false);
 	}
+}
+
+/* Set once SPI write protection could not be restored. */
+static bool spi_window_failed;
+
+static void open_spi_write_window(void)
+{
+	set_insmm_sts(true);
+	smmstore_drain_sync_smi();
+	fast_spi_disable_wp();
+}
+
+bool efi_variable_service_spi_begin(struct efi_variable_service_spi_window *window)
+{
+	if (spi_window_failed || !efi_variable_service_flash_allowed())
+		return false;
+
+	window->restore_wp = !fast_spi_wpd_status();
+	if (window->restore_wp) {
+		window->was_in_smm = CONFIG(HAVE_INSMM_STS) &&
+			(read32p(INSMM_STS_REG) & INSMM_STS);
+		open_spi_write_window();
+	}
+	if (fast_spi_wpd_status())
+		return true;
+	efi_variable_service_spi_end(window);
+	return false;
+}
+
+bool efi_variable_service_spi_end(const struct efi_variable_service_spi_window *window)
+{
+	if (!window->restore_wp)
+		return true;
+	smmstore_drain_sync_smi();
+	fast_spi_enable_wp();
+	set_insmm_sts(window->was_in_smm);
+	if (!fast_spi_wpd_status())
+		return true;
+
+	printk(BIOS_EMERG, "EFI variable service: cannot restore SPI write protection\n");
+	spi_window_failed = true;
+	if (!CONFIG(SECURITY_FAIL_CLOSED))
+		return false;
+	if (CONFIG(HAVE_CF9_RESET))
+		system_reset();
+	die("EFI variable service: cannot restore SPI write protection.");
+}
+
+static bool efi_variable_service_request_allowed(void)
+{
+	if (spi_window_failed) {
+		printk(BIOS_ERR, "EFI variable service: stopped after an SPI write failure\n");
+		return false;
+	}
+	return efi_variable_service_flash_allowed();
+}
+
+static void southbridge_smi_efi_variable_service(
+	const struct smm_save_state_ops *save_state_ops)
+{
+	int node = save_state_ops->apmc_node(APM_CNT_EFI_VARIABLE_SERVICE);
+	if (node < 0)
+		return;
+
+	uint32_t ret;
+
+	if (efi_variable_service_request_allowed())
+		ret = efi_variable_service_communicate();
+	else
+		ret = efi_variable_service_refuse();
+	/* A request that left the write window open has not completed. */
+	if (spi_window_failed)
+		ret = EFI_VARIABLE_SERVICE_RET_FAILURE;
+
+	save_state_ops->set_reg(RAX, node, &ret, sizeof(ret));
 }
 
 __weak int soc_gpio_lock_finalize(void)
@@ -366,7 +447,8 @@ static int soc_lock_gpios(void)
 	return ret;
 }
 
-static void enable_smm_code_access_check(void)
+/* Return false when SMM code access checking is locked off. */
+static bool enable_smm_code_access_check(void)
 {
 	msr_t smm_mca_cap;
 	msr_t smm_feature_control;
@@ -376,12 +458,12 @@ static void enable_smm_code_access_check(void)
 	 * and implement this feature elsewhere.
 	 */
 	if (CONFIG(XEON_SP_COMMON_BASE) || CONFIG(SOC_INTEL_SNOWRIDGE))
-		return;
+		return true;
 
 	smm_mca_cap = rdmsr(SMM_MCA_CAP_MSR);
 	if (!(smm_mca_cap.hi & SMM_CODE_ACCESS_CHK_MASK)) {
 		printk(BIOS_WARNING, "SMM code access check is not supported\n");
-		return;
+		return true;
 	}
 
 	/* Despite the prolific EDK2 implementation of this feature
@@ -389,34 +471,81 @@ static void enable_smm_code_access_check(void)
 	   per the Skylake Processor BWG, and tested on a Raptor Lake platform. */
 	smm_feature_control = rdmsr(SMM_FEATURE_CONTROL_MSR);
 	if (smm_feature_control.lo & SMM_FEATURE_CONTROL_MSR_LOCK) {
-		if (!(smm_feature_control.lo & SMM_CODE_CHK_MSR_EN))
-			printk(BIOS_WARNING,
-			       "SMM feature control was locked without SMM code access check\n");
-		return;
+		if (smm_feature_control.lo & SMM_CODE_CHK_MSR_EN)
+			return true;
+		printk(BIOS_WARNING,
+		       "SMM feature control was locked without SMM code access check\n");
+		return false;
 	}
 
 	smm_feature_control.lo |= SMM_CODE_CHK_MSR_EN | SMM_FEATURE_CONTROL_MSR_LOCK;
 	wrmsr(SMM_FEATURE_CONTROL_MSR, smm_feature_control);
 	printk(BIOS_DEBUG, "Enabled SMM code access check\n");
+	return true;
 }
 
-static enum cb_err finalize(void)
+/* Report whether SMRR covers the whole SMM region on this core. */
+static bool smrr_covers_smram(void)
+{
+	uintptr_t smram_base;
+	size_t smram_size;
+
+	if (!(rdmsr(MTRR_CAP_MSR).lo & MTRR_CAP_SMRR))
+		return false;
+
+	const msr_t base = rdmsr(IA32_SMRR_PHYS_BASE);
+	const msr_t mask = rdmsr(IA32_SMRR_PHYS_MASK);
+	if (!(mask.lo & MTRR_PHYS_MASK_VALID))
+		return false;
+
+	const uint64_t smrr_base = base.lo & ~0xfffU;
+	const uint64_t smrr_size = (uint64_t)(~(mask.lo & ~0xfffU)) + 1;
+
+	smm_region(&smram_base, &smram_size);
+	return smram_base >= smrr_base && smram_size <= smrr_size &&
+	       smram_base - smrr_base <= smrr_size - smram_size;
+}
+
+static int finalize(void)
 {
 	static int finalize_done;
-	static enum cb_err finalize_result = CB_SUCCESS;
+	static int finalize_result;
+	const int other_error = CONFIG(ASS) ? APM_FINALIZE_OTHER_ERROR : CB_ERR;
 
 	if (finalize_done) {
 		printk(BIOS_DEBUG, "SMM already finalized.\n");
 		return finalize_result;
 	}
 
-	enable_smm_code_access_check();
+	const bool code_access_check = enable_smm_code_access_check();
+
+	if (CONFIG(ASS)) {
+		/* The raw store migration may write during initialization. */
+		struct efi_variable_service_spi_window window;
+		int ret = -1;
+
+		if (!code_access_check || !smrr_covers_smram()) {
+			printk(BIOS_ERR, "EFI variable service: SMM is not protected\n");
+		} else if (efi_variable_service_spi_begin(&window)) {
+			ret = efi_variable_service_finalize();
+			efi_variable_service_spi_end(&window);
+		}
+
+		if (ret == EFI_VARIABLE_SERVICE_REBOOT_REQUIRED)
+			finalize_result |= APM_FINALIZE_REBOOT_REQUIRED;
+		else if (ret == EFI_VARIABLE_SERVICE_CAPSULE_UNAVAILABLE)
+			finalize_result |= APM_FINALIZE_CAPSULE_UNAVAILABLE;
+		else if (ret)
+			finalize_result |= APM_FINALIZE_EFI_ERROR;
+	}
 
 	if (CONFIG(SPI_FLASH_SMM))
 		/* Re-init SPI driver to handle locked BAR */
 		fast_spi_init();
 
-	boot_device_init();
+	/* A refused BAR0 is not read here. */
+	if (!CONFIG(ASS) || efi_variable_service_flash_allowed())
+		boot_device_init();
 
 	if (enable_smm_bios_protection()) {
 		fast_spi_enable_wp();
@@ -429,15 +558,25 @@ static enum cb_err finalize(void)
 	 * therefore, this call must precede smihandler_soc_at_finalize().
 	 */
 	if (mainboard_smi_finalize())
-		finalize_result = CB_ERR;
+		finalize_result |= other_error;
 
 	/* Lock down all GPIOs that may have been requested by the SoC and/or the mainboard. */
 	if (CONFIG(SOC_INTEL_COMMON_BLOCK_SMM_LOCK_GPIO_PADS) && soc_lock_gpios())
-		finalize_result = CB_ERR;
+		finalize_result |= other_error;
 
 	/* Specific SOC SMI handler during ramstage finalize phase */
 	if (smihandler_soc_at_finalize())
-		finalize_result = CB_ERR;
+		finalize_result |= other_error;
+
+	if (CONFIG(ASS)) {
+		if (enable_smm_bios_protection() && fast_spi_wpd_status()) {
+			printk(BIOS_ERR, "EFI variable service: SPI write window is open\n");
+			spi_window_failed = true;
+		}
+		if (spi_window_failed)
+			finalize_result |= APM_FINALIZE_EFI_ERROR;
+	}
+
 	finalize_done = 1;
 
 	return finalize_result;
@@ -463,6 +602,10 @@ void smihandler_southbridge_apmc(
 	case APM_CNT_SMMSTORE:
 		if (CONFIG(SMMSTORE))
 			southbridge_smi_store(save_state_ops);
+		break;
+	case APM_CNT_EFI_VARIABLE_SERVICE:
+		if (CONFIG(ASS))
+			southbridge_smi_efi_variable_service(save_state_ops);
 		break;
 	case APM_CNT_FINALIZE:
 		{
