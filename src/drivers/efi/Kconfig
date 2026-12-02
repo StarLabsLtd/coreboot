@@ -114,7 +114,7 @@ config DRIVERS_EFI_CAPSULE_INITIATE_RESET
 config DRIVERS_EFI_CAPSULE_REGIONS
 	string "FMAP regions to include in the capsule manifest"
 	default "COREBOOT"
-	depends on DRIVERS_EFI_GENERATE_CAPSULE
+	depends on DRIVERS_EFI_GENERATE_CAPSULE || ASS
 	help
 	  Whitespace-separated list of FMAP regions that the update capsule is
 	  allowed to modify. The list is embedded as a manifest inside the ROM

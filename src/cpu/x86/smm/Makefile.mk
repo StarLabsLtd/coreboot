@@ -44,6 +44,7 @@ ifeq ($(CONFIG_PARALLEL_MP),y)
 smmstub-y += smm_stub.S
 
 smm-y += smm_module_handler.c
+smm-$(CONFIG_ASS) += ass.c
 
 ramstage-srcs += $(obj)/cpu/x86/smm/smmstub.manual
 
@@ -67,6 +68,9 @@ $(call src-to-obj,ramstage,$(obj)/cpu/x86/smm/smmstub.manual): $(obj)/smmstub/sm
 
 # C-based SMM handler.
 
+ifeq ($(CONFIG_ASS),y)
+$(obj)/smm/smm.elf-ldflags += --wrap=mbedtls_rsa_parse_pubkey
+endif
 ifeq ($(CONFIG_ARCH_SMM_X86_32),y)
 $(eval $(call rmodule_link,$(obj)/smm/smm.elf, $(obj)/smm/smm.a,x86_32))
 else
