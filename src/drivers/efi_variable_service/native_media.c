@@ -18,14 +18,14 @@ static uint64_t media_transfer(struct ass_native_store *store,
 	const size_t block = store->media.block_size;
 	const size_t length = region_device_sz(device);
 	const bool erasing = !source && !destination;
-	bool restore = false;
+	struct efi_variable_service_spi_window window;
 	uint64_t status = PAYLOAD_MM_AUTHVAR_STATUS_SUCCESS;
 
 	if (offset > length || size > length - offset ||
 	    (erasing && (offset % block || size % block)))
 		return PAYLOAD_MM_AUTHVAR_STATUS_DEVICE_ERROR;
 	if (!destination && !(CONFIG(SOC_INTEL_COMMON_BLOCK_FAST_SPI) ?
-	    efi_variable_service_spi_begin(&restore) : store->write_enabled()))
+	    efi_variable_service_spi_begin(&window) : store->write_enabled()))
 		return PAYLOAD_MM_AUTHVAR_STATUS_DEVICE_ERROR;
 
 	/* Reads and writes use only the private scratch block within SMRAM. */
@@ -51,7 +51,7 @@ static uint64_t media_transfer(struct ass_native_store *store,
 		done += chunk;
 	}
 	if (!destination && CONFIG(SOC_INTEL_COMMON_BLOCK_FAST_SPI))
-		efi_variable_service_spi_end(restore);
+		efi_variable_service_spi_end(&window);
 	if (!erasing)
 		for (volatile uint8_t *p = scratch; p < scratch + block; p++)
 			*p = 0;
@@ -169,8 +169,7 @@ uint64_t ass_native_store_open(struct ass_native_store *store, struct authvar_ow
 	status = authvar_owner_init(owner, store->media.store, store->media.store_size,
 		maximum_data_size, commit_native_store, store, workspace, workspace_size,
 		secure_boot);
-	/* This owner policy is set before the SMM service publishes the owner. */
 	if (!status)
-		owner->defer_secure_boot_on_enrollment = secure_boot;
+		owner->defer_secure_boot_on_enrollment = true;
 	return status;
 }
