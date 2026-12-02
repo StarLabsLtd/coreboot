@@ -173,7 +173,7 @@ int mainboard_smi_apmc(u8 data)
 		if (dnvs->status != CB_SUCCESS)
 			break;
 
-		const bool wp_enabled = chipset_disable_wp();
+		const bool wp_enabled = !CONFIG(ASS) && chipset_disable_wp();
 		dnvs->status = set_uint_option(opt->name, value);
 		if (wp_enabled)
 			chipset_enable_wp();
