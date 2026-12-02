@@ -266,10 +266,19 @@ enum opal_nvme_status opal_nvme_init(struct opal_nvme *nvme, pci_devfn_t dev,
 	return OPAL_NVME_SUCCESS;
 }
 
-void opal_nvme_deinit(struct opal_nvme *nvme)
+bool opal_nvme_deinit(struct opal_nvme *nvme)
 {
-	/* Keep controller state as-is; OS will reinitialize if needed. */
-	(void)nvme;
+	pci_and_config16(nvme->dev, PCI_COMMAND, ~PCI_COMMAND_MASTER);
+	return !(pci_read_config16(nvme->dev, PCI_COMMAND) & PCI_COMMAND_MASTER);
+}
+
+bool opal_nvme_abort(struct opal_nvme *nvme)
+{
+	/* Discard any outstanding command before these queues can be used again. */
+	write32(nvme->regs + 0x14, 0);
+	if (read32(nvme->regs + 0x14) & NVME_CC_EN)
+		return false;
+	return nvme_wait_ready(nvme->regs, false) == 0;
 }
 
 static int nvme_security_cmd(struct opal_nvme *nvme, u8 opcode, u8 protocol, u16 sp_specific,

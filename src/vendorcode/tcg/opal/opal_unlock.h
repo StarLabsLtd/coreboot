@@ -14,6 +14,7 @@ enum opal_unlock_result {
 	OPAL_UNLOCK_FAILED = 3,
 	OPAL_UNLOCK_INVALID_PASSWORD = 4,
 	OPAL_UNLOCK_INVALID_RANGE = 5,
+	OPAL_UNLOCK_DMA_UNSAFE = 6,
 };
 
 u32 opal_nvme_opal_unlock(pci_devfn_t dev, u16 base_comid, const u8 *password,

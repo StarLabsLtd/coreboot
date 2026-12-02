@@ -39,6 +39,7 @@ typedef struct {
 	UINT16 ComIdExtension;
 	UINT16 OpalBaseComId;
 	struct opal_nvme *Nvme;
+	bool transport_failed;
 } OPAL_SESSION;
 
 static TCG_RESULT opal_trusted_send(OPAL_SESSION *Session, UINT8 SecurityProtocol,
@@ -53,8 +54,10 @@ static TCG_RESULT opal_trusted_send(OPAL_SESSION *Session, UINT8 SecurityProtoco
 	ZeroMem((UINT8 *)Buffer + TransferLength, TransferLength512 - TransferLength);
 
 	if (opal_nvme_security_send(Session->Nvme, SecurityProtocol, SpSpecific,
-				    Buffer, TransferLength512))
+				    Buffer, TransferLength512)) {
+		Session->transport_failed = true;
 		return TcgResultFailure;
+	}
 
 	return TcgResultSuccess;
 }
@@ -79,8 +82,10 @@ static TCG_RESULT opal_trusted_recv(OPAL_SESSION *Session, UINT8 SecurityProtoco
 
 		ZeroMem(Buffer, BufferSize);
 		if (opal_nvme_security_recv(Session->Nvme, SecurityProtocol, SpSpecific,
-					    Buffer, TransferLength512, &TransferSize))
+					    Buffer, TransferLength512, &TransferSize)) {
+			Session->transport_failed = true;
 			return TcgResultFailure;
+		}
 
 		if (SecurityProtocol != TCG_OPAL_SECURITY_PROTOCOL_1)
 			return TcgResultSuccess;
@@ -95,6 +100,7 @@ static TCG_RESULT opal_trusted_recv(OPAL_SESSION *Session, UINT8 SecurityProtoco
 		udelay(2000);
 	}
 
+	Session->transport_failed = true;
 	return TcgResultFailure;
 }
 
@@ -166,7 +172,8 @@ static TCG_RESULT opal_start_session(OPAL_SESSION *Session, TCG_UID SpId, BOOLEA
 	}
 
 out:
-	opal_explicit_bzero(Buffer, BufferSize);
+	if (!Session->transport_failed)
+		opal_explicit_bzero(Buffer, BufferSize);
 	return Ret;
 }
 
@@ -216,7 +223,8 @@ static TCG_RESULT opal_end_session(OPAL_SESSION *Session, VOID *Buffer, UINT32 B
 		goto out;
 
 out:
-	opal_explicit_bzero(Buffer, BufferSize);
+	if (!Session->transport_failed)
+		opal_explicit_bzero(Buffer, BufferSize);
 	return Ret;
 }
 
@@ -327,7 +335,8 @@ static TCG_RESULT opal_update_global_locking_range(OPAL_SESSION *Session, BOOLEA
 	}
 
 out:
-	opal_explicit_bzero(Buffer, BufferSize);
+	if (!Session->transport_failed)
+		opal_explicit_bzero(Buffer, BufferSize);
 	return Ret;
 }
 
@@ -339,6 +348,10 @@ static TCG_RESULT opal_util_update_global_locking_range(OPAL_SESSION *Session,
 							VOID *Buffer,
 							UINT32 BufferSize)
 {
+	const TCG_UID authorities[] = {
+		OPAL_LOCKING_SP_ADMIN1_AUTHORITY,
+		OPAL_LOCKING_SP_USER1_AUTHORITY,
+	};
 	UINT8 MethodStatus = 0;
 	TCG_RESULT Ret;
 
@@ -346,33 +359,24 @@ static TCG_RESULT opal_util_update_global_locking_range(OPAL_SESSION *Session,
 	NULL_CHECK(Password);
 	NULL_CHECK(Buffer);
 
-	/* Try admin1 authority. */
-	Ret = opal_start_session(Session, OPAL_UID_LOCKING_SP, TRUE, PasswordLength, Password,
-				 OPAL_LOCKING_SP_ADMIN1_AUTHORITY, Buffer, BufferSize,
-				 &MethodStatus);
-	if ((Ret == TcgResultSuccess) && (MethodStatus == TCG_METHOD_STATUS_CODE_SUCCESS)) {
-		Ret = opal_update_global_locking_range(Session, ReadLocked, WriteLocked,
-						       Buffer, BufferSize, &MethodStatus);
-		opal_end_session(Session, Buffer, BufferSize);
-		if ((Ret == TcgResultSuccess) &&
-		    (MethodStatus == TCG_METHOD_STATUS_CODE_SUCCESS))
+	for (size_t i = 0; i < ARRAY_SIZE(authorities); i++) {
+		Ret = opal_start_session(Session, OPAL_UID_LOCKING_SP, TRUE, PasswordLength,
+					 Password, authorities[i], Buffer, BufferSize, &MethodStatus);
+		if (Ret == TcgResultSuccess && MethodStatus == TCG_METHOD_STATUS_CODE_SUCCESS) {
+			Ret = opal_update_global_locking_range(Session, ReadLocked, WriteLocked,
+							       Buffer, BufferSize, &MethodStatus);
+			if (Session->transport_failed)
+				return TcgResultFailure;
+			opal_end_session(Session, Buffer, BufferSize);
+		}
+
+		/* A failed command may still own the I/O buffer until DMA is disabled. */
+		if (Session->transport_failed)
+			return TcgResultFailure;
+		if (Ret == TcgResultSuccess && MethodStatus == TCG_METHOD_STATUS_CODE_SUCCESS)
 			return TcgResultSuccess;
 	}
 
-	/* Try user1 authority. */
-	Ret = opal_start_session(Session, OPAL_UID_LOCKING_SP, TRUE, PasswordLength, Password,
-				 OPAL_LOCKING_SP_USER1_AUTHORITY, Buffer, BufferSize,
-				 &MethodStatus);
-	if (Ret != TcgResultSuccess)
-		goto done;
-	if (MethodStatus != TCG_METHOD_STATUS_CODE_SUCCESS)
-		goto done;
-
-	Ret = opal_update_global_locking_range(Session, ReadLocked, WriteLocked, Buffer,
-					       BufferSize, &MethodStatus);
-	opal_end_session(Session, Buffer, BufferSize);
-
-done:
 	if ((Ret == TcgResultSuccess) && (MethodStatus != TCG_METHOD_STATUS_CODE_SUCCESS)) {
 		if (MethodStatus == TCG_METHOD_STATUS_CODE_AUTHORITY_LOCKED_OUT)
 			Ret = TcgResultFailureInvalidType;
@@ -390,7 +394,6 @@ u32 opal_nvme_opal_unlock(pci_devfn_t dev, u16 base_comid, const u8 *password,
 	OPAL_SESSION Session;
 	TCG_RESULT Ret;
 	u8 *io_buf;
-	u32 rc = OPAL_UNLOCK_SUCCESS;
 	u8 *queue_base;
 	enum opal_nvme_status status;
 
@@ -413,20 +416,17 @@ u32 opal_nvme_opal_unlock(pci_devfn_t dev, u16 base_comid, const u8 *password,
 	if ((uintptr_t)queue_base + OPAL_NVME_SCRATCH_MIN_BYTES >
 	    (uintptr_t)scratch + scratch_size) {
 		printk(BIOS_ERR, "OPAL: scratch alignment overflow\n");
-		rc = OPAL_UNLOCK_INVALID_SCRATCH;
-		goto out_early;
+		return OPAL_UNLOCK_INVALID_SCRATCH;
 	}
 
 	/* Use a 4KiB IO buffer after the queue pages. */
 	io_buf = queue_base + OPAL_NVME_QUEUE_BYTES;
 
 	status = opal_nvme_init(&nvme, dev, scratch, scratch_size);
-	if (status != OPAL_NVME_SUCCESS) {
-		/* Fail closed and ensure stale DMA-visible buffers are cleared. */
-		opal_explicit_bzero(queue_base, OPAL_NVME_SCRATCH_MIN_BYTES);
+	/* No credential has been staged and the old queues may still be active. */
+	if (status != OPAL_NVME_SUCCESS)
 		return status == OPAL_NVME_INVALID_RANGE ? OPAL_UNLOCK_INVALID_RANGE :
 			OPAL_UNLOCK_RETRY;
-	}
 
 	memset(&Session, 0, sizeof(Session));
 	Session.Nvme = &nvme;
@@ -437,28 +437,14 @@ u32 opal_nvme_opal_unlock(pci_devfn_t dev, u16 base_comid, const u8 *password,
 	Ret = opal_util_update_global_locking_range(&Session, password, password_len, FALSE,
 						    FALSE, io_buf, OPAL_NVME_PAGE_SIZE);
 
-	opal_explicit_bzero(io_buf, OPAL_NVME_PAGE_SIZE);
+	/* With bus mastering off the controller can no longer reach the scratch pages. */
+	const bool dma_off = opal_nvme_deinit(&nvme);
+	const bool stopped = dma_off && (!Session.transport_failed || opal_nvme_abort(&nvme));
 
-	/* Clear DMA-visible admin queues as well. */
-	opal_explicit_bzero(queue_base, OPAL_NVME_QUEUE_BYTES);
-	opal_nvme_deinit(&nvme);
+	if (dma_off)
+		opal_explicit_bzero(queue_base, OPAL_NVME_SCRATCH_MIN_BYTES);
+	if (!stopped)
+		return OPAL_UNLOCK_DMA_UNSAFE;
 
-	rc = (Ret == TcgResultSuccess) ? OPAL_UNLOCK_SUCCESS : OPAL_UNLOCK_FAILED;
-	return rc;
-
-out_early:
-	{
-		const uintptr_t end = (uintptr_t)scratch + scratch_size;
-		const uintptr_t start = (uintptr_t)queue_base;
-
-		if (end > start) {
-			size_t safe = end - start;
-
-			if (safe > OPAL_NVME_SCRATCH_MIN_BYTES)
-				safe = OPAL_NVME_SCRATCH_MIN_BYTES;
-			opal_explicit_bzero(queue_base, safe);
-		}
-	}
-
-	return rc;
+	return (Ret == TcgResultSuccess) ? OPAL_UNLOCK_SUCCESS : OPAL_UNLOCK_FAILED;
 }
