@@ -1,0 +1,41 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+#ifndef PAYLOAD_MM_CRYPTO_INTERNAL_H
+#define PAYLOAD_MM_CRYPTO_INTERNAL_H
+
+#include "payload_mm_cms.h"
+#include <mbedtls/md.h>
+
+enum payload_mm_verify_status payload_mm_crypto_begin(
+	struct payload_mm_crypto_owner *owner);
+enum payload_mm_verify_status payload_mm_crypto_end(
+	struct payload_mm_crypto_owner *owner,
+	enum payload_mm_verify_status status);
+/* Release an owner that a verifier left busy. Call only while no crypto code runs. */
+bool payload_mm_crypto_abort(struct payload_mm_crypto_owner *owner);
+bool payload_mm_crypto_idle(void);
+bool payload_mm_crypto_owner_is_clean(
+	const struct payload_mm_crypto_owner *owner);
+
+typedef bool payload_mm_hash_chunk_fn(void *context, size_t index,
+	struct payload_mm_crypto_span *span);
+/* Each supplied span remains valid through the next hash update. */
+enum payload_mm_verify_status payload_mm_hash_stream(enum payload_mm_hash_algorithm algorithm,
+	size_t count, payload_mm_hash_chunk_fn *next, void *context,
+	uint8_t digest[PAYLOAD_MM_MAX_DIGEST_SIZE]);
+enum payload_mm_hash_algorithm payload_mm_hash_from_md(mbedtls_md_type_t md);
+size_t payload_mm_hash_digest_size(enum payload_mm_hash_algorithm algorithm);
+enum payload_mm_verify_status payload_mm_hash_spans(
+	enum payload_mm_hash_algorithm algorithm,
+	const struct payload_mm_crypto_span *spans, size_t count,
+	uint8_t digest[PAYLOAD_MM_MAX_DIGEST_SIZE]);
+enum payload_mm_verify_status payload_mm_rsa_verify(
+	const struct payload_mm_crypto_span *certificate,
+	enum payload_mm_hash_algorithm algorithm, const uint8_t *digest,
+	size_t digest_size, const struct payload_mm_crypto_span *signature);
+enum payload_mm_verify_status payload_mm_authvar_x509_chain_verify_detailed(
+	const struct payload_mm_crypto_span *leaf,
+	const struct payload_mm_crypto_span *intermediates,
+	size_t intermediate_count,
+	const struct payload_mm_crypto_span *trust_anchor);
+
+#endif
