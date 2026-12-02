@@ -248,8 +248,10 @@ config MAX_PCIE_CLOCK_SRC
 	default 9
 
 config SMM_TSEG_SIZE
-	hex
+	hex "TSEG size in bytes"
 	default 0x800000
+	help
+	  Set the power-of-two size of the SMRAM region reserved by FSP.
 
 config SMM_RESERVED_SIZE
 	hex
