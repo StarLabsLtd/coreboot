@@ -16,9 +16,6 @@
  */
 #define DEFAULT_VALUE "[no asset tag                                  ]"
 
-static const EFI_GUID EficorebootNvDataGuid = {
-	0xceae4c1d, 0x335b, 0x4685, { 0xa4, 0xa0, 0xfc, 0x4a, 0x94, 0xee, 0xa0, 0x85 } };
-
 const struct sm_object cfr_asset_tag = SM_DECLARE_VARCHAR({
 	.opt_name	= OPTION_NAME,
 	.ui_name	= "Asset tag",
@@ -48,7 +45,7 @@ static const char *get_varchar_option(const char *name, const char *fallback)
 		return fallback;
 
 	uint32_t size = sizeof(buffer) - 1;
-	enum cb_err ret = efi_fv_get_option(&rdev, &EficorebootNvDataGuid, name, buffer, &size);
+	enum cb_err ret = efi_fv_get_option(&rdev, &efi_coreboot_nv_data_guid, name, buffer, &size);
 	if (ret != CB_SUCCESS)
 		return fallback;
 
