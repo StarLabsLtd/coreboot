@@ -26,6 +26,7 @@ struct opal_nvme {
 };
 
 enum opal_nvme_status {
+	OPAL_NVME_DMA_UNSAFE = -3,
 	OPAL_NVME_INVALID_RANGE = -2,
 	OPAL_NVME_RETRY = -1,
 	OPAL_NVME_SUCCESS = 0,
