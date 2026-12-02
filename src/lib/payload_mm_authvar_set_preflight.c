@@ -67,7 +67,7 @@ uint64_t payload_mm_authvar_set_preflight(struct authvar_set *set)
 
 	const struct payload_mm_authvar_store_entry *existing = set->existing;
 	if (existing) {
-		if (set->at_runtime && !(existing->attributes & RT))
+		if (set->at_runtime && !set->firmware_option && !(existing->attributes & RT))
 			return PAYLOAD_MM_AUTHVAR_STATUS_WRITE_PROTECTED;
 		if (attr &&
 		    (attr & ~PAYLOAD_MM_AUTHVAR_ATTR_APPEND_WRITE) != existing->attributes)
@@ -116,7 +116,7 @@ uint64_t payload_mm_authvar_set_preflight(struct authvar_set *set)
 
 	if (!has_access)
 		status = PAYLOAD_MM_AUTHVAR_STATUS_NOT_FOUND;
-	else if (set->at_runtime && (attr & (NV | RT)) != (NV | RT))
+	else if (set->at_runtime && !set->firmware_option && (attr & (NV | RT)) != (NV | RT))
 		status = PAYLOAD_MM_AUTHVAR_STATUS_INVALID_PARAMETER;
 	else if (!set->volatile_store && !(attr & NV))
 		status = PAYLOAD_MM_AUTHVAR_STATUS_UNSUPPORTED;

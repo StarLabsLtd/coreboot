@@ -19,6 +19,7 @@ struct authvar_set {
 	const struct payload_mm_authvar_store_index *index;
 	const struct payload_mm_authvar_store_entry *existing;
 	bool at_runtime;
+	bool firmware_option;
 	/* The snapshot indexes the owner's RAM bank, not its NOR-backed store. */
 	bool volatile_store;
 	bool allow_factory_defaults;
