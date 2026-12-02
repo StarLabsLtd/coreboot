@@ -511,6 +511,8 @@ static int finalize(void)
 	static int finalize_result;
 	const int other_error = CONFIG(ASS) ? APM_FINALIZE_OTHER_ERROR : CB_ERR;
 
+	opal_s3_close_resources();
+
 	if (finalize_done) {
 		printk(BIOS_DEBUG, "SMM already finalized.\n");
 		return finalize_result;
