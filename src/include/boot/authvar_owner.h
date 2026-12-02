@@ -66,6 +66,8 @@ uint64_t authvar_owner_next(struct authvar_owner *owner,
 uint64_t authvar_owner_set(struct authvar_owner *owner,
 	const uint16_t *name, const void *guid, uint32_t attributes, size_t data_size,
 	const void *data, bool trusted_presence);
+uint64_t authvar_owner_set_option(struct authvar_owner *owner, const uint16_t *name,
+	uint32_t attributes, uint32_t value);
 uint64_t authvar_owner_update_flag(struct authvar_owner *owner, const uint16_t *name,
 	const void *guid, uint8_t value);
 uint64_t authvar_owner_set_languages(struct authvar_owner *owner, const void *guid,
