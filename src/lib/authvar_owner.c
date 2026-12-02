@@ -4,6 +4,7 @@
 #include <boot/payload_mm_authvar_candidate.h>
 #include <commonlib/authvar_service.h>
 #include <boot/payload_mm_authvar_writer.h>
+#include <drivers/efi/efivars.h>
 #include "payload_mm_authvar_coordinator.h"
 #include "payload_mm_authvar_set_preflight.h"
 #include "payload_mm_authvar_internal.h"
@@ -596,9 +597,9 @@ static uint64_t recover_certdb(struct authvar_owner *local, bool validate_only)
 	return publish_candidate(local, bank, NULL);
 }
 
-uint64_t authvar_owner_set(struct authvar_owner *local,
+static uint64_t write_owner_variable(struct authvar_owner *local,
 	const uint16_t *name, const void *guid, uint32_t attributes,
-	size_t data_size, const void *data, bool trusted_presence)
+	size_t data_size, const void *data, bool trusted_presence, bool firmware_option)
 {
 	struct payload_mm_authvar_policy_request request = {
 		.attributes = attributes,
@@ -641,6 +642,7 @@ uint64_t authvar_owner_set(struct authvar_owner *local,
 		.index = volatile_store ? &local->volatile_index : &local->index,
 		.existing = volatile_store ? ram : nv,
 		.at_runtime = local->runtime, .volatile_store = volatile_store,
+		.firmware_option = firmware_option,
 		.trusted_physical_presence = !volatile_store && trusted_presence,
 		.allow_factory_defaults = volatile_store && !local->end_of_dxe && !local->ready,
 	};
@@ -658,6 +660,26 @@ uint64_t authvar_owner_set(struct authvar_owner *local,
 	if (status || write.action == PAYLOAD_MM_AUTHVAR_WRITE_NOOP)
 		return status;
 	return publish_candidate(local, bank, write.step_count ? &write : NULL);
+}
+
+uint64_t authvar_owner_set(struct authvar_owner *local,
+	const uint16_t *name, const void *guid, uint32_t attributes,
+	size_t data_size, const void *data, bool trusted_presence)
+{
+	return write_owner_variable(local, name, guid, attributes, data_size, data,
+		trusted_presence, false);
+}
+
+uint64_t authvar_owner_set_option(struct authvar_owner *local, const uint16_t *name,
+	uint32_t attributes, uint32_t value)
+{
+	const uint32_t boot = PAYLOAD_MM_AUTHVAR_ATTR_NON_VOLATILE |
+		PAYLOAD_MM_AUTHVAR_ATTR_BOOTSERVICE_ACCESS;
+
+	if (attributes != boot && attributes != (boot | PAYLOAD_MM_AUTHVAR_ATTR_RUNTIME_ACCESS))
+		return PAYLOAD_MM_AUTHVAR_STATUS_INVALID_PARAMETER;
+	return write_owner_variable(local, name, &efi_coreboot_nv_data_guid, attributes,
+		sizeof(value), &value, false, true);
 }
 
 uint64_t authvar_owner_query(struct authvar_owner *local,
