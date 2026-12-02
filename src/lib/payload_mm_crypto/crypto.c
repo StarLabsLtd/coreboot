@@ -224,13 +224,16 @@ enum payload_mm_verify_status payload_mm_authvar_x509_chain_verify_detailed(
 		if (!parse_certificate(&parsed[i], &intermediates[i - 1]))
 			goto out;
 
+	const bool signer_is_anchor = leaf->size == trust_anchor->size &&
+		!memcmp(leaf->data, trust_anchor->data, leaf->size);
+
 	/* An issuer name must identify exactly one unused candidate. Give Mbed TLS
 	 * only that path so trust cannot depend on certificate ordering.
 	 */
 	mbedtls_x509_crt *child = &parsed[0];
 	size_t total = leaf->size + trust_anchor->size;
 	status = PAYLOAD_MM_VERIFY_REJECTED;
-	while (!x509_name_equal(&child->issuer, &anchor.subject)) {
+	while (!signer_is_anchor && !x509_name_equal(&child->issuer, &anchor.subject)) {
 		size_t match = 0;
 
 		for (size_t i = 1; i < count; i++) {
@@ -261,8 +264,17 @@ enum payload_mm_verify_status payload_mm_authvar_x509_chain_verify_detailed(
 		if (!mbedtls_pk_can_do(&parsed[i].pk, MBEDTLS_PK_RSA) || !rsa_size_valid(&parsed[i]))
 			goto out;
 	}
-	if (mbedtls_pk_can_do(&anchor.pk, MBEDTLS_PK_RSA) && rsa_size_valid(&anchor) &&
-	    !mbedtls_x509_crt_verify(&parsed[0], &anchor, NULL, NULL, &flags, NULL, NULL) && !flags)
+	if (!mbedtls_pk_can_do(&anchor.pk, MBEDTLS_PK_RSA) || !rsa_size_valid(&anchor))
+		goto out;
+
+	const int ret = mbedtls_x509_crt_verify(&parsed[0], &anchor, NULL, NULL, &flags, NULL, NULL);
+
+	/* Mbed TLS requires a self-issued leaf for direct trust. The verified
+	 * CMS signer can instead be trusted by exact enrollment, with the
+	 * other verification flags still enforced.
+	 */
+	if ((!ret && !flags) || (signer_is_anchor && ret == MBEDTLS_ERR_X509_CERT_VERIFY_FAILED &&
+				flags == MBEDTLS_X509_BADCERT_NOT_TRUSTED))
 		status = PAYLOAD_MM_VERIFY_OK;
 out:
 	for (size_t i = 0; i < count; i++) {
