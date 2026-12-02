@@ -26,6 +26,15 @@ enum cb_err efi_fv_validate_store(const struct region_device *rdev, size_t block
 enum cb_err efi_fv_store_block_size(const struct region_device *rdev, size_t preferred,
 				    size_t *block_size);
 
+/*
+ * Recover a committed conversion using a private 4 KiB buffer. Return 1 if the
+ * caller must reboot to reprobe the geometry, 0 if idle, or -1 on failure.
+ */
+bool efi_fv_migration_supported(const struct region_device *rdev);
+/* Stage only after recovery and validation with the original geometry. */
+int efi_fv_migrate_4k(const struct region_device *rdev, void *scratch, size_t scratch_size);
+int efi_fv_migration_recover(const struct region_device *rdev, void *scratch, size_t scratch_size);
+
 /**
  * efi_fv_get_option
  * Use the provided EFI variable store inside the region device as variable store.
