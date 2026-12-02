@@ -26,7 +26,7 @@
 #define OPAL_S3_UNLOCK_RETRIES          10
 
 #define OPAL_S3_STATE_SIGNATURE 0x33534c4f /* "OLS3" */
-#define OPAL_S3_STATE_VERSION   0x0001
+#define OPAL_S3_STATE_VERSION   0x0002
 
 #define OPAL_S3_ARMED_NONE      0
 #define OPAL_S3_ARMED_S3        1
@@ -50,6 +50,8 @@ struct __packed opal_s3_secret {
 
 	u32 nvme_bar0_low;
 	u32 nvme_bar0_high;
+	u32 nvme_id;
+	size_t nvme_mmio_size;
 
 	u32 unlocked_cycle;
 };
@@ -68,6 +70,38 @@ struct __packed opal_s3_state {
 
 	struct opal_s3_secret secret[OPAL_S3_MAX_SECRETS];
 };
+
+static_assert(sizeof(struct opal_s3_state) <= CONFIG_SMM_OPAL_S3_STATE_SMRAM_SIZE,
+	       "OPAL state exceeds its retained SMRAM reservation");
+
+static struct {
+	pci_devfn_t dev;
+	u32 id;
+	struct resource bar;
+} trusted_resources[OPAL_S3_MAX_SECRETS];
+static size_t resource_count;
+static enum {
+	RESOURCES_OPEN,
+	RESOURCES_SEALED,
+	RESOURCES_CLOSED,
+} resource_state;
+
+#if CONFIG(ASS)
+void opal_s3_close_resources(void)
+{
+	if (resource_state == RESOURCES_OPEN)
+		resource_state = RESOURCES_CLOSED;
+}
+#endif
+
+static bool resources_open(void)
+{
+#if CONFIG(ASS)
+	return resource_state == RESOURCES_OPEN && !smm_efi_variable_service_is_s3_resume();
+#else
+	return false;
+#endif
+}
 
 static struct opal_s3_state *opal_s3_get_state(void)
 {
@@ -166,6 +200,60 @@ static struct opal_s3_secret *opal_s3_alloc_secret(struct opal_s3_state *st)
 	return NULL;
 }
 
+static u64 opal_s3_read_bar(pci_devfn_t dev, u32 *low, u32 *high)
+{
+	*low = pci_read_config32(dev, PCI_BASE_ADDRESS_0);
+	*high = (*low & PCI_BASE_ADDRESS_MEM_LIMIT_MASK) == PCI_BASE_ADDRESS_MEM_LIMIT_64 ?
+		pci_read_config32(dev, PCI_BASE_ADDRESS_0 + 4) : 0;
+	return ((u64)*high << 32) | (*low & ~PCI_BASE_ADDRESS_MEM_ATTR_MASK);
+}
+
+static u32 opal_s3_add_resource(u16 bdf, u32 base, u32 size)
+{
+	const pci_devfn_t dev = (pci_devfn_t)bdf << 12;
+	u32 low, high;
+
+	if (!resources_open() || resource_count == ARRAY_SIZE(trusted_resources) ||
+	    !base || size < 0x2000 || size > UINT32_MAX - base ||
+	    smm_points_to_smram((void *)(uintptr_t)base, size))
+		return 9;
+
+	const u32 id = pci_read_config32(dev, PCI_VENDOR_ID);
+	if (!(id & 0xffff) || id == UINT32_MAX ||
+	    (pci_read_config32(dev, PCI_CLASS_REVISION) >> 8) != OPAL_NVME_CLASS ||
+	    opal_s3_read_bar(dev, &low, &high) != base || (low & PCI_BASE_ADDRESS_SPACE))
+		return 9;
+
+	trusted_resources[resource_count].dev = dev;
+	trusted_resources[resource_count].id = id;
+	trusted_resources[resource_count].bar.base = base;
+	trusted_resources[resource_count].bar.size = size;
+	resource_count++;
+	return 0;
+}
+
+static u32 opal_s3_seal_resources(void)
+{
+	if (!resources_open())
+		return 9;
+
+	resource_state = RESOURCES_SEALED;
+	return 0;
+}
+
+static const volatile struct resource *opal_s3_trusted_bar(pci_devfn_t dev)
+{
+	if (resource_state != RESOURCES_SEALED)
+		return NULL;
+	for (size_t i = 0; i < resource_count; i++) {
+		if (trusted_resources[i].dev == dev &&
+		    pci_read_config32(dev, PCI_VENDOR_ID) == trusted_resources[i].id &&
+		    (pci_read_config32(dev, PCI_CLASS_REVISION) >> 8) == OPAL_NVME_CLASS)
+			return &trusted_resources[i].bar;
+	}
+	return NULL;
+}
+
 static u32 opal_s3_set_secret(const struct opal_s3_smm_ctx *ctx)
 {
 	struct opal_s3_smm_ctx snapshot;
@@ -176,6 +264,9 @@ static u32 opal_s3_set_secret(const struct opal_s3_smm_ctx *ctx)
 	uintptr_t aligned_base = 0;
 	size_t aligned_size = 0;
 	pci_devfn_t nvme_dev;
+	const volatile struct resource *bar;
+	u32 bar_low, bar_high;
+	u64 base;
 	u32 ret = 0;
 
 	if (!st || st->scratch_quarantined)
@@ -219,7 +310,26 @@ static u32 opal_s3_set_secret(const struct opal_s3_smm_ctx *ctx)
 		goto out;
 	}
 
+	if (CONFIG(ASS) && (ctx->dev > 31 || ctx->func > 7)) {
+		ret = 9;
+		goto out;
+	}
 	nvme_dev = PCI_DEV(ctx->bus, ctx->dev, ctx->func);
+	if (CONFIG(ASS)) {
+		bar = opal_s3_trusted_bar(nvme_dev);
+		if (!bar || !bar->base || bar->size < 0x2000 ||
+		    bar->base > UINTPTR_MAX || bar->size - 1 > UINTPTR_MAX - bar->base) {
+			ret = 9;
+			goto out;
+		}
+		base = opal_s3_read_bar(nvme_dev, &bar_low, &bar_high);
+		/* Use the trusted cold-boot allocation, never arbitrary live MMIO. */
+		if ((bar_low & PCI_BASE_ADDRESS_SPACE) || base != bar->base ||
+		    smm_points_to_smram((void *)(uintptr_t)base, bar->size)) {
+			ret = 9;
+			goto out;
+		}
+	}
 
 	if (st->signature != OPAL_S3_STATE_SIGNATURE || st->version != OPAL_S3_STATE_VERSION ||
 	    st->size != sizeof(*st)) {
@@ -251,8 +361,15 @@ static u32 opal_s3_set_secret(const struct opal_s3_smm_ctx *ctx)
 	st->version = OPAL_S3_STATE_VERSION;
 	st->size = sizeof(*st);
 
-	s->nvme_bar0_low = pci_read_config32(nvme_dev, PCI_BASE_ADDRESS_0);
-	s->nvme_bar0_high = pci_read_config32(nvme_dev, PCI_BASE_ADDRESS_0 + 4);
+	if (CONFIG(ASS)) {
+		s->nvme_bar0_low = bar_low;
+		s->nvme_bar0_high = bar_high;
+		s->nvme_id = pci_read_config32(nvme_dev, PCI_VENDOR_ID);
+		s->nvme_mmio_size = bar->size;
+	} else {
+		s->nvme_bar0_low = pci_read_config32(nvme_dev, PCI_BASE_ADDRESS_0);
+		s->nvme_bar0_high = pci_read_config32(nvme_dev, PCI_BASE_ADDRESS_0 + 4);
+	}
 
 out:
 	opal_explicit_bzero(&snapshot, sizeof(snapshot));
@@ -312,6 +429,14 @@ static void opal_s3_restore_nvme_bar0_if_needed(pci_devfn_t nvme_dev, u32 saved_
 		pci_write_config32(nvme_dev, PCI_BASE_ADDRESS_0 + 4, saved_bar0_high);
 }
 
+static u32 opal_s3_quarantine_scratch(struct opal_s3_state *st)
+{
+	printk(BIOS_ERR, "OPAL: NVMe DMA state unknown; disabling unlock until cold boot\n");
+	st->scratch_quarantined = 1;
+	opal_s3_clear_secret();
+	return OPAL_UNLOCK_DMA_UNSAFE;
+}
+
 static bool opal_s3_unlock_should_keep_armed(u32 rc)
 {
 	return rc == OPAL_UNLOCK_RETRY || rc == OPAL_UNLOCK_FAILED;
@@ -366,8 +491,52 @@ static u32 opal_s3_unlock_if_armed(void)
 			continue;
 
 		nvme_dev = PCI_DEV(s->bus, s->dev, s->func);
-		opal_s3_restore_nvme_bar0_if_needed(nvme_dev, s->nvme_bar0_low,
-						    s->nvme_bar0_high);
+		u64 mmio_base = 0;
+		size_t mmio_size = 0;
+
+		if (CONFIG(ASS)) {
+			/* Check device identity before power, decode, BAR or MMIO changes. */
+			const u32 id = pci_read_config32(nvme_dev, PCI_VENDOR_ID);
+
+			/* A drive not ready yet (all ones or retry status) can unlock later. */
+			if (id == 0xffffffff || id == 0xffff0001) {
+				keep_armed = true;
+				if (rc == OPAL_UNLOCK_SUCCESS)
+					rc = OPAL_UNLOCK_RETRY;
+				continue;
+			}
+			const u32 class = pci_read_config32(nvme_dev, PCI_CLASS_REVISION) >> 8;
+
+			if (id != s->nvme_id || class != OPAL_NVME_CLASS) {
+				rc = 9;
+				continue;
+			}
+			/* The saved address does not reserve the aperture on resume. */
+			opal_s3_restore_nvme_bar0_if_needed(nvme_dev, s->nvme_bar0_low,
+							    s->nvme_bar0_high);
+			const u32 bar = pci_read_config32(nvme_dev, PCI_BASE_ADDRESS_0);
+			const u32 limit = s->nvme_bar0_low & PCI_BASE_ADDRESS_MEM_LIMIT_MASK;
+			const bool bar64 = limit == PCI_BASE_ADDRESS_MEM_LIMIT_64;
+			const u32 high = bar64 ?
+				pci_read_config32(nvme_dev, PCI_BASE_ADDRESS_0 + 4) : 0;
+			if (bar != s->nvme_bar0_low || high != s->nvme_bar0_high) {
+				if (!(bar & ~PCI_BASE_ADDRESS_MEM_ATTR_MASK) && !high &&
+				    !(bar & PCI_BASE_ADDRESS_SPACE_IO)) {
+					keep_armed = true;
+					if (rc == OPAL_UNLOCK_SUCCESS)
+						rc = OPAL_UNLOCK_RETRY;
+				} else {
+					rc = 9;
+				}
+				continue;
+			}
+			mmio_base = ((u64)s->nvme_bar0_high << 32) |
+				(s->nvme_bar0_low & ~PCI_BASE_ADDRESS_MEM_ATTR_MASK);
+			mmio_size = s->nvme_mmio_size;
+		} else {
+			opal_s3_restore_nvme_bar0_if_needed(nvme_dev, s->nvme_bar0_low,
+							    s->nvme_bar0_high);
+		}
 
 		one_rc = OPAL_UNLOCK_RETRY;
 		for (int attempt = 0; attempt < OPAL_S3_UNLOCK_RETRIES; attempt++) {
@@ -377,19 +546,15 @@ static u32 opal_s3_unlock_if_armed(void)
 			one_rc = opal_nvme_opal_unlock(nvme_dev, s->base_comid, s->password,
 						       s->password_len,
 						       (void *)(uintptr_t)aligned_base,
-						       aligned_size);
+						       aligned_size, mmio_base, mmio_size);
 			if (one_rc == OPAL_UNLOCK_SUCCESS)
 				break;
 			if (one_rc != OPAL_UNLOCK_RETRY)
 				break;
 		}
 
-		if (one_rc == OPAL_UNLOCK_DMA_UNSAFE) {
-			printk(BIOS_ERR, "OPAL: NVMe DMA state unknown; disabling unlock until cold boot\n");
-			st->scratch_quarantined = 1;
-			opal_s3_clear_secret();
-			return one_rc;
-		}
+		if (one_rc == OPAL_UNLOCK_DMA_UNSAFE)
+			return opal_s3_quarantine_scratch(st);
 		if (one_rc == OPAL_UNLOCK_SUCCESS) {
 			s->unlocked_cycle = st->sleep_cycle;
 			continue;
@@ -464,6 +629,18 @@ int opal_s3_smi_apmc(u8 apmc)
 		break;
 	case OPAL_SMM_SUBCMD_CLEAR_SECRET:
 		ret = opal_s3_clear_secret();
+		break;
+	case OPAL_SMM_SUBCMD_ADD_RESOURCE:
+		ret = 9;
+		if (CONFIG(ASS)) {
+			u32 size;
+
+			if (!get_save_state_reg(RCX, node, &size, sizeof(size)))
+				ret = opal_s3_add_resource(rax >> 16, (u32)rbx, size);
+		}
+		break;
+	case OPAL_SMM_SUBCMD_SEAL_RESOURCES:
+		ret = CONFIG(ASS) ? opal_s3_seal_resources() : 9;
 		break;
 	default:
 		ret = 0xfffffffe;
