@@ -390,7 +390,7 @@ bool efi_variable_service_spi_end(const struct efi_variable_service_spi_window *
 	die("EFI variable service: cannot restore SPI write protection.");
 }
 
-static bool efi_variable_service_request_allowed(void)
+bool efi_variable_service_request_allowed(void)
 {
 	if (spi_window_failed) {
 		printk(BIOS_ERR, "EFI variable service: stopped after an SPI write failure\n");
