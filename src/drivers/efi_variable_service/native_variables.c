@@ -559,3 +559,404 @@ enum cb_err ass_native_option(struct authvar_owner *owner, const struct authvar_
 	*value = data;
 	return CB_SUCCESS;
 }
+
+static uint64_t access_variable(struct authvar_owner *owner,
+	const struct authvar_policy *policy,
+	void *data, size_t size, bool write)
+{
+	struct smm_variable_access32 *access = data;
+	uint32_t attributes = 0;
+	size_t name_size, data_size;
+
+	if (size < sizeof(*access))
+		return PAYLOAD_MM_AUTHVAR_STATUS_INVALID_PARAMETER;
+	size -= sizeof(*access);
+	name_size = access->name_size;
+	data_size = access->data_size;
+	void *name = (uint8_t *)access + sizeof(*access);
+	if (name_size > size || data_size > size - name_size ||
+	    !terminated_name(name, name_size))
+		return PAYLOAD_MM_AUTHVAR_STATUS_INVALID_PARAMETER;
+
+	void *value = (uint8_t *)name + name_size;
+	if (write)
+		return write_variable(owner, policy, &access->guid, name, name_size,
+			access->attributes, value, data_size);
+	const bool hw_err_rec_support = is_hw_err_rec_support(&access->guid, name);
+	if (hw_err_rec_support)
+		data_size = 0;
+	uint64_t status = authvar_owner_get(owner, name, &access->guid, &attributes,
+		&data_size, value);
+	if (status && status != PAYLOAD_MM_AUTHVAR_STATUS_BUFFER_TOO_SMALL)
+		return status;
+	/* A previous payload may have left a nonzero capability in flash. */
+	if (hw_err_rec_support) {
+		data_size = sizeof(uint16_t);
+		status = PAYLOAD_MM_AUTHVAR_STATUS_BUFFER_TOO_SMALL;
+		if (access->data_size >= data_size) {
+			write_le16(value, 0);
+			status = 0;
+		}
+	}
+	access->attributes = attributes;
+	access->data_size = data_size;
+	return status;
+}
+
+/* Enumeration takes a buffer capacity, while locking takes an exact name. */
+static uint64_t next_or_lock(struct authvar_owner *owner, struct authvar_policy *policy,
+	struct smm_variable_next32 *request, size_t size, bool lock_name)
+{
+	if (lock_name && (policy->locked || owner->ready || owner->runtime))
+		return PAYLOAD_MM_AUTHVAR_STATUS_ACCESS_DENIED;
+	if (size < sizeof(*request) || request->name_size > size - sizeof(*request))
+		return PAYLOAD_MM_AUTHVAR_STATUS_INVALID_PARAMETER;
+	void *name = (uint8_t *)request + sizeof(*request);
+	size_t name_size = request->name_size;
+
+	if (!lock_name) {
+		if (name_size < sizeof(uint16_t) || name_size % sizeof(uint16_t))
+			return PAYLOAD_MM_AUTHVAR_STATUS_INVALID_PARAMETER;
+		const uint64_t status = authvar_owner_next(owner, &name_size, name, &request->guid);
+
+		if (!status || status == PAYLOAD_MM_AUTHVAR_STATUS_BUFFER_TOO_SMALL)
+			request->name_size = name_size;
+		return status;
+	}
+	struct {
+		struct authvar_policy_entry entry;
+		uint16_t name[(AUTHVAR_POLICY_BYTES - sizeof(struct authvar_policy_entry)) / 2];
+	} lock = {
+		.entry = {
+			.version = AUTHVAR_POLICY_REVISION,
+			.offset_to_name = sizeof(lock.entry),
+			.max_size = UINT32_MAX,
+			.lock_policy_type = 1,
+		},
+	};
+
+	if (!name_size || name_size != size - sizeof(*request) || name_size > sizeof(lock.name))
+		return PAYLOAD_MM_AUTHVAR_STATUS_INVALID_PARAMETER;
+	lock.entry.size = sizeof(lock.entry) + name_size;
+	memcpy(lock.entry.name_space, &request->guid, sizeof(request->guid));
+	memcpy(lock.name, name, name_size);
+	uint64_t status = authvar_policy_register(policy, &lock.entry);
+	if (status == PAYLOAD_MM_AUTHVAR_STATUS_ALREADY_STARTED) {
+		status = authvar_policy_check(policy, lock.name, lock.entry.name_space,
+			0, 0, policy_get, owner, NULL);
+		return status == PAYLOAD_MM_AUTHVAR_STATUS_WRITE_PROTECTED ?
+			PAYLOAD_MM_AUTHVAR_STATUS_SUCCESS : PAYLOAD_MM_AUTHVAR_STATUS_ACCESS_DENIED;
+	}
+	return status;
+}
+
+static uint64_t query_variables(struct authvar_owner *owner, void *data, size_t size)
+{
+	struct smm_variable_query32 *query = data;
+	uint64_t storage[3];
+
+	if (size != sizeof(*query))
+		return PAYLOAD_MM_AUTHVAR_STATUS_INVALID_PARAMETER;
+	const uint64_t status = authvar_owner_query(owner, query->attributes,
+		&storage[0], &storage[1], &storage[2]);
+	if (!status)
+		memcpy(query, storage, sizeof(storage));
+	return status;
+}
+
+/* Legacy variable notifications update the owner, while GUID events also advance
+ * the ordered MM phase.
+ */
+static uint64_t boot_notification(struct authvar_owner *owner, struct authvar_policy *policy,
+	enum ass_mm_phase phase, bool exit, bool legacy)
+{
+	if (!exit) {
+		if (legacy) {
+			if (owner->runtime)
+				return PAYLOAD_MM_AUTHVAR_STATUS_UNSUPPORTED;
+			policy->locked = true;
+			/* As in EDK2, a client that sent no EndOfDxe event ends DXE here. */
+			if (!owner->end_of_dxe) {
+				update_error_flag(owner);
+				owner->end_of_dxe = true;
+			}
+		}
+		return ready_to_boot(owner);
+	}
+
+	/* EDK2 may exit a built-in image before signalling ReadyToBoot. */
+	if (phase == ASS_MM_WAIT_READY_TO_BOOT && (!legacy || !owner->ready)) {
+		const uint64_t status = ready_to_boot(owner);
+
+		if (status)
+			return status;
+	}
+	if (legacy && (!owner->ready || (owner->failed && CONFIG(SECURITY_FAIL_CLOSED))))
+		return PAYLOAD_MM_AUTHVAR_STATUS_ACCESS_DENIED;
+	authvar_owner_enter_runtime(owner);
+	return 0;
+}
+
+static uint64_t variable_command(struct authvar_owner *owner, struct authvar_policy *policy,
+	enum ass_mm_phase phase, struct smm_variable_header32 *variable, size_t size)
+{
+	void *data = variable->data;
+
+	switch (variable->function) {
+	case SMM_VARIABLE_FUNCTION_GET_VARIABLE:
+	case SMM_VARIABLE_FUNCTION_SET_VARIABLE:
+		return access_variable(owner, policy, data, size,
+			variable->function == SMM_VARIABLE_FUNCTION_SET_VARIABLE);
+	case SMM_VARIABLE_FUNCTION_GET_NEXT_VARIABLE_NAME:
+	case SMM_VARIABLE_FUNCTION_LOCK_VARIABLE:
+		return next_or_lock(owner, policy, data, size,
+			variable->function == SMM_VARIABLE_FUNCTION_LOCK_VARIABLE);
+	case SMM_VARIABLE_FUNCTION_QUERY_VARIABLE_INFO:
+		return query_variables(owner, data, size);
+	case SMM_VARIABLE_FUNCTION_READY_TO_BOOT:
+	case SMM_VARIABLE_FUNCTION_EXIT_BOOT_SERVICE:
+		if (!size)
+			return boot_notification(owner, policy, phase,
+				variable->function == SMM_VARIABLE_FUNCTION_EXIT_BOOT_SERVICE, true);
+		break;
+	case SMM_VARIABLE_FUNCTION_GET_PAYLOAD_SIZE:
+		if (size == sizeof(uint32_t)) {
+			write_le32(data, EFI_VARIABLE_SERVICE_MESSAGE_CAPACITY -
+				sizeof(struct mm_communication_header32) - sizeof(*variable));
+			return 0;
+		}
+		break;
+	default:
+		return PAYLOAD_MM_AUTHVAR_STATUS_UNSUPPORTED;
+	}
+	return PAYLOAD_MM_AUTHVAR_STATUS_INVALID_PARAMETER;
+}
+
+static uint64_t query_policy(const struct authvar_policy *policy, void *data, size_t size,
+	bool lock_state)
+{
+	struct smm_variable_policy_query32 *query = data;
+
+	if (size < sizeof(*query))
+		return PAYLOAD_MM_AUTHVAR_STATUS_INVALID_PARAMETER;
+	size -= sizeof(*query);
+	const size_t input_size = query->input_name_size;
+	const size_t output_size = query->output_name_size;
+	if (input_size > size || output_size > size - input_size ||
+	    !terminated_name(query->names, input_size))
+		return PAYLOAD_MM_AUTHVAR_STATUS_INVALID_PARAMETER;
+
+	memset(&query->result, 0, sizeof(query->result));
+	const struct authvar_policy_entry *entry = authvar_policy_find(
+		policy, (const void *)query->names, input_size, query->guid);
+	if (!entry || (lock_state && entry->lock_policy_type != AUTHVAR_POLICY_LOCK_ON_VAR_STATE))
+		return PAYLOAD_MM_AUTHVAR_STATUS_NOT_FOUND;
+
+	const uint8_t *bytes = (const void *)entry;
+	size_t name_offset = entry->offset_to_name;
+	size_t name_size = entry->size - name_offset;
+	if (lock_state) {
+		memcpy(&query->result.state, entry + 1, sizeof(query->result.state));
+		name_offset = sizeof(*entry) + sizeof(query->result.state);
+		name_size = entry->offset_to_name - name_offset;
+	} else {
+		query->result.entry = *entry;
+	}
+
+	query->output_name_size = name_size;
+	if (output_size < name_size)
+		return PAYLOAD_MM_AUTHVAR_STATUS_BUFFER_TOO_SMALL;
+	memcpy(query->names + input_size, bytes + name_offset, name_size);
+	return PAYLOAD_MM_AUTHVAR_STATUS_SUCCESS;
+}
+
+static uint64_t dump_policy(struct authvar_policy *policy, void *data, size_t size)
+{
+	struct smm_variable_policy_dump32 *dump = data;
+	const size_t page = ASS_POLICY_DUMP_PAGE_SIZE;
+
+	if (size < sizeof(*dump) + page)
+		return PAYLOAD_MM_AUTHVAR_STATUS_INVALID_PARAMETER;
+	dump->total_size = dump->page_size = 0;
+	dump->has_more = false;
+	const uint32_t requested = dump->page_requested;
+	const uint64_t offset = requested ? (uint64_t)(requested - 1) * page : 0;
+
+	/* Registered policies are append-only, so their count identifies the snapshot. */
+	if (!requested)
+		policy->dump_count = policy->count;
+	else if (!policy->dump_count)
+		return PAYLOAD_MM_AUTHVAR_STATUS_TIMEOUT;
+
+	size_t total = 0, copied = 0;
+	for (size_t i = 0; i < policy->dump_count; i++) {
+		const struct authvar_policy_entry *entry = (const void *)policy->entries[i];
+
+		if (requested && copied < page && offset < total + entry->size) {
+			const size_t start = offset > total ? offset - total : 0;
+			const size_t bytes = MIN(page - copied, entry->size - start);
+
+			memcpy(dump->data + copied, policy->entries[i] + start, bytes);
+			copied += bytes;
+		}
+		total += entry->size;
+	}
+	dump->total_size = total;
+	if (requested && !copied)
+		return PAYLOAD_MM_AUTHVAR_STATUS_INVALID_PARAMETER;
+	dump->page_size = copied;
+	dump->has_more = offset + copied < total;
+	if (requested && !dump->has_more)
+		policy->dump_count = 0;
+	return 0;
+}
+
+static uint64_t dispatch_policy(struct authvar_policy *policy, void *data, size_t size)
+{
+	struct smm_variable_policy32 *message = data;
+	uint64_t status = PAYLOAD_MM_AUTHVAR_STATUS_INVALID_PARAMETER;
+
+	if (size < sizeof(*message) || size > ASS_POLICY_MAX_PAYLOAD ||
+	    message->signature != ASS_VARIABLE_POLICY_SIGNATURE ||
+	    message->revision != ASS_VARIABLE_POLICY_REVISION)
+		return status;
+	size -= sizeof(*message);
+	if (message->command != ASS_POLICY_DUMP)
+		policy->dump_count = 0;
+	/* EDK2 sends its buffer capacity, not just the initialized command bytes. */
+	switch (message->command) {
+	case ASS_POLICY_ENABLED:
+		if (size >= 1) {
+			message->data[0] = 1;
+			status = PAYLOAD_MM_AUTHVAR_STATUS_SUCCESS;
+		}
+		break;
+	case ASS_POLICY_REGISTER: {
+		const struct authvar_policy_entry *entry = (const void *)message->data;
+
+		if (size >= sizeof(*entry) && entry->size <= size)
+			status = authvar_policy_register(policy, entry);
+		break;
+	}
+	case ASS_POLICY_DUMP:
+		status = dump_policy(policy, message->data, size);
+		break;
+	case ASS_POLICY_LOCK:
+		status = policy->locked ? PAYLOAD_MM_AUTHVAR_STATUS_WRITE_PROTECTED :
+			PAYLOAD_MM_AUTHVAR_STATUS_SUCCESS;
+		policy->locked = true;
+		break;
+	case ASS_POLICY_DISABLE:
+		status = policy->locked ? PAYLOAD_MM_AUTHVAR_STATUS_WRITE_PROTECTED :
+			PAYLOAD_MM_AUTHVAR_STATUS_UNSUPPORTED;
+		break;
+	case ASS_POLICY_GET_INFO:
+	case ASS_POLICY_GET_LOCK_STATE:
+		status = query_policy(policy, message->data, size,
+			message->command == ASS_POLICY_GET_LOCK_STATE);
+		break;
+	default:
+		status = PAYLOAD_MM_AUTHVAR_STATUS_UNSUPPORTED;
+	}
+	message->result = wire_status(status);
+	return PAYLOAD_MM_AUTHVAR_STATUS_SUCCESS;
+}
+
+static uint64_t dispatch_event(struct authvar_owner *owner, struct authvar_policy *policy,
+	enum ass_mm_phase *phase, enum ass_mm_phase event)
+{
+	/* Without fail-closed, a failed store must not stop the locks. */
+	if (owner->failed && CONFIG(SECURITY_FAIL_CLOSED))
+		return PAYLOAD_MM_AUTHVAR_STATUS_DEVICE_ERROR;
+	if (event < *phase)
+		return 0;
+	if (event != *phase && !(event == ASS_MM_WAIT_EXIT_BOOT_SERVICES &&
+	    *phase == ASS_MM_WAIT_READY_TO_BOOT))
+		return PAYLOAD_MM_AUTHVAR_STATUS_ACCESS_DENIED;
+
+	if (event == ASS_MM_WAIT_END_OF_DXE) {
+		const uint64_t status = seal_mor(owner);
+
+		if (status && CONFIG(SECURITY_FAIL_CLOSED))
+			return status;
+		update_error_flag(owner);
+		if (owner->failed && CONFIG(SECURITY_FAIL_CLOSED))
+			return PAYLOAD_MM_AUTHVAR_STATUS_DEVICE_ERROR;
+		if (status || owner->failed)
+			printk(BIOS_ERR, "ASS: MOR lock failed or store unusable at EndOfDxe\n");
+		owner->end_of_dxe = true;
+		policy->locked = true;
+	} else if (event >= ASS_MM_WAIT_READY_TO_BOOT) {
+		const uint64_t status = boot_notification(owner, policy, *phase,
+			event == ASS_MM_WAIT_EXIT_BOOT_SERVICES, false);
+
+		if (status)
+			return status;
+	}
+	*phase = event + 1;
+	return 0;
+}
+
+uint32_t ass_native_mm_dispatch(struct authvar_owner *owner, struct authvar_policy *policy,
+	enum ass_mm_phase *phase, const struct ass_mm_capsule *capsule,
+	struct mm_communication_header32 *wire, size_t capacity)
+{
+	enum { READY = ASS_MM_RUNTIME, VARIABLE, POLICY };
+	static const EFI_GUID guids[] = {
+		[ASS_MM_WAIT_END_OF_DXE] = ASS_END_OF_DXE_GUID,
+		[ASS_MM_WAIT_READY_TO_LOCK] = ASS_READY_TO_LOCK_GUID,
+		[ASS_MM_WAIT_READY_TO_BOOT] = ASS_READY_TO_BOOT_GUID,
+		[ASS_MM_WAIT_EXIT_BOOT_SERVICES] = ASS_EXIT_BOOT_SERVICES_GUID,
+		[READY] = ASS_SERVICE_READY_GUID,
+		[VARIABLE] = ASS_VARIABLE_GUID,
+		[POLICY] = ASS_VARIABLE_POLICY_GUID,
+	};
+	static const uint8_t capsule_guid[] = ASS_CAPSULE_GUID_BYTES;
+	const size_t size = wire->message_length;
+	void *data = wire->data;
+
+	if (size > capacity)
+		return wire_status(PAYLOAD_MM_AUTHVAR_STATUS_INVALID_PARAMETER);
+	if (!memcmp(&wire->guid, capsule_guid, sizeof(capsule_guid))) {
+		if (!capsule)
+			return wire_status(PAYLOAD_MM_AUTHVAR_STATUS_UNSUPPORTED);
+		size_t response_size = size;
+		uint32_t status = ass_native_capsule_dispatch(capsule->transaction, capsule->source,
+			owner, &owner->crypto, capsule->platform, data, size, capsule->image,
+			&response_size);
+		wire->message_length = response_size;
+		return status;
+	}
+	size_t route = 0;
+
+	while (route < ARRAY_SIZE(guids) && memcmp(&wire->guid, &guids[route], sizeof(wire->guid)))
+		route++;
+	if (route == VARIABLE) {
+		struct smm_variable_header32 *variable = data;
+
+		if (size < sizeof(*variable))
+			return wire_status(PAYLOAD_MM_AUTHVAR_STATUS_INVALID_PARAMETER);
+		/* Either route ends capsule programming before anything can fail. */
+		if (capsule && (variable->function == SMM_VARIABLE_FUNCTION_READY_TO_BOOT ||
+		    variable->function == SMM_VARIABLE_FUNCTION_EXIT_BOOT_SERVICE))
+			ass_native_capsule_close(capsule->transaction, capsule->source);
+		variable->return_status = wire_status(variable_command(owner, policy, *phase,
+			variable, size - sizeof(*variable)));
+		return 0;
+	}
+	if (route == POLICY)
+		return wire_status(dispatch_policy(policy, data, size));
+	if (route == ARRAY_SIZE(guids))
+		return wire_status(PAYLOAD_MM_AUTHVAR_STATUS_UNSUPPORTED);
+	/* Only zero is a public notification payload. */
+	if (size != 1 || wire->data[0])
+		return wire_status(PAYLOAD_MM_AUTHVAR_STATUS_INVALID_PARAMETER);
+	if (route == READY) {
+		struct payload_mm_authvar_view view;
+
+		return wire_status(authvar_owner_view(owner, &view));
+	}
+	if (capsule && route >= ASS_MM_WAIT_READY_TO_BOOT)
+		ass_native_capsule_close(capsule->transaction, capsule->source);
+	return wire_status(dispatch_event(owner, policy, phase, route));
+}
