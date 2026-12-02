@@ -55,6 +55,9 @@ enum cb_err efi_option_set_uint(const char *name, uint32_t value)
 	if (!name)
 		return CB_ERR_ARG;
 
+	if (ENV_SMM && CONFIG(ASS))
+		return efi_variable_service_set_uint(name, value);
+
 	if (smmstore_lookup_region(&rdev))
 		return CB_CMOS_OTABLE_DISABLED;
 
