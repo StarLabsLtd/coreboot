@@ -6,6 +6,7 @@
 #include <cpu/x86/save_state.h>
 #include <cpu/x86/smm.h>
 #include <delay.h>
+#include <efi_variable_service.h>
 #include <device/pci_def.h>
 #include <device/pci_ops.h>
 #include <device/pci_type.h>
@@ -271,6 +272,9 @@ static u32 opal_s3_set_secret(const struct opal_s3_smm_ctx *ctx)
 
 	if (!st || st->scratch_quarantined)
 		return 7;
+	/* S3 resume and credential clearing leave enrollment closed. */
+	if (CONFIG(ASS) && !efi_variable_service_boot_access_allowed())
+		return 10;
 	if (!ctx)
 		return 1;
 
