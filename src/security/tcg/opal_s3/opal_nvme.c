@@ -163,7 +163,8 @@ static int nvme_admin_cmd(struct opal_nvme *nvme, const struct nvme_sq_entry *cm
 }
 
 enum opal_nvme_status opal_nvme_init(struct opal_nvme *nvme, pci_devfn_t dev,
-				     void *scratch, size_t scratch_size)
+				     void *scratch, size_t scratch_size,
+				     u64 mmio_base, size_t mmio_size)
 {
 	u64 regs;
 	u16 pmcap;
@@ -177,6 +178,8 @@ enum opal_nvme_status opal_nvme_init(struct opal_nvme *nvme, pci_devfn_t dev,
 	if (pci_read_config16(dev, PCI_VENDOR_ID) == 0xffff)
 		return OPAL_NVME_RETRY;
 
+	if (mmio_size < NVME_REGS_MIN_SIZE)
+		return OPAL_NVME_INVALID_RANGE;
 	if (scratch_size < NVME_SCRATCH_MIN_BYTES)
 		return OPAL_NVME_RETRY;
 
@@ -208,7 +211,8 @@ enum opal_nvme_status opal_nvme_init(struct opal_nvme *nvme, pci_devfn_t dev,
 	if (pci_read_config16(dev, PCI_COMMAND) & PCI_COMMAND_MASTER)
 		return OPAL_NVME_DMA_UNSAFE;
 
-	if (nvme_read_bar0(dev, &regs)) {
+	/* Recheck after D0: never follow a changed decode into arbitrary MMIO. */
+	if (nvme_read_bar0(dev, &regs) || regs != mmio_base) {
 		printk(BIOS_ERR, "OPAL NVMe: invalid BAR0\n");
 		pci_and_config16(dev, PCI_COMMAND, ~(PCI_COMMAND_MEMORY | PCI_COMMAND_MASTER));
 		return OPAL_NVME_RETRY;
@@ -224,7 +228,7 @@ enum opal_nvme_status opal_nvme_init(struct opal_nvme *nvme, pci_devfn_t dev,
 	/* The completion doorbell can lie beyond the initial register range. */
 	const size_t register_size = MAX(NVME_REGS_MIN_SIZE,
 					 0x1000U + nvme->dstrd_bytes + sizeof(u32));
-	if (smm_points_to_smram(nvme->regs, register_size)) {
+	if (register_size > mmio_size || smm_points_to_smram(nvme->regs, register_size)) {
 		printk(BIOS_ERR, "OPAL NVMe: doorbell overlaps SMRAM or wraps\n");
 		pci_and_config16(dev, PCI_COMMAND, ~(PCI_COMMAND_MEMORY | PCI_COMMAND_MASTER));
 		return OPAL_NVME_INVALID_RANGE;

@@ -33,4 +33,10 @@ static inline void opal_s3_smi_sleep_finalize(u8 slp_typ)
 }
 #endif
 
+#if CONFIG(TCG_OPAL_S3_UNLOCK) && CONFIG(ASS)
+void opal_s3_close_resources(void);
+#else
+static inline void opal_s3_close_resources(void) {}
+#endif
+
 #endif

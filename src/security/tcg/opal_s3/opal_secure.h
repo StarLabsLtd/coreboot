@@ -6,6 +6,13 @@
 #include <stddef.h>
 #include <types.h>
 
+/* PCI NVM storage class, NVM Express programming interface. */
+#define OPAL_NVME_CLASS 0x010802
+
+/* Internal ramstage handoff, sealed before payload entry. */
+#define OPAL_SMM_SUBCMD_ADD_RESOURCE   0x03
+#define OPAL_SMM_SUBCMD_SEAL_RESOURCES 0x04
+
 static inline void opal_explicit_bzero(void *ptr, size_t len)
 {
 	volatile u8 *p = (volatile u8 *)ptr;
