@@ -27,6 +27,9 @@
 typedef uint64_t authvar_owner_commit_fn(void *context, const void *store, size_t size,
 	const struct payload_mm_authvar_write_plan *append, const void *record);
 
+/* Settle the journal and return the store as flash holds it, or NULL. */
+typedef const void *authvar_owner_reload_fn(void *context);
+
 struct authvar_owner {
 	struct payload_mm_crypto_owner crypto;
 	struct payload_mm_authvar_store_index index;
@@ -36,6 +39,7 @@ struct authvar_owner {
 	uint8_t *storage;
 	struct payload_mm_authvar_store_entry *entries;
 	authvar_owner_commit_fn *commit;
+	authvar_owner_reload_fn *reload;
 	void *commit_context;
 	uint8_t active, volatile_active, modes;
 	bool end_of_dxe, ready, runtime, failed;
@@ -43,15 +47,14 @@ struct authvar_owner {
 	uint8_t mor_key[8], mor_lock;
 	bool mor_sealed, mor_absent;
 	bool store_full;
-	bool secure_boot;
 };
 
 /* Caller owns the allocation and serializes every operation, including reads. */
 size_t authvar_owner_workspace_size(size_t store_size);
 uint64_t authvar_owner_init(struct authvar_owner *owner,
 	const void *store, size_t size, size_t maximum_data_size,
-	authvar_owner_commit_fn *commit, void *context,
-	void *storage, size_t storage_size, bool secure_boot);
+	authvar_owner_commit_fn *commit, authvar_owner_reload_fn *reload, void *context,
+	void *storage, size_t storage_size);
 uint64_t authvar_owner_get(struct authvar_owner *owner,
 	const uint16_t *name, const void *guid, uint32_t *attributes,
 	size_t *data_size, void *data);
