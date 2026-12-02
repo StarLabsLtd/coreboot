@@ -12,6 +12,8 @@
 #include <types.h>
 #include <security/intel/stm/SmmStm.h>
 
+#include "smm_module_handler.h"
+
 #if CONFIG(SPI_FLASH_SMM)
 #include <spi-generic.h>
 #endif
@@ -22,7 +24,7 @@ static int do_driver_init = 1;
 static unsigned int smi_handler_status;
 static unsigned int cpu_smi_generation[CONFIG_MAX_CPUS];
 
-static const volatile
+const volatile
 __attribute((aligned(4), __section__(".module_parameters"))) struct smm_runtime smm_runtime;
 
 static bool smi_obtain_lock(unsigned int *generation)

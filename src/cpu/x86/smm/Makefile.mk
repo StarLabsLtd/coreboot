@@ -44,6 +44,7 @@ ifeq ($(CONFIG_PARALLEL_MP),y)
 smmstub-y += smm_stub.S
 
 smm-y += smm_module_handler.c
+smm-$(CONFIG_ASS) += ass.c
 
 ramstage-srcs += $(obj)/cpu/x86/smm/smmstub.manual
 
