@@ -922,7 +922,7 @@ uint32_t ass_native_mm_dispatch(struct authvar_owner *owner, struct authvar_poli
 			return wire_status(PAYLOAD_MM_AUTHVAR_STATUS_UNSUPPORTED);
 		size_t response_size = size;
 		uint32_t status = ass_native_capsule_dispatch(capsule->transaction, capsule->source,
-			owner, &owner->crypto, capsule->platform, data, size, capsule->image,
+			owner, capsule->platform, data, size, capsule->image,
 			&response_size);
 		wire->message_length = response_size;
 		return status;
