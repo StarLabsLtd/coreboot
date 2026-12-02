@@ -21,6 +21,7 @@ static void apmc_log(const char *fn, u8 cmd)
 	case APM_CNT_ELOG_GSMI:
 		break;
 	case APM_CNT_SMMSTORE:
+	case APM_CNT_EFI_VARIABLE_SERVICE:
 		break;
 	case APM_CNT_CFR_RUNTIME_APPLY:
 		if (CONFIG(DRIVERS_OPTION_CFR_RUNTIME_APPLY))

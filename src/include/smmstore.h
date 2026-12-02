@@ -3,6 +3,7 @@
 #ifndef _SMMSTORE_H_
 #define _SMMSTORE_H_
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
