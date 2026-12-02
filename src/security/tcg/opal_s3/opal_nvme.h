@@ -38,7 +38,8 @@ enum opal_nvme_status {
  */
 enum opal_nvme_status opal_nvme_init(struct opal_nvme *nvme, pci_devfn_t dev,
 				     void *scratch, size_t scratch_size);
-void opal_nvme_deinit(struct opal_nvme *nvme);
+bool opal_nvme_deinit(struct opal_nvme *nvme);
+bool opal_nvme_abort(struct opal_nvme *nvme);
 
 int opal_nvme_security_send(struct opal_nvme *nvme, u8 protocol, u16 sp_specific,
 			    const void *buf, size_t buf_size);
