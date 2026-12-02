@@ -9,6 +9,7 @@
 #include <device/pci_def.h>
 #include <device/pci_ops.h>
 #include <device/pci_type.h>
+#include <efi_variable_service.h>
 #include <security/tcg/opal_s3.h>
 #include <security/tcg/opal_s3_smm.h>
 #include <vendorcode/tcg/opal/opal_unlock.h>
@@ -271,6 +272,9 @@ static u32 opal_s3_set_secret(const struct opal_s3_smm_ctx *ctx)
 
 	if (!st || st->scratch_quarantined)
 		return 7;
+	/* Allow enrollment only on cold boot, while ASS is ready and before ReadyToBoot. */
+	if (CONFIG(ASS) && !efi_variable_service_boot_access_allowed())
+		return 10;
 	if (!ctx)
 		return 1;
 

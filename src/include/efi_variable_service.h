@@ -69,6 +69,9 @@ struct efi_variable_service_spi_window {
 bool efi_variable_service_spi_begin(struct efi_variable_service_spi_window *window);
 /* Return false if SPI write protection could not be restored. */
 bool efi_variable_service_spi_end(const struct efi_variable_service_spi_window *window);
+bool efi_variable_service_boot_access_allowed(void);
+/* False once the service has stopped answering the mailbox. */
+bool efi_variable_service_request_allowed(void);
 bool efi_variable_service_spi_bar_valid(uintptr_t bar);
 /* The SPI BAR0 address sealed at finalization, or 0 before it. */
 uintptr_t efi_variable_service_spi_bar(void);
