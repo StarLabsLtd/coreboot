@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 
 #include <boot_device.h>
+#include <commonlib/authvar_service.h>
 #include <commonlib/region.h>
 #include <cpu/x86/smm.h>
 #include <drivers/efi/efivars.h>
@@ -167,6 +168,11 @@ int efi_variable_service_finalize(void)
 		&variable_store_device, service->store_block_size, 0x10000,
 		fast_spi_wpd_status, false, resume, &restart);
 
+	if (!resume && (status == PAYLOAD_MM_AUTHVAR_STATUS_COMPROMISED_DATA ||
+	    status == PAYLOAD_MM_AUTHVAR_STATUS_VOLUME_CORRUPTED) &&
+	    fast_spi_wpd_status() &&
+	    efi_fv_reinitialize(&variable_store_device, CONFIG_SMMSTORE_BLOCK_SIZE) == CB_SUCCESS)
+		return EFI_VARIABLE_SERVICE_REBOOT_REQUIRED;
 	if (status)
 		return -1;
 	if (restart)

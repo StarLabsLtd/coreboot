@@ -299,6 +299,10 @@ static void efi_test_reject_invalid_initializer_geometry(void **state)
 	assert_int_equal(rdev_chain(&exact_rdev, &flash_rdev_rw, 0,
 		4 * exact_block_size), 0);
 	assert_int_equal(efi_fv_initialize(&exact_rdev, exact_block_size), CB_ERR_ARG);
+	flash_buffer[0] = 0x5a;
+	assert_int_equal(rdev_chain(&tiny_rdev, &flash_rdev_rw, 0, 3 * 0x10000), 0);
+	assert_int_equal(efi_fv_reinitialize(&tiny_rdev, 0x10000), CB_ERR_ARG);
+	assert_int_equal(flash_buffer[0], 0x5a);
 #if __SIZEOF_SIZE_T__ > 4
 	assert_int_equal(efi_fv_initialize(&flash_rdev_rw,
 					   (size_t)UINT32_MAX + 1), CB_ERR_ARG);

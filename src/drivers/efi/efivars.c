@@ -358,7 +358,6 @@ static enum cb_err read_fv_header(const struct region_device *rdev,
 	const size_t minimum_header_size = sizeof(*fw_vol_hdr) +
 		sizeof(EFI_FV_BLOCK_MAP_ENTRY);
 	uint16_t checksum, data;
-	size_t i;
 
 	if (rdev_readat(rdev, fw_vol_hdr, 0, sizeof(*fw_vol_hdr)) != sizeof(*fw_vol_hdr))
 		return CB_EFI_ACCESS_ERROR;
@@ -391,7 +390,7 @@ static enum cb_err read_fv_header(const struct region_device *rdev,
 
 	/* Verify the header checksum */
 	checksum = 0;
-	for (i = 0; i < fw_vol_hdr->HeaderLength; i += 2) {
+	for (size_t i = 0; i < fw_vol_hdr->HeaderLength; i += 2) {
 		if (rdev_readat(rdev, &data, i, sizeof(data)) != sizeof(data))
 			return CB_EFI_ACCESS_ERROR;
 		checksum = (uint16_t)(checksum + data); /* intentionally overflows */
@@ -1167,6 +1166,77 @@ static enum cb_err probe_store_block_size(const struct region_device *rdev, size
 		}
 	}
 	return CB_EFI_FVH_INVALID;
+}
+
+/* Accept format headers that may still be usable for recovery. */
+static enum cb_err check_format_header(const struct region_device *rdev, size_t size,
+				       size_t block_size, size_t variable_size)
+{
+	EFI_FIRMWARE_VOLUME_HEADER header;
+	VARIABLE_STORE_HEADER store;
+	const size_t header_limit = MIN(block_size, variable_size) - sizeof(store);
+	enum cb_err ret = read_fv_header(rdev, &header, size, header_limit, false);
+
+	if (ret != CB_SUCCESS)
+		return ret;
+	if (header.FvLength != size || header.HeaderLength > header_limit)
+		return CB_EFI_FVH_INVALID;
+	if (rdev_readat(rdev, &store, header.HeaderLength, sizeof(store)) != sizeof(store))
+		return CB_EFI_ACCESS_ERROR;
+	if ((!compare_guid(&store.Signature, &EfiVariableGuid) &&
+	     !compare_guid(&store.Signature, &EfiAuthenticatedVariableGuid)) ||
+	    store.Size != variable_size - header.HeaderLength)
+		return CB_EFI_FVH_INVALID;
+	return CB_SUCCESS;
+}
+
+enum cb_err efi_fv_reinitialize(const struct region_device *rdev, size_t block_size)
+{
+	const size_t size = region_device_sz(rdev);
+	struct region_device ftw;
+	size_t ftw_offset = size;
+	bool erased;
+	enum cb_err ret;
+
+	if ((block_size != EFI_STORE_NEW_BLOCK && block_size != EFI_STORE_OLD_BLOCK) ||
+	    size > UINT32_MAX || size % block_size || size / block_size <= 3)
+		return CB_ERR_ARG;
+
+	for (size_t block = EFI_STORE_NEW_BLOCK; block <= EFI_STORE_OLD_BLOCK; block *= 2) {
+		const size_t count = size / block;
+		const size_t spare_size = count / 2 * block;
+		struct region_device spare;
+
+		if (size % block || count < 3)
+			continue;
+		const size_t variable_size = size - spare_size - block;
+
+		ftw_offset = MIN(ftw_offset, variable_size);
+		ret = check_format_header(rdev, size, block, variable_size);
+		if (ret == CB_SUCCESS)
+			return CB_EFI_FVH_INVALID;
+		if (ret == CB_EFI_ACCESS_ERROR)
+			return ret;
+		if (rdev_chain(&spare, rdev, size - spare_size, spare_size))
+			return CB_EFI_ACCESS_ERROR;
+		ret = check_format_header(&spare, size, block, variable_size);
+		if (ret == CB_SUCCESS)
+			return CB_EFI_FVH_INVALID;
+		if (ret == CB_EFI_ACCESS_ERROR)
+			return ret;
+	}
+
+	/* A failed MM startup gives no assurance that FTW recovery ran. */
+	if (rdev_chain(&ftw, rdev, ftw_offset, size - ftw_offset) ||
+	    region_is_erased(&ftw, size - ftw_offset, &erased) != CB_SUCCESS)
+		return CB_EFI_ACCESS_ERROR;
+	if (!erased)
+		return CB_EFI_FVH_INVALID;
+
+	printk(BIOS_WARNING, PREFIX "Reinitializing corrupt variable store\n");
+	if (rdev_eraseat(rdev, 0, size) != size)
+		return CB_EFI_ACCESS_ERROR;
+	return efi_fv_initialize(rdev, block_size);
 }
 
 enum cb_err efi_fv_store_block_size(const struct region_device *rdev, size_t preferred,
