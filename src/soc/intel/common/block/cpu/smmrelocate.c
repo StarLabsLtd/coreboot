@@ -176,8 +176,10 @@ static void fill_in_relocation_params(struct smm_relocation_params *params)
 
 	smm_region(&tseg_base, &tseg_size);
 
-	if (!IS_ALIGNED(tseg_base, tseg_size)) {
-		printk(BIOS_WARNING, "TSEG base not aligned with TSEG size! Not setting SMRR\n");
+	if (!tseg_size || !IS_POWER_OF_2(tseg_size) || !IS_ALIGNED(tseg_base, tseg_size)) {
+		if (CONFIG(ASS))
+			die("TSEG cannot be covered by SMRR\n");
+		printk(BIOS_WARNING, "Invalid TSEG geometry, not setting SMRR\n");
 		return;
 	}
 
