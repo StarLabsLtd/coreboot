@@ -70,6 +70,8 @@ bool efi_variable_service_spi_begin(struct efi_variable_service_spi_window *wind
 /* Return false if SPI write protection could not be restored. */
 bool efi_variable_service_spi_end(const struct efi_variable_service_spi_window *window);
 bool efi_variable_service_spi_bar_valid(uintptr_t bar);
+/* The SPI BAR0 address sealed at finalization, or 0 before it. */
+uintptr_t efi_variable_service_spi_bar(void);
 /* Refuse flash access once SPI BAR0 no longer holds the address sealed at finalization. */
 bool efi_variable_service_flash_allowed(void);
 void lb_reserve_efi_variable_service(struct lb_header *header);
