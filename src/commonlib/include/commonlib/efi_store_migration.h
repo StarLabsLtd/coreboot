@@ -25,6 +25,18 @@ _Static_assert(sizeof(struct efi_store_migration) == 24, "Migration record layou
 
 #define EFI_MIGRATION_MAGIC "EFIMIG4K"
 
+static inline bool efi_store_erased_subset(const void *expected, const void *observed,
+	size_t size)
+{
+	const uint8_t *a = expected;
+	const uint8_t *b = observed;
+
+	for (size_t i = 0; i < size; i++)
+		if ((b[i] & a[i]) != a[i])
+			return false;
+	return true;
+}
+
 /* Only the single-block-map FV layout is convertible. Preserve its original
  * header bytes and authentication metadata while changing four wire fields.
  */
