@@ -516,13 +516,9 @@ static uint64_t set_variable(struct authvar_owner *owner,
 		!owner->ready && !owner->runtime);
 }
 
-static uint64_t write_variable(struct authvar_owner *owner, const struct authvar_policy *policy,
-	const void *guid, const uint16_t *name, size_t name_size, uint32_t attributes,
-	const void *data, size_t size)
+static uint64_t record_write_result(struct authvar_owner *owner, uint32_t attributes,
+	uint64_t status)
 {
-	const uint64_t status = set_variable(owner, policy, guid, name, name_size,
-		attributes, data, size);
-
 	if (status == PAYLOAD_MM_AUTHVAR_STATUS_OUT_OF_RESOURCES &&
 	    (attributes & PAYLOAD_MM_AUTHVAR_ATTR_NON_VOLATILE)) {
 		owner->store_full = true;
@@ -530,6 +526,14 @@ static uint64_t write_variable(struct authvar_owner *owner, const struct authvar
 			update_error_flag(owner);
 	}
 	return status;
+}
+
+static uint64_t write_variable(struct authvar_owner *owner, const struct authvar_policy *policy,
+	const void *guid, const uint16_t *name, size_t name_size, uint32_t attributes,
+	const void *data, size_t size)
+{
+	return record_write_result(owner, attributes,
+		set_variable(owner, policy, guid, name, name_size, attributes, data, size));
 }
 
 enum cb_err ass_native_option(struct authvar_owner *owner, const struct authvar_policy *policy,
@@ -542,21 +546,33 @@ enum cb_err ass_native_option(struct authvar_owner *owner, const struct authvar_
 	if (length == ARRAY_SIZE(wide))
 		return write ? CB_ERR_ARG : CB_ERR_NOT_IMPLEMENTED;
 	if (!length)
-		return write ? CB_EFI_ACCESS_ERROR : CB_ERR_NOT_IMPLEMENTED;
+		return write ? CB_ERR_ARG : CB_ERR_NOT_IMPLEMENTED;
 	for (size_t i = 0; i <= length; i++)
 		wide[i] = (uint8_t)name[i];
 
-	if (write)
-		return write_variable(owner, policy, &efi_coreboot_nv_data_guid, wide,
-			(length + 1) * sizeof(*wide), PAYLOAD_MM_AUTHVAR_ATTR_NON_VOLATILE |
-			PAYLOAD_MM_AUTHVAR_ATTR_BOOTSERVICE_ACCESS |
-			PAYLOAD_MM_AUTHVAR_ATTR_RUNTIME_ACCESS, value, sizeof(*value)) ?
-			CB_EFI_ACCESS_ERROR : CB_SUCCESS;
-
 	uint32_t attributes, data;
 	size_t size = sizeof(data);
-	const uint64_t status = authvar_owner_get(owner, wide, &efi_coreboot_nv_data_guid,
+	const uint64_t status = policy_get(owner, wide, &efi_coreboot_nv_data_guid,
 		&attributes, &size, &data);
+
+	if (write) {
+		const uint32_t boot_attributes = PAYLOAD_MM_AUTHVAR_ATTR_NON_VOLATILE |
+			PAYLOAD_MM_AUTHVAR_ATTR_BOOTSERVICE_ACCESS;
+		const uint32_t runtime_attributes = boot_attributes |
+			PAYLOAD_MM_AUTHVAR_ATTR_RUNTIME_ACCESS;
+
+		if (status == PAYLOAD_MM_AUTHVAR_STATUS_NOT_FOUND)
+			attributes = runtime_attributes;
+		else if ((status && status != PAYLOAD_MM_AUTHVAR_STATUS_BUFFER_TOO_SMALL) ||
+			 (attributes != boot_attributes && attributes != runtime_attributes))
+			return CB_EFI_ACCESS_ERROR;
+		if (authvar_policy_check(policy, wide, &efi_coreboot_nv_data_guid, attributes,
+		    sizeof(*value), policy_get, owner, NULL))
+			return CB_EFI_ACCESS_ERROR;
+		return record_write_result(owner, attributes,
+			authvar_owner_set_option(owner, wide, attributes, *value)) ?
+			CB_EFI_ACCESS_ERROR : CB_SUCCESS;
+	}
 
 	if (status == PAYLOAD_MM_AUTHVAR_STATUS_NOT_FOUND)
 		return CB_EFI_OPTION_NOT_FOUND;
