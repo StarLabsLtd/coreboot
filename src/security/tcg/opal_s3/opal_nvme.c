@@ -24,6 +24,7 @@
 #define NVME_CC_IOCQES_16B	(4U << 20)
 
 #define NVME_QUEUE_SIZE		2
+#define NVME_ADMIN_QUEUE_ATTRIBUTES (((NVME_QUEUE_SIZE - 1) << 16) | (NVME_QUEUE_SIZE - 1))
 #define NVME_PAGE_SIZE		4096U
 #define NVME_SCRATCH_PAGES	3U
 #define NVME_SCRATCH_MIN_BYTES	(NVME_SCRATCH_PAGES * NVME_PAGE_SIZE)
@@ -107,6 +108,25 @@ static int nvme_read_bar0(pci_devfn_t dev, u64 *bar_out)
 	return 0;
 }
 
+static enum opal_nvme_status nvme_set_bus_master(pci_devfn_t dev, bool enable)
+{
+	pci_update_config16(dev, PCI_COMMAND, ~PCI_COMMAND_MASTER,
+			    enable ? PCI_COMMAND_MASTER : 0);
+	const u16 command = pci_read_config16(dev, PCI_COMMAND);
+	if (command == UINT16_MAX)
+		return OPAL_NVME_DMA_UNSAFE;
+	if (!!(command & PCI_COMMAND_MASTER) == enable)
+		return OPAL_NVME_SUCCESS;
+	return enable ? OPAL_NVME_RETRY : OPAL_NVME_DMA_UNSAFE;
+}
+
+static bool nvme_private_queues_installed(const struct opal_nvme *nvme)
+{
+	return read32(nvme->regs + 0x24) == NVME_ADMIN_QUEUE_ATTRIBUTES &&
+		read64(nvme->regs + 0x28) == (uintptr_t)nvme->sq &&
+		read64(nvme->regs + 0x30) == (uintptr_t)nvme->cq;
+}
+
 static int nvme_admin_cmd(struct opal_nvme *nvme, const struct nvme_sq_entry *cmd)
 {
 	struct nvme_sq_entry *s = &nvme->sq[nvme->sq_tail];
@@ -148,8 +168,6 @@ enum opal_nvme_status opal_nvme_init(struct opal_nvme *nvme, pci_devfn_t dev,
 	u64 regs;
 	u16 pmcap;
 	u8 *p = scratch;
-	u32 cc;
-	u32 csts;
 
 	memset(nvme, 0, sizeof(*nvme));
 	nvme->dev = dev;
@@ -169,6 +187,10 @@ enum opal_nvme_status opal_nvme_init(struct opal_nvme *nvme, pci_devfn_t dev,
 	nvme->cq = (struct nvme_cq_entry *)p;
 	p += NVME_PAGE_SIZE;
 
+	/* Keep DMA off while waking the controller and inspecting its queues. */
+	if (nvme_set_bus_master(dev, false) != OPAL_NVME_SUCCESS)
+		return OPAL_NVME_DMA_UNSAFE;
+
 	/* Bring device to D0 if it supports PM capability. */
 	pmcap = pci_s_find_capability(dev, PCI_CAP_ID_PM);
 	if (pmcap) {
@@ -180,18 +202,20 @@ enum opal_nvme_status opal_nvme_init(struct opal_nvme *nvme, pci_devfn_t dev,
 		}
 	}
 
-	pci_or_config16(dev, PCI_COMMAND, PCI_COMMAND_MEMORY);
+	pci_update_config16(dev, PCI_COMMAND, ~PCI_COMMAND_MASTER, PCI_COMMAND_MEMORY);
+	if (pci_read_config16(dev, PCI_COMMAND) & PCI_COMMAND_MASTER)
+		return OPAL_NVME_DMA_UNSAFE;
 
 	if (nvme_read_bar0(dev, &regs)) {
 		printk(BIOS_ERR, "OPAL NVMe: invalid BAR0\n");
-		pci_and_config16(dev, PCI_COMMAND, ~(PCI_COMMAND_MEMORY | PCI_COMMAND_MASTER));
+		pci_and_config16(dev, PCI_COMMAND, ~PCI_COMMAND_MEMORY);
 		return OPAL_NVME_RETRY;
 	}
 
 	nvme->regs = (u8 *)(uintptr_t)regs;
 	nvme->cap = read64(nvme->regs + 0x0);
 	if (nvme->cap == UINT64_MAX) {
-		pci_and_config16(dev, PCI_COMMAND, ~(PCI_COMMAND_MEMORY | PCI_COMMAND_MASTER));
+		pci_and_config16(dev, PCI_COMMAND, ~PCI_COMMAND_MEMORY);
 		return OPAL_NVME_RETRY;
 	}
 	nvme->dstrd_bytes = 4U << ((nvme->cap >> 32) & 0xf);
@@ -200,42 +224,13 @@ enum opal_nvme_status opal_nvme_init(struct opal_nvme *nvme, pci_devfn_t dev,
 					 0x1000U + nvme->dstrd_bytes + sizeof(u32));
 	if (smm_points_to_smram(nvme->regs, register_size)) {
 		printk(BIOS_ERR, "OPAL NVMe: doorbell overlaps SMRAM or wraps\n");
-		pci_and_config16(dev, PCI_COMMAND, ~(PCI_COMMAND_MEMORY | PCI_COMMAND_MASTER));
+		pci_and_config16(dev, PCI_COMMAND, ~PCI_COMMAND_MEMORY);
 		return OPAL_NVME_INVALID_RANGE;
 	}
-	pci_or_config16(dev, PCI_COMMAND, PCI_COMMAND_MASTER);
 	nvme->sq_db = (u32 *)(nvme->regs + 0x1000 + (0 * nvme->dstrd_bytes));
 	nvme->cq_db = (u32 *)(nvme->regs + 0x1000 + (1 * nvme->dstrd_bytes));
 
-	/*
-	 * If controller is already running, avoid disturbing it when it is
-	 * already configured for our private scratch queues and appears idle.
-	 * Otherwise, reinitialize to private queues to avoid interacting with
-	 * OS-owned admin queues.
-	 */
-	cc = read32(nvme->regs + 0x14);
-	csts = read32(nvme->regs + 0x1c);
-
-	if ((cc & NVME_CC_EN) && (csts & 0x1)) {
-		const u64 asq = read64(nvme->regs + 0x28);
-		const u64 acq = read64(nvme->regs + 0x30);
-		const u32 aqa = read32(nvme->regs + 0x24);
-		const u32 expected_aqa = ((NVME_QUEUE_SIZE - 1) << 16) | (NVME_QUEUE_SIZE - 1);
-		const u32 sq_tail = read32(nvme->sq_db) & 0xffff;
-		const u32 cq_head = read32(nvme->cq_db) & 0xffff;
-
-		if (asq == (u64)(uintptr_t)nvme->sq && acq == (u64)(uintptr_t)nvme->cq &&
-		    aqa == expected_aqa && sq_tail == 0 && cq_head == 0) {
-			nvme->sq_tail = 0;
-			nvme->cq_head = 0;
-			nvme->cq_phase = (read32(&nvme->cq[0].dw[3]) >> 16) & 0x1;
-			return OPAL_NVME_SUCCESS;
-		}
-
-		printk(BIOS_DEBUG, "OPAL NVMe: controller running, reinitializing\n");
-	}
-
-	/* Disable controller and wait for RDY=0. */
+	/* Reset the queue state before reusing the scratch buffer. */
 	write32(nvme->regs + 0x14, 0);
 	if (nvme_wait_ready(nvme->regs, false)) {
 		printk(BIOS_ERR, "OPAL NVMe: failed to disable controller\n");
@@ -247,9 +242,16 @@ enum opal_nvme_status opal_nvme_init(struct opal_nvme *nvme, pci_devfn_t dev,
 	memset(nvme->cq, 0, NVME_PAGE_SIZE);
 
 	/* Admin queue attributes: (CQ size-1)<<16 | (SQ size-1). */
-	write32(nvme->regs + 0x24, ((NVME_QUEUE_SIZE - 1) << 16) | (NVME_QUEUE_SIZE - 1));
+	write32(nvme->regs + 0x24, NVME_ADMIN_QUEUE_ATTRIBUTES);
 	write64(nvme->regs + 0x28, (u64)(uintptr_t)nvme->sq);
 	write64(nvme->regs + 0x30, (u64)(uintptr_t)nvme->cq);
+
+	/* Read the queue registers back before allowing the controller to DMA. */
+	if (!nvme_private_queues_installed(nvme))
+		return OPAL_NVME_RETRY;
+	enum opal_nvme_status status = nvme_set_bus_master(dev, true);
+	if (status != OPAL_NVME_SUCCESS)
+		return status;
 
 	/* Enable controller. */
 	write32(nvme->regs + 0x14, NVME_CC_EN | NVME_CC_CSS_NVM | NVME_CC_MPS_4K |
@@ -257,7 +259,7 @@ enum opal_nvme_status opal_nvme_init(struct opal_nvme *nvme, pci_devfn_t dev,
 				 NVME_CC_IOSQES_64B | NVME_CC_IOCQES_16B);
 	if (nvme_wait_ready(nvme->regs, true)) {
 		printk(BIOS_ERR, "OPAL NVMe: controller not ready\n");
-		return OPAL_NVME_RETRY;
+		return opal_nvme_deinit(nvme) ? OPAL_NVME_RETRY : OPAL_NVME_DMA_UNSAFE;
 	}
 	nvme->sq_tail = 0;
 	nvme->cq_head = 0;
@@ -268,8 +270,7 @@ enum opal_nvme_status opal_nvme_init(struct opal_nvme *nvme, pci_devfn_t dev,
 
 bool opal_nvme_deinit(struct opal_nvme *nvme)
 {
-	pci_and_config16(nvme->dev, PCI_COMMAND, ~PCI_COMMAND_MASTER);
-	return !(pci_read_config16(nvme->dev, PCI_COMMAND) & PCI_COMMAND_MASTER);
+	return nvme_set_bus_master(nvme->dev, false) == OPAL_NVME_SUCCESS;
 }
 
 bool opal_nvme_abort(struct opal_nvme *nvme)
