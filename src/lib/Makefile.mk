@@ -254,6 +254,14 @@ romstage-y += halt.c
 ramstage-y += halt.c
 smm-y += halt.c
 
+# ASS owns the authenticated variables, so it needs their parsing and checking in SMM.
+smm-$(CONFIG_ASS) += authvar_media.c authvar_owner.c authvar_policy.c
+smm-$(CONFIG_ASS) += $(addprefix payload_mm_authvar_,$(addsuffix .c, \
+	candidate authority set_preflight certdb mode format route fv ftw store record writer \
+	view private_trust private_binding trust_store trust_anchor signature_db default_store))
+smm-$(CONFIG_ASS) += payload_mm_crypto/cms.c payload_mm_crypto/crypto.c \
+	payload_mm_crypto/owner.c payload_mm_crypto/mbedtls_verify_wrap.c
+
 decompressor-y += reset.c
 bootblock-y += reset.c
 verstage-y += reset.c
