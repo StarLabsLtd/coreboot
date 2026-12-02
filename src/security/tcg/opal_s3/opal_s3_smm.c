@@ -60,7 +60,7 @@ struct __packed opal_s3_state {
 	u16 size;
 
 	u8 armed_state;
-	u8 reserved0;
+	u8 scratch_quarantined;
 	u16 reserved1;
 
 	u32 sleep_cycle;
@@ -68,8 +68,6 @@ struct __packed opal_s3_state {
 
 	struct opal_s3_secret secret[OPAL_S3_MAX_SECRETS];
 };
-
-static struct opal_s3_state state_fallback;
 
 static struct opal_s3_state *opal_s3_get_state(void)
 {
@@ -82,7 +80,7 @@ static struct opal_s3_state *opal_s3_get_state(void)
 		return (struct opal_s3_state *)(uintptr_t)base;
 #endif
 
-	return &state_fallback;
+	return NULL;
 }
 
 static bool opal_s3_validate_scratch(uintptr_t base, size_t size, uintptr_t *aligned_base_out,
@@ -128,7 +126,13 @@ static u32 opal_s3_clear_secret(void)
 {
 	struct opal_s3_state *st = opal_s3_get_state();
 
+	if (!st)
+		return 0;
+
+	/* Clearing credentials must not release scratch that may still be under DMA. */
+	const u8 quarantined = st->scratch_quarantined;
 	opal_explicit_bzero(st, sizeof(*st));
+	st->scratch_quarantined = quarantined;
 
 	return 0;
 }
@@ -174,6 +178,8 @@ static u32 opal_s3_set_secret(const struct opal_s3_smm_ctx *ctx)
 	pci_devfn_t nvme_dev;
 	u32 ret = 0;
 
+	if (!st || st->scratch_quarantined)
+		return 7;
 	if (!ctx)
 		return 1;
 
@@ -258,8 +264,8 @@ static void opal_s3_arm_for_s3(void)
 	struct opal_s3_state *st = opal_s3_get_state();
 	bool any_secret = false;
 
-	if (st->signature != OPAL_S3_STATE_SIGNATURE || st->version != OPAL_S3_STATE_VERSION ||
-	    st->size != sizeof(*st))
+	if (!st || st->signature != OPAL_S3_STATE_SIGNATURE ||
+	    st->version != OPAL_S3_STATE_VERSION || st->size != sizeof(*st))
 		return;
 
 	if (st->armed_state == OPAL_S3_ARMED_S3)
@@ -317,6 +323,10 @@ static u32 opal_s3_unlock_if_armed(void)
 	size_t aligned_size = 0;
 	bool keep_armed = false;
 
+	if (!st)
+		return OPAL_UNLOCK_INVALID_SCRATCH;
+	if (st->scratch_quarantined)
+		return OPAL_UNLOCK_DMA_UNSAFE;
 	if (st->signature != OPAL_S3_STATE_SIGNATURE || st->version != OPAL_S3_STATE_VERSION ||
 	    st->size != sizeof(*st))
 		return 0x10;
@@ -370,6 +380,12 @@ static u32 opal_s3_unlock_if_armed(void)
 				break;
 		}
 
+		if (one_rc == OPAL_UNLOCK_DMA_UNSAFE) {
+			printk(BIOS_ERR, "OPAL: NVMe DMA state unknown; disabling unlock until cold boot\n");
+			st->scratch_quarantined = 1;
+			opal_s3_clear_secret();
+			return one_rc;
+		}
 		if (one_rc == OPAL_UNLOCK_SUCCESS) {
 			s->unlocked_cycle = st->sleep_cycle;
 			continue;
