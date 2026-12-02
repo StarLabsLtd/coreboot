@@ -282,6 +282,17 @@ uint32_t efi_variable_service_refuse(void)
 	return EFI_VARIABLE_SERVICE_RET_FAILURE;
 }
 
+bool efi_variable_service_boot_access_allowed(void)
+{
+	bool allowed;
+
+	if (current_state != SERVICE_READY || smm_efi_variable_service_is_s3_resume() ||
+	    !efi_variable_service_request_allowed())
+		return false;
+
+	return ass_native_smm_boot_access(native_arena, &allowed) && allowed;
+}
+
 enum cb_err efi_variable_service_get_uint(const char *name, uint32_t *value)
 {
 	bool allowed;
