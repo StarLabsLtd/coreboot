@@ -424,6 +424,8 @@ u32 opal_nvme_opal_unlock(pci_devfn_t dev, u16 base_comid, const u8 *password,
 
 	status = opal_nvme_init(&nvme, dev, scratch, scratch_size);
 	/* No credential has been staged and the old queues may still be active. */
+	if (status == OPAL_NVME_DMA_UNSAFE)
+		return OPAL_UNLOCK_DMA_UNSAFE;
 	if (status != OPAL_NVME_SUCCESS)
 		return status == OPAL_NVME_INVALID_RANGE ? OPAL_UNLOCK_INVALID_RANGE :
 			OPAL_UNLOCK_RETRY;
