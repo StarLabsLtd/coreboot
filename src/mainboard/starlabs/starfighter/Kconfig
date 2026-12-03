@@ -99,8 +99,10 @@ config TPM_PIRQ
 config UART_FOR_CONSOLE
 	default 0
 
+config VBOOT_SUPPORTED
+	default n if BOARD_STARLABS_STARFIGHTER_RPL
+
 config VBOOT
-	depends on BOARD_STARLABS_STARFIGHTER_MTL
 	select VBOOT_VBNV_FLASH
 
 config VARIANT_DIR
