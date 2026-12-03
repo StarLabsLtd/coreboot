@@ -6,6 +6,8 @@
  * back to the NHI so the NHI resumes before the tunneled devices.
  */
 
+#include <usb4_apmc.h>
+
 #define USB4_WAKE_GPE	0x1F
 
 #define USB4_PCI_POWER(_s0w, _wake_state) \
@@ -17,6 +19,26 @@
 
 Scope (\_SB.PCI0.GP43)
 {
+	/* APM_CNT */
+	OperationRegion (U4SM, SystemIO, 0xB2, 1)
+	Field (U4SM, ByteAcc, NoLock, Preserve)
+	{
+		U4CM, 8
+	}
+
+	/* Serialize both controllers' requests to the same APM port. */
+	Method (U4PS, 1, Serialized)
+	{
+		If (Arg0 == Zero)
+		{
+			U4CM = APM_CNT_USB4_NHI0_PS3
+		}
+		Else
+		{
+			U4CM = APM_CNT_USB4_NHI1_PS3
+		}
+	}
+
 	Device (NHI0)
 	{
 		Name (_ADR, 0x05)
@@ -26,6 +48,8 @@ Scope (\_SB.PCI0.GP43)
 		}
 
 		USB4_PCI_POWER (0x03, 0x03)
+		Method (_PS0, 0, NotSerialized) {}
+		Method (_PS3, 0, Serialized) { \_SB.PCI0.GP43.U4PS (Zero) }
 	}
 
 	Device (NHI1)
@@ -37,6 +61,8 @@ Scope (\_SB.PCI0.GP43)
 		}
 
 		USB4_PCI_POWER (0x03, 0x03)
+		Method (_PS0, 0, NotSerialized) {}
+		Method (_PS3, 0, Serialized) { \_SB.PCI0.GP43.U4PS (One) }
 	}
 }
 

@@ -10,6 +10,8 @@ romstage-y += romstage.c
 ramstage-y += mainboard.c
 ramstage-$(CONFIG_DRIVERS_OPTION_CFR) += cfr.c
 
+smm-y += smihandler.c
+
 ifeq ($(CONFIG_ADD_APCB_SOURCES),y)
 APCB_SOURCES = $(call strip_quotes, $(CONFIG_APCB_SOURCES_PATH))/APCB_FP7.bin
 APCB_SOURCES_RECOVERY = $(call strip_quotes, $(CONFIG_APCB_SOURCES_PATH))/APCB_FP7_DefaultRecovery.bin
