@@ -17,7 +17,7 @@ struct capsule_geometry_reply {
 } __packed;
 
 enum {
-	CAPSULE_REVISION_WITH_RESULT = 2,
+	CAPSULE_WIRE_REVISION = 1,
 };
 
 #define CAPSULE_LAYOUT_MISMATCH (PAYLOAD_MM_AUTHVAR_STATUS_ERROR_BIT | 25U)
@@ -32,14 +32,10 @@ bool ass_capsule_wire_payload(void *message, size_t size,
 	request->revision = read_le32(bytes);
 	request->command = read_le32(bytes + 4);
 	request->transaction = read_le32(bytes + 8);
-	if (request->revision != 1 && request->revision != CAPSULE_REVISION_WITH_RESULT)
+	if (request->revision != CAPSULE_WIRE_REVISION)
 		return false;
-	const size_t header = sizeof(*request) +
-		(request->revision == CAPSULE_REVISION_WITH_RESULT ? sizeof(uint32_t) : 0);
-	if (size < header)
-		return false;
-	*payload = (uint8_t *)message + header;
-	*payload_size = size - header;
+	*payload = (uint8_t *)message + sizeof(*request);
+	*payload_size = size - sizeof(*request);
 	return true;
 }
 
@@ -504,14 +500,9 @@ void ass_native_capsule_close(struct ass_capsule_transaction *transaction,
 	transaction->active = 0;
 }
 
-static uint32_t capsule_result(void *message, uint32_t revision, uint64_t status)
+static uint32_t capsule_wire_status(uint64_t status)
 {
-	const uint32_t result = (uint32_t)status | ((status >> 32) & (1U << 31));
-
-	if (revision != CAPSULE_REVISION_WITH_RESULT)
-		return result;
-	write_le32((uint8_t *)message + sizeof(struct ass_capsule_wire_request), result);
-	return 0;
+	return (uint32_t)status | ((status >> 32) & (1U << 31));
 }
 
 uint32_t ass_native_capsule_continue(struct ass_capsule_transaction *transaction,
@@ -549,7 +540,7 @@ uint32_t ass_native_capsule_continue(struct ass_capsule_transaction *transaction
 	} else {
 		status = PAYLOAD_MM_AUTHVAR_STATUS_INVALID_PARAMETER;
 	}
-	return capsule_result(message, request.revision, status);
+	return capsule_wire_status(status);
 }
 
 static uint64_t legacy_floor(struct authvar_owner *owner,
@@ -640,8 +631,7 @@ uint32_t ass_native_capsule_info(struct authvar_owner *owner,
 
 	if (!owner || !geometry || !message || size < sizeof(request))
 		return 0x80000002U;
-	const uint32_t revision = read_le32(message);
-	if (revision != 1 && revision != CAPSULE_REVISION_WITH_RESULT)
+	if (read_le32(message) != CAPSULE_WIRE_REVISION)
 		return 0x80000003U;
 	if (!ass_capsule_wire_payload(message, size, &request, &payload, &payload_size))
 		return 0x80000002U;
@@ -658,7 +648,7 @@ uint32_t ass_native_capsule_info(struct authvar_owner *owner,
 			write_le32(payload + 8, floor);
 		}
 	}
-	return capsule_result(message, revision, status);
+	return capsule_wire_status(status);
 }
 
 bool ass_capsule_source_in_ram(uint64_t address, size_t size, uintptr_t ram_start,
@@ -687,16 +677,15 @@ uint32_t ass_native_capsule_dispatch(struct ass_capsule_transaction *transaction
 	if (request.command == ASS_CAPSULE_BEGIN) {
 		if (payload_size <= 20 || read_le32(payload + 16) != payload_size - 20 ||
 		    request.transaction)
-			return capsule_result(message, request.revision,
-				PAYLOAD_MM_AUTHVAR_STATUS_INVALID_PARAMETER);
+			return capsule_wire_status(PAYLOAD_MM_AUTHVAR_STATUS_INVALID_PARAMETER);
 		/* A compact reply with no token lets the caller release its source. */
-		*response_size = payload - (uint8_t *)message + 20;
+		*response_size = sizeof(request) + 20;
 	}
 	if (request.command == ASS_CAPSULE_INFO || request.command == ASS_CAPSULE_BEGIN) {
 		const uint64_t status = ass_native_capsule_floor(owner,
 			platform->geometry.image_guid, platform->geometry.compiled_floor, &floor);
 		if (status)
-			return capsule_result(message, request.revision, status);
+			return capsule_wire_status(status);
 		transaction->floor = MAX(transaction->floor, floor);
 	}
 	if (request.command == ASS_CAPSULE_INFO) {
@@ -709,33 +698,33 @@ uint32_t ass_native_capsule_dispatch(struct ass_capsule_transaction *transaction
 		return ass_native_capsule_continue(transaction, source, message, size,
 			image, platform->program, platform->commit);
 	if (owner->runtime)
-		return capsule_result(message, request.revision, PAYLOAD_MM_AUTHVAR_STATUS_ACCESS_DENIED);
+		return capsule_wire_status(PAYLOAD_MM_AUTHVAR_STATUS_ACCESS_DENIED);
 	if (request.command == ASS_CAPSULE_PROGRAM)
 		return ass_native_capsule_continue(transaction, source, message, size,
 			image, platform->program, platform->commit);
 	if (request.command != ASS_CAPSULE_BEGIN)
-		return capsule_result(message, request.revision, PAYLOAD_MM_AUTHVAR_STATUS_UNSUPPORTED);
+		return capsule_wire_status(PAYLOAD_MM_AUTHVAR_STATUS_UNSUPPORTED);
 	if (transaction->active)
-		return capsule_result(message, request.revision, PAYLOAD_MM_AUTHVAR_STATUS_ACCESS_DENIED);
+		return capsule_wire_status(PAYLOAD_MM_AUTHVAR_STATUS_ACCESS_DENIED);
 	if (platform->boot_slot && !platform->commit)
-		return capsule_result(message, request.revision, PAYLOAD_MM_AUTHVAR_STATUS_UNSUPPORTED);
+		return capsule_wire_status(PAYLOAD_MM_AUTHVAR_STATUS_UNSUPPORTED);
 	if (read_le32(payload + 12) != sizeof(struct capsule_signed_header) ||
 	    !platform->map_source)
-		return capsule_result(message, request.revision, PAYLOAD_MM_AUTHVAR_STATUS_INVALID_PARAMETER);
+		return capsule_wire_status(PAYLOAD_MM_AUTHVAR_STATUS_INVALID_PARAMETER);
 
 	const uint32_t signed_size = read_le32(payload + 8);
 	if (signed_size <= platform->geometry.flash_size ||
 	    signed_size - platform->geometry.flash_size > ASS_CAPSULE_SOURCE_BLOCK)
-		return capsule_result(message, request.revision, PAYLOAD_MM_AUTHVAR_STATUS_INVALID_PARAMETER);
+		return capsule_wire_status(PAYLOAD_MM_AUTHVAR_STATUS_INVALID_PARAMETER);
 	const void *external = platform->map_source(read_le64(payload), signed_size);
 	if (!external)
-		return capsule_result(message, request.revision, PAYLOAD_MM_AUTHVAR_STATUS_ACCESS_DENIED);
+		return capsule_wire_status(PAYLOAD_MM_AUTHVAR_STATUS_ACCESS_DENIED);
 	const struct payload_mm_crypto_span cms = {
 		.data = payload + 20, .size = payload_size - 20,
 	};
 	if (ass_capsule_source_verify(source, crypto, external, signed_size, &cms, platform->root)
 	    != PAYLOAD_MM_VERIFY_OK)
-		return capsule_result(message, request.revision, PAYLOAD_MM_AUTHVAR_STATUS_SECURITY_VIOLATION);
+		return capsule_wire_status(PAYLOAD_MM_AUTHVAR_STATUS_SECURITY_VIOLATION);
 	uint64_t status = ass_native_capsule_begin(&transaction->plan, source, &platform->geometry,
 		platform->fmap, platform->store, platform->bios, platform->names, platform->ranges,
 		platform->count, transaction->floor, image, platform->program, platform->boot_slot);
@@ -743,5 +732,5 @@ uint32_t ass_native_capsule_dispatch(struct ass_capsule_transaction *transaction
 		ass_capsule_source_close(source);
 	else
 		write_le32((uint8_t *)message + 8, ass_native_capsule_activate(transaction));
-	return capsule_result(message, request.revision, status);
+	return capsule_wire_status(status);
 }

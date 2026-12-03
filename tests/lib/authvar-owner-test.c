@@ -843,26 +843,23 @@ static void owner_on_nor(void **unused)
 	memcpy(geometry.image_guid, guid, sizeof(guid));
 	uint8_t info[28] = { 0 };
 	write_le32(info, 1);
-	write_le32(info + 4, 1);
+	write_le32(info + 4, ASS_CAPSULE_INFO);
 	assert_int_equal(ass_native_capsule_info(memory.owner, &geometry, info, 24), 0);
 	assert_int_equal(read_le32(info + 12), geometry.flash_size);
+	assert_int_equal(read_le32(info + 16), geometry.block_size);
 	assert_int_equal(read_le32(info + 20), 13);
+	assert_int_equal(ass_native_capsule_info(memory.owner, &geometry, info, 23), 0x80000002U);
+	assert_int_equal(ass_native_capsule_info(memory.owner, &geometry, info, 28), 0x80000002U);
 	write_le32(info, 2);
-	assert_int_equal(ass_native_capsule_info(memory.owner, &geometry, info, 28), 0);
-	assert_int_equal(read_le32(info + 12), 0);
-	assert_int_equal(read_le32(info + 16), geometry.flash_size);
-	assert_int_equal(read_le32(info + 24), 13);
-	assert_int_equal(ass_native_capsule_info(memory.owner, &geometry, info, 24), 0);
-	assert_int_equal(read_le32(info + 12), 0x80000002U);
+	assert_int_equal(ass_native_capsule_info(memory.owner, &geometry, info, 28), 0x80000003U);
 	floor_record[1] = 2;
 	assert_int_equal(authvar_owner_set(memory.owner, state, guid, nv, sizeof(floor_record),
 		floor_record, false, NULL, NULL), 0);
 	assert_int_equal(ass_native_capsule_floor(memory.owner, guid, 7, &floor),
 		PAYLOAD_MM_AUTHVAR_STATUS_VOLUME_CORRUPTED);
 	assert_int_equal(floor, 13);
-	write_le32(info, 2);
-	assert_int_equal(ass_native_capsule_info(memory.owner, &geometry, info, 28), 0);
-	assert_int_equal(read_le32(info + 12), 0x8000000aU);
+	write_le32(info, 1);
+	assert_int_equal(ass_native_capsule_info(memory.owner, &geometry, info, 24), 0x8000000aU);
 	/* EDK2 interprets any nonzero LsvValid byte as true when reading the floor. */
 	assert_int_equal(ass_native_capsule_boot_floor(memory.owner, guid, 7, &floor, true), 0);
 	assert_int_equal(floor, 12);
@@ -1261,22 +1258,20 @@ static void signed_capsule_source_is_rechecked(void **unused)
 		allowed, ranges, ARRAY_SIZE(allowed), 42, image, record_capsule_program, 0), 0);
 	assert_int_equal(program_calls, 1);
 	assert_int_equal(ass_native_capsule_activate(&transaction), 1);
-	uint32_t program[] = { 2, ASS_CAPSULE_PROGRAM, 2, 0, 0 };
+	uint32_t program[] = { 1, ASS_CAPSULE_PROGRAM, 2, 0 };
 	assert_int_equal(ass_native_capsule_continue(&transaction, &source, program,
-		sizeof(program), image, record_capsule_program, NULL), 0);
-	assert_int_equal(program[3], 0x8000000f);
+		sizeof(program), image, record_capsule_program, NULL), 0x8000000f);
 	program[2] = 1;
-	program[4] = 1;
+	program[3] = 1;
+	assert_int_equal(ass_native_capsule_continue(&transaction, &source, program,
+		sizeof(program), image, record_capsule_program, NULL), 0x8000000f);
+	program[3] = 0;
+	assert_int_equal(ass_native_capsule_continue(&transaction, &source, program,
+		sizeof(program) - 1, image, record_capsule_program, NULL), 0x80000002);
 	assert_int_equal(ass_native_capsule_continue(&transaction, &source, program,
 		sizeof(program), image, record_capsule_program, NULL), 0);
-	assert_int_equal(program[3], 0x8000000f);
-	program[4] = 0;
 	assert_int_equal(ass_native_capsule_continue(&transaction, &source, program,
-		sizeof(program), image, record_capsule_program, NULL), 0);
-	assert_int_equal(program[3], 0);
-	assert_int_equal(ass_native_capsule_continue(&transaction, &source, program,
-		sizeof(program), image, record_capsule_program, NULL), 0);
-	assert_int_equal(program[3], 0x8000000f);
+		sizeof(program), image, record_capsule_program, NULL), 0x8000000f);
 	assert_int_equal(program_calls, 2);
 	selected = 0;
 	assert_int_equal(ass_native_capsule_select_ranges(&source, &geometry,
@@ -1358,8 +1353,17 @@ static void signed_capsule_source_is_rechecked(void **unused)
 	assert_int_equal(ass_native_mm_dispatch(owner, &policy, NULL, &phase, NULL,
 		info, sizeof(info)), 0x80000003);
 	assert_int_equal(ass_native_mm_dispatch(owner, &policy, NULL, &phase, &capsule,
-		info, sizeof(info)), 0);
-	assert_int_equal(read_le32(wire->data + 16), sizeof(image));
+		info, sizeof(info)), 0x80000002);
+	assert_int_equal(wire->message_length, 28);
+	assert_memory_equal(wire->data + 12, (uint8_t[16]) { 0 }, 16);
+	assert_int_equal(transaction.floor, 0);
+	assert_false(source.authorized);
+	const size_t info_size = sizeof(*wire) + 24;
+	wire->message_length = 24;
+	write_le32(wire->data, 1);
+	assert_int_equal(ass_native_mm_dispatch(owner, &policy, NULL, &phase, &capsule,
+		info, info_size), 0);
+	assert_int_equal(read_le32(wire->data + 12), sizeof(image));
 	const uint16_t lsv[] = { 'F', 'm', 'p', 'L', 's', 'v', 0 };
 	uint32_t version = 35;
 	const uint32_t nv = PAYLOAD_MM_AUTHVAR_ATTR_NON_VOLATILE |
@@ -1367,39 +1371,21 @@ static void signed_capsule_source_is_rechecked(void **unused)
 	assert_int_equal(authvar_owner_set(owner, lsv, geometry.image_guid, nv,
 		sizeof(version), &version, false, NULL, NULL), 0);
 	assert_int_equal(ass_native_mm_dispatch(owner, &policy, NULL, &phase, &capsule,
-		info, sizeof(info)), 0);
-	assert_int_equal(read_le32(wire->data + 24), 35);
+		info, info_size), 0);
+	assert_int_equal(read_le32(wire->data + 20), 35);
 	version = 31;
 	assert_int_equal(authvar_owner_set(owner, lsv, geometry.image_guid, nv,
 		sizeof(version), &version, false, NULL, NULL), 0);
 	assert_int_equal(ass_native_mm_dispatch(owner, &policy, NULL, &phase, &capsule,
-		info, sizeof(info)), 0);
-	assert_int_equal(read_le32(wire->data + 24), 35);
-	uint8_t begin[36 + sizeof(ass_fixture_signature)] = { 0 };
-	size_t reply_size = sizeof(begin);
-	write_le32(begin, 2);
+		info, info_size), 0);
+	assert_int_equal(read_le32(wire->data + 20), 35);
+	uint8_t begin[32 + sizeof(ass_fixture_signature)] = { 0 };
+	write_le32(begin, 1);
 	write_le32(begin + 4, ASS_CAPSULE_BEGIN);
-	write_le32(begin + 24, sizeof(body));
-	write_le32(begin + 28, 32);
-	write_le32(begin + 32, sizeof(ass_fixture_signature));
-	memcpy(begin + 36, ass_fixture_signature, sizeof(ass_fixture_signature));
-	program_calls = 0;
-	assert_int_equal(ass_native_capsule_dispatch(&transaction, &source, owner, &crypto,
-		&platform, begin, sizeof(begin), image, &reply_size), 0);
-	assert_int_equal(read_le32(begin + 12), 0x8000000f);
-	assert_int_equal(read_le32(begin + 8), 0);
-	assert_int_equal(reply_size, 36);
-	assert_int_equal(program_calls, 0);
-	assert_false(source.authorized);
-	write_le32(begin + 28, 31);
-	reply_size = sizeof(begin);
-	assert_int_equal(ass_native_capsule_dispatch(&transaction, &source, owner, &crypto,
-		&platform, begin, sizeof(begin), image, &reply_size), 0);
-	assert_int_equal(read_le32(begin + 12), 0x80000002);
-	assert_int_equal(read_le32(begin + 8), 0);
-	assert_int_equal(reply_size, 36);
-	write_le32(begin + 28, 32);
-	write_le64(begin + 16, 0x100000);
+	write_le32(begin + 20, sizeof(body));
+	write_le32(begin + 24, 32);
+	write_le32(begin + 28, sizeof(ass_fixture_signature));
+	memcpy(begin + 32, ass_fixture_signature, sizeof(ass_fixture_signature));
 	static _Alignas(8) uint8_t shared[EFI_VARIABLE_SERVICE_BUFFER_SIZE];
 	_Alignas(8) uint8_t scratch[sizeof(*wire) + sizeof(begin)];
 	struct efi_variable_service_buffer *mailbox = (void *)shared;
@@ -1416,34 +1402,62 @@ static void signed_capsule_source_is_rechecked(void **unused)
 	memcpy(&reply->guid, &wire->guid, sizeof(reply->guid));
 	reply->message_length = sizeof(begin);
 	memcpy(reply->data, begin, sizeof(begin));
+	program_calls = 0;
+	assert_int_equal(ass_native_mailbox_dispatch(owner, &policy, NULL, &phase, &capsule,
+		shared, sizeof(shared), scratch, sizeof(scratch)), EFI_VARIABLE_SERVICE_RET_SUCCESS);
+	assert_int_equal(mailbox->state, EFI_VARIABLE_SERVICE_BUFFER_RESPONSE);
+	assert_int_equal(mailbox->transaction, 7);
+	assert_int_equal(mailbox->status, 0x8000000f);
+	assert_int_equal(mailbox->response_size, sizeof(scratch));
+	assert_int_equal(reply->message_length, 32);
+	assert_memory_equal(reply->data, begin, 32);
+	assert_int_equal(program_calls, 0);
+	assert_false(source.authorized);
+
+	write_le32(begin + 24, 31);
+	size_t reply_size = sizeof(begin);
+	assert_int_equal(ass_native_capsule_dispatch(&transaction, &source, owner, &crypto,
+		&platform, begin, sizeof(begin), image, &reply_size), 0x80000002);
+	assert_int_equal(read_le32(begin + 8), 0);
+	assert_int_equal(reply_size, 32);
+	write_le32(begin + 24, 32);
+	write_le64(begin + 12, 0x100000);
+	mailbox->state = EFI_VARIABLE_SERVICE_BUFFER_REQUEST;
+	mailbox->transaction++;
+	reply->message_length = sizeof(begin);
+	memcpy(reply->data, begin, sizeof(begin));
 	assert_int_equal(ass_native_mailbox_dispatch(owner, &policy, NULL, &phase, &capsule,
 		shared, sizeof(shared), scratch, sizeof(scratch)), EFI_VARIABLE_SERVICE_RET_SUCCESS);
 	assert_int_equal(mailbox->status, 0);
-	assert_int_equal(mailbox->response_size, sizeof(*reply) + 36);
-	assert_int_equal(reply->message_length, 36);
-	memcpy(begin, reply->data, 36);
-	assert_int_equal(read_le32(begin + 12), 0);
-	assert_int_equal(read_le32(begin + 8), 2);
+	assert_int_equal(mailbox->response_size, sizeof(*reply) + 32);
+	assert_int_equal(reply->message_length, 32);
+	assert_int_equal(read_le32(reply->data + 8), 2);
 	assert_int_equal(program_calls, 1);
 	/* Model the commit boundary after an admitted inactive-slot plan. */
 	transaction.plan.trial_slot = 2;
 	transaction.plan.blocks = 2;
-	program[2] = 2;
-	assert_int_equal(ass_native_capsule_dispatch(&transaction, &source, owner, &crypto,
-		&platform, program, sizeof(program), image, &reply_size), 0);
-	assert_int_equal(program[3], 0);
+	program[2] = read_le32(reply->data + 8);
+	for (uint32_t block = 0; block < 2; block++) {
+		program[3] = block;
+		mailbox->state = EFI_VARIABLE_SERVICE_BUFFER_REQUEST;
+		mailbox->transaction++;
+		mailbox->message_size = sizeof(*reply) + sizeof(program);
+		reply->message_length = sizeof(program);
+		memcpy(reply->data, program, sizeof(program));
+		assert_int_equal(ass_native_mailbox_dispatch(owner, &policy, NULL, &phase, &capsule,
+			shared, sizeof(shared), scratch, sizeof(scratch)), EFI_VARIABLE_SERVICE_RET_SUCCESS);
+		assert_int_equal(mailbox->status, 0);
+		assert_int_equal(mailbox->response_size, sizeof(*reply) + sizeof(program));
+		assert_int_equal(reply->message_length, sizeof(program));
+		assert_memory_equal(reply->data, program, sizeof(program));
+		assert_int_equal(trial_commits, block);
+	}
 	assert_int_equal(program_calls, 2);
-	assert_int_equal(trial_commits, 0);
-	program[4] = 1;
-	assert_int_equal(ass_native_capsule_dispatch(&transaction, &source, owner, &crypto,
-		&platform, program, sizeof(program), image, &reply_size), 0);
-	assert_int_equal(program[3], 0);
 	assert_int_equal(trial_commits, 1);
 	assert_int_equal(ass_native_capsule_dispatch(&transaction, &source, owner, &crypto,
-		&platform, program, sizeof(program), image, &reply_size), 0);
-	assert_int_equal(program[3], 0x8000000f);
+		&platform, program, sizeof(program), image, &reply_size), 0x8000000f);
 	assert_int_equal(trial_commits, 1);
-	program[4] = 0;
+	program[3] = 0;
 	close[2] = 2;
 	assert_int_equal(ass_native_capsule_dispatch(&transaction, &source, owner, &crypto,
 		&platform, close, sizeof(close), image, &reply_size), 0);
@@ -1454,12 +1468,10 @@ static void signed_capsule_source_is_rechecked(void **unused)
 	program_calls = 0;
 	assert_int_equal(ass_native_capsule_dispatch(&transaction, &source, owner, &crypto,
 		&platform, begin, sizeof(begin), image, &reply_size), 0);
-	assert_int_equal(read_le32(begin + 12), 0);
 	program[2] = read_le32(begin + 8);
 	body[32 + ranges[1].offset] ^= 1;
 	assert_int_equal(ass_native_capsule_dispatch(&transaction, &source, owner, &crypto,
-		&platform, program, sizeof(program), image, &reply_size), 0);
-	assert_int_equal(program[3], 0x8000001a);
+		&platform, program, sizeof(program), image, &reply_size), 0x8000001a);
 	assert_false(source.authorized);
 	assert_int_equal(program_calls, 1);
 	body[32 + ranges[1].offset] ^= 1;
@@ -1468,12 +1480,9 @@ static void signed_capsule_source_is_rechecked(void **unused)
 		&platform, close, sizeof(close), image, &reply_size), 0);
 	write_le32(begin + 8, 0);
 	program_calls = 0;
-	/* Revision 1 lacks the separate result field. Its signature is unchanged. */
-	write_le32(begin, 1);
-	memmove(begin + 12, begin + 16, sizeof(begin) - 16);
 	mailbox->state = EFI_VARIABLE_SERVICE_BUFFER_REQUEST;
 	mailbox->transaction++;
-	reply->message_length = sizeof(begin) - sizeof(uint32_t);
+	reply->message_length = sizeof(begin);
 	mailbox->message_size = sizeof(*reply) + reply->message_length;
 	memcpy(reply->data, begin, reply->message_length);
 	assert_int_equal(ass_native_mailbox_dispatch(owner, &policy, NULL, &phase, &capsule,
@@ -1665,9 +1674,9 @@ static void capsule_ram_excludes_mailbox(void **unused)
 		0x100000, 0x104000, 0x101000, 0x1000));
 }
 
-static void capsule_wire_uses_revision_header(void **unused)
+static void capsule_wire_requires_revision_one(void **unused)
 {
-	uint8_t wire[28] = { 0 };
+	uint8_t wire[29] = { 0 };
 	uint8_t *message = wire + 1; /* A packed MM message need not be word aligned. */
 	struct ass_capsule_wire_request request;
 	uint8_t *payload;
@@ -1676,18 +1685,19 @@ static void capsule_wire_uses_revision_header(void **unused)
 	message[0] = 1;
 	message[4] = ASS_CAPSULE_PROGRAM;
 	message[8] = 0x42;
+	assert_false(ass_capsule_wire_payload(message, 11, &request, &payload, &size));
 	assert_true(ass_capsule_wire_payload(message, 16, &request, &payload, &size));
+	assert_int_equal(request.revision, 1);
 	assert_int_equal(request.command, ASS_CAPSULE_PROGRAM);
 	assert_int_equal(request.transaction, 0x42);
 	assert_ptr_equal(payload, message + 12);
 	assert_int_equal(size, 4);
 	message[0] = 2;
-	assert_false(ass_capsule_wire_payload(message, 15, &request, &payload, &size));
-	assert_true(ass_capsule_wire_payload(message, 20, &request, &payload, &size));
-	assert_ptr_equal(payload, message + 16);
-	assert_int_equal(size, 4);
+	message[4] = ASS_CAPSULE_INFO;
+	message[8] = 0;
+	assert_false(ass_capsule_wire_payload(message, 28, &request, &payload, &size));
 	message[0] = 3;
-	assert_false(ass_capsule_wire_payload(message, 20, &request, &payload, &size));
+	assert_false(ass_capsule_wire_payload(message, 28, &request, &payload, &size));
 }
 
 static void fixed_certificate_asset_requires_canonical_lists(void **unused)
@@ -2016,7 +2026,7 @@ int main(void)
 		cmocka_unit_test(signed_capsule_source_is_rechecked),
 		cmocka_unit_test(signed_capsule_bios_fallback),
 		cmocka_unit_test(signed_capsule_selects_inactive_slot),
-		cmocka_unit_test(capsule_wire_uses_revision_header),
+		cmocka_unit_test(capsule_wire_requires_revision_one),
 		cmocka_unit_test(capsule_ram_excludes_mailbox),
 		cmocka_unit_test(fixed_certificate_asset_requires_canonical_lists),
 #ifdef ASS_FIXED_ASSET_TEST
