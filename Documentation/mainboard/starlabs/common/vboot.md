@@ -1,12 +1,13 @@
 # Star Labs verified boot
 
-Verified boot is opt-in for HZ, B8 and F2. Release configuration is maintained
+Verified boot is opt-in for HZ, B8, B7-U and F2. Release configuration is maintained
 outside this repository because it contains board blobs and signing inputs.
 
 | System | Firmware GUID |
 | --- | --- |
 | StarBook Horizon (HZ) | `b96a6b09-dc2c-4e3a-86ee-47016c7b035a` |
 | StarBook Mk VIII (B8) | `581c8874-50e1-4231-af48-04cff1c4668f` |
+| StarBook Mk VII (B7-U) | `cb954e2e-da2b-4815-95d4-0efa3c25a0dc` |
 | StarFighter Mk II (F2) | `eef5c7c3-124f-406a-87fe-4b58589fd331` |
 
 The release configuration selects the board's `vboot.fmd`, TPM-backed anti-rollback,
@@ -31,11 +32,9 @@ image. Intel Fast SPI locks the controller range for `WP_RO`. B8 also
 requires external programming and verification of the Fudan chip's
 status register 2.
 
-B7-U has a separate verified-boot layout with an 8 MiB, top-aligned
-`WP_RO` and GUID `cb954e2e-da2b-4815-95d4-0efa3c25a0dc`. Its ordinary
-release uses GUID `85584837-7b03-4b6c-940c-8b6186cbf7a1` and capsule
-regions `COREBOOT EC`. Qualify the B7-U migration before publishing
-a conversion.
+B7-U uses an 8 MiB, top-aligned `WP_RO`. Its ordinary release uses
+GUID `85584837-7b03-4b6c-940c-8b6186cbf7a1` and capsule regions
+`COREBOOT EC`. Qualify the B7-U migration before publishing a conversion.
 
 Routine single-slot capsules require an erased `RW_NVRAM`, clearing the
 previous image's successful-boot result. The updated image records its
