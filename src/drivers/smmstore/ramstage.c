@@ -19,7 +19,8 @@ void lb_smmstorev2(struct lb_header *header)
 		return;
 
 	struct smmstore_params_info info;
-	smmstore_get_info(&info);
+	if (smmstore_get_info(&info))
+		return;
 
 	rec = lb_new_record(header);
 	store = (struct lb_smmstorev2 *)rec;
