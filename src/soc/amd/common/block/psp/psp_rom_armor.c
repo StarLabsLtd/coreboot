@@ -1,49 +1,50 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 
 #include <amdblocks/psp.h>
+#include <boot_device.h>
 #include <bootstate.h>
+#include <cpu/x86/cache.h>
+#include <cpu/x86/mp.h>
 #include <cpu/x86/smm.h>
 #include <smm_call.h>
 #include "psp_rom_armor_apmc.h"
 
-/*
- * Ramstage wrappers that trigger SMI to execute ROM Armor operations in SMM.
- * These functions communicate with SMM via CPU registers (call_smm)
- */
+#define MMAP_CHUNK (4 * KiB)
 
-/*
- * Read data from the SPI flash via PSP ROM Armor.
- * ROM Armor 2 only.
- *
- * On ROM Armor 3, reads can be done directly through ROM2/ROM3 MMIO,
- * so this function is not used.
- */
 static ssize_t rom_armor_ramstage_readat(const struct region_device *rd, void *buf,
 					 size_t offset, size_t len)
 {
-	struct rom_armor_params_read params = {
-		.buf = buf,
-		.offset = offset,
-		.size = len,
-	};
-	u32 ret;
+	const struct region_device *flash = boot_device_ro();
 
-	printk(BIOS_DEBUG, "PSP RomArmor (ramstage): Read offset=0x%zx, len=0x%zx\n",
-	       offset, len);
+	/* Keep each access within one of the separate ROM2 and ROM3 windows. */
+	for (size_t done = 0; done < len;) {
+		size_t addr = offset + done;
+		size_t chunk = MIN(len - done, MMAP_CHUNK - addr % MMAP_CHUNK);
 
-	if (!buf) {
-		printk(BIOS_ERR, "PSP RomArmor (ramstage): Invalid read parameters\n");
-		return -1;
+		if (rdev_readat(flash, (uint8_t *)buf + done, addr, chunk) != chunk)
+			return -1;
+		done += chunk;
 	}
-
-	ret = call_smm(APM_CNT_ROM_ARMOR, ROM_ARMOR_APM_CMD_READ, &params);
-
-	if (ret != ROM_ARMOR_RET_SUCCESS) {
-		printk(BIOS_ERR, "PSP RomArmor (ramstage): Read failed, ret=%u\n", ret);
-		return -1;
-	}
-
 	return len;
+}
+
+/* The PSP writes the flash behind the CPU cache; drop stale lines of the mapping. */
+static void invalidate_mmap(size_t offset, size_t len)
+{
+	const struct region_device *flash = boot_device_ro();
+
+	while (len) {
+		size_t chunk = MIN(len, MMAP_CHUNK - offset % MMAP_CHUNK);
+		void *mapping = rdev_mmap(flash, offset, chunk);
+
+		if (mapping) {
+			clflush_region((uintptr_t)mapping, chunk);
+			rdev_munmap(flash, mapping);
+		}
+		offset += chunk;
+		len -= chunk;
+	}
+	mfence();
 }
 
 static ssize_t rom_armor_ramstage_writeat(const struct region_device *rd, const void *buf,
@@ -65,6 +66,8 @@ static ssize_t rom_armor_ramstage_writeat(const struct region_device *rd, const 
 	}
 
 	ret = call_smm(APM_CNT_ROM_ARMOR, ROM_ARMOR_APM_CMD_WRITE, &params);
+	/* A failed write may still have changed part of the range. */
+	invalidate_mmap(offset, len);
 
 	if (ret != ROM_ARMOR_RET_SUCCESS) {
 		printk(BIOS_ERR, "PSP ROM Armor (ramstage): Write failed, ret=%u\n", ret);
@@ -87,6 +90,7 @@ static ssize_t rom_armor_ramstage_eraseat(const struct region_device *rd,
 	       offset, len);
 
 	ret = call_smm(APM_CNT_ROM_ARMOR, ROM_ARMOR_APM_CMD_ERASE, &params);
+	invalidate_mmap(offset, len);
 
 	if (ret != ROM_ARMOR_RET_SUCCESS) {
 		printk(BIOS_ERR, "PSP ROM Armor (ramstage): Erase failed, ret=%u\n", ret);
@@ -97,11 +101,11 @@ static ssize_t rom_armor_ramstage_eraseat(const struct region_device *rd,
 }
 
 
-/* Region device operations for ramstage - uses APM calls to SMM */
+/* Ramstage reads use the flash mapping; writes and erases go through SMM. */
 const struct region_device_ops rom_armor_apm_ops = {
 	.mmap = NULL,
 	.munmap = NULL,
-	.readat = rom_armor_ramstage_readat,	/* Only used by ROM Armor 2 */
+	.readat = rom_armor_ramstage_readat,
 	.writeat = rom_armor_ramstage_writeat,
 	.eraseat = rom_armor_ramstage_eraseat,
 };
