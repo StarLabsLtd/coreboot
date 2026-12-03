@@ -14,13 +14,18 @@ bool clflush_supported(void)
 
 void clflush_region(const uintptr_t start, const size_t size)
 {
-	uintptr_t addr;
+	if (!size || size - 1 > UINTPTR_MAX - start)
+		return;
+
 	const size_t cl_size = ((cpuid_ebx(1) >> 8) & 0xff) * 8;
+	const uintptr_t end = start + (size - 1);
+	const uintptr_t first = ALIGN_DOWN(start, cl_size);
+	const size_t lines = (ALIGN_DOWN(end, cl_size) - first) / cl_size + 1;
 
-	printk(BIOS_SPEW, "CLFLUSH [0x%lx, 0x%lx]\n", start, start + size);
+	printk(BIOS_SPEW, "CLFLUSH [0x%lx, 0x%lx]\n", start, end);
 
-	for (addr = ALIGN_DOWN(start, cl_size); addr < start + size; addr += cl_size)
-		clflush((void *)addr);
+	for (size_t i = 0; i < lines; i++)
+		clflush((void *)(first + i * cl_size));
 }
 
 /*
