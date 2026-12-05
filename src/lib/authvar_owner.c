@@ -355,7 +355,11 @@ uint64_t authvar_owner_set_languages(struct authvar_owner *local, const void *gu
 		return status;
 	if (peer_length >= local->maximum_data_size)
 		return PAYLOAD_MM_AUTHVAR_STATUS_INVALID_PARAMETER;
-	const enum local_buffer banks[] = { inactive_bank(local, true), inactive_bank(local, false) };
+	/* A language-code update may still need its previous volatile bank.
+	 * Use the record buffer for the intermediate image and the inactive
+	 * NV bank's entries to index it until the final image is ready.
+	 */
+	const enum local_buffer banks[] = { LOCAL_RECORD, inactive_bank(local, false) };
 	uint8_t *candidate = local_buffer(local, banks[1]);
 	struct payload_mm_authvar_store_index staged = local->index;
 	/* The peer may be a non-terminated slice of a supported language list. */
@@ -391,7 +395,9 @@ uint64_t authvar_owner_set_languages(struct authvar_owner *local, const void *gu
 		if (write.action != PAYLOAD_MM_AUTHVAR_WRITE_NOOP) {
 			if (step)
 				return publish_candidate(local, banks[1], NULL);
-			if (scan_bank(local, banks[0], &staged) != CB_SUCCESS)
+			staged = bank_index(local, banks[1]);
+			if (payload_mm_authvar_store_scan(&staged, local_buffer(local, banks[0]),
+			    local->limits.maximum_store_size, &local->limits) != CB_SUCCESS)
 				return PAYLOAD_MM_AUTHVAR_STATUS_DEVICE_ERROR;
 		}
 	}
