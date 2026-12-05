@@ -59,6 +59,7 @@ enum cb_err efi_variable_service_get_uint(const char *name, uint32_t *value);
 /* Finalization may request a cold reboot after store recovery. */
 #define EFI_VARIABLE_SERVICE_REBOOT_REQUIRED 1
 int efi_variable_service_finalize(void);
+bool efi_variable_service_ram_ready(void);
 struct efi_variable_service_spi_window {
 	bool restore_wp;
 	bool was_in_smm;

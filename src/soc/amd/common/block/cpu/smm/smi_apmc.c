@@ -10,6 +10,7 @@
 #include <cpu/x86/smm.h>
 #include <delay.h>
 #include <drivers/option/cfr_runtime.h>
+#include <efi_variable_service.h>
 #include <elog.h>
 #include <soc/smi.h>
 #include <smmstore.h>
@@ -179,7 +180,45 @@ void fch_apmc_smi_handler(void)
 			cfr_runtime_apply_smi();
 		break;
 	case APM_CNT_SMMINFO:
-		psp_notify_smm();
+		if (CONFIG(ASS)) {
+			amd64_smm_state_save_area_t *state = find_save_state(cmd);
+
+			if (state)
+				state->rax = psp_notify_smm() ? 1 : 0;
+		} else {
+			psp_notify_smm();
+		}
+		break;
+	case APM_CNT_FINALIZE:
+		if (CONFIG(ASS)) {
+			amd64_smm_state_save_area_t *state = find_save_state(cmd);
+
+			if (state) {
+				/* Recovery writes must use only the sealed, checked PSP owner. */
+				const int result = psp_rom_armor_seal() ?
+					efi_variable_service_finalize() : -1;
+
+				switch (result) {
+				case 0:
+					state->rax = 0;
+					break;
+				case EFI_VARIABLE_SERVICE_REBOOT_REQUIRED:
+					state->rax = APM_FINALIZE_REBOOT_REQUIRED;
+					break;
+				default:
+					state->rax = APM_FINALIZE_EFI_ERROR;
+					break;
+				}
+			}
+		}
+		break;
+	case APM_CNT_EFI_VARIABLE_SERVICE:
+		if (CONFIG(ASS)) {
+			amd64_smm_state_save_area_t *state = find_save_state(cmd);
+
+			if (state)
+				state->rax = efi_variable_service_communicate();
+		}
 		break;
 	}
 

@@ -5,6 +5,7 @@
 #include <cpu/x86/smm.h>
 #include <smm_call.h>
 #include <stdint.h>
+#include <reset.h>
 
 static void apmc_log(const char *fn, u8 cmd)
 {
@@ -21,6 +22,7 @@ static void apmc_log(const char *fn, u8 cmd)
 	case APM_CNT_ELOG_GSMI:
 		break;
 	case APM_CNT_SMMSTORE:
+	case APM_CNT_EFI_VARIABLE_SERVICE:
 		break;
 	case APM_CNT_CFR_RUNTIME_APPLY:
 		if (CONFIG(DRIVERS_OPTION_CFR_RUNTIME_APPLY))
@@ -37,6 +39,15 @@ static void apmc_log(const char *fn, u8 cmd)
 	}
 }
 
+#if ENV_TEST
+u32 apm_control_call_smm(u8 cmd);
+#else
+static u32 apm_control_call_smm(u8 cmd)
+{
+	return call_smm(cmd, 0, NULL);
+}
+#endif
+
 enum cb_err apm_control(u8 cmd)
 {
 	/* Never proceed inside SMI handler or without one. */
@@ -46,12 +57,25 @@ enum cb_err apm_control(u8 cmd)
 	apmc_log(__func__, cmd);
 
 	/* Now raise the SMI. */
-	u32 ret = call_smm(cmd, 0, NULL);
-	if (CONFIG(SOC_INTEL_COMMON_BLOCK_SMM) &&
+	u32 ret = apm_control_call_smm(cmd);
+	if (CONFIG(ASS) && cmd == APM_CNT_SMMINFO && ret)
+		return CB_ERR;
+
+	if ((CONFIG(SOC_INTEL_COMMON_BLOCK_SMM) || CONFIG(ASS)) &&
 	    cmd == APM_CNT_FINALIZE && ret) {
-		printk(BIOS_ERR, "APMC command 0x%02x failed.\n", cmd);
-		if (CONFIG(SECURITY_FAIL_CLOSED))
-			die("SMM finalization failed\n");
+		const bool reboot = CONFIG(ASS) && (ret & APM_FINALIZE_REBOOT_REQUIRED);
+		const u32 errors = CONFIG(ASS) ? ret & ~APM_FINALIZE_REBOOT_REQUIRED : ret;
+
+		if (errors) {
+			printk(BIOS_ERR, "APMC command 0x%02x failed.\n", cmd);
+			if (CONFIG(SECURITY_FAIL_CLOSED) ||
+			    (CONFIG(ASS) && (reboot || errors != APM_FINALIZE_OTHER_ERROR)))
+				die("SMM finalization failed\n");
+		}
+		if (reboot) {
+			printk(BIOS_INFO, "Rebooting after EFI variable store migration\n");
+			board_reset();
+		}
 		return CB_ERR;
 	}
 

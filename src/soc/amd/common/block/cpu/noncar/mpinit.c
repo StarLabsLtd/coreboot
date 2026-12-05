@@ -43,6 +43,10 @@ void mp_init_cpus(struct bus *cpu_bus)
 		psp_rom_armor_init(enforce, get_boot_mode() == LB_BOOT_MODE_FLASH_UPDATE);
 	}
 	/* SMMINFO only needs to be set up when booting from S5 */
-	if (!acpi_is_wakeup_s3())
-		apm_control(APM_CNT_SMMINFO);
+	if (!acpi_is_wakeup_s3()) {
+		int ret = apm_control(APM_CNT_SMMINFO);
+
+		if (CONFIG(ASS) && ret != CB_SUCCESS)
+			die("PSP: Failed to register SMM\n");
+	}
 }

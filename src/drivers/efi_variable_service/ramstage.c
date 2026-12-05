@@ -3,6 +3,7 @@
 #include <acpi/acpi.h>
 #include <boot/coreboot_tables.h>
 #include <boot_device.h>
+#include <bootmem.h>
 #include <cbmem.h>
 #include <commonlib/coreboot_tables.h>
 #include <console/console.h>
@@ -13,10 +14,22 @@
 #include <smmstore.h>
 #include <string.h>
 #include <uuid.h>
+#include <vendorcode/amd/opensil/opensil.h>
 
 #include "state.h"
 
 static bool service_prepared;
+
+bool efi_variable_service_ram_ready(void)
+{
+	if (!CONFIG(SOC_AMD_PHOENIX_OPENSIL) || !CONFIG(DRIVERS_EFI_UPDATE_CAPSULES))
+		return true;
+
+	const size_t end = CONFIG_EARLY_RESERVED_DRAM_BASE;
+
+	return end > 1 * MiB && bootmem_region_targets_type(1 * MiB, end - 1 * MiB,
+							BM_MEM_RAM);
+}
 
 static bool prepare_service(struct efi_variable_service_state *state, uintptr_t buffer)
 {
@@ -25,15 +38,19 @@ static bool prepare_service(struct efi_variable_service_state *state, uintptr_t 
 	size_t block_size = SMM_BLOCK_SIZE;
 	uintptr_t smram_base;
 	size_t smram_size;
-	const uintptr_t ram_end = (uintptr_t)cbmem_top();
+	const uintptr_t ram_end = CONFIG(SOC_AMD_PHOENIX_OPENSIL) ?
+		CONFIG_EARLY_RESERVED_DRAM_BASE : (uintptr_t)cbmem_top();
 
 	smm_region(&smram_base, &smram_size);
 	if (!smram_size || ram_end <= 1 * MiB || ram_end > smram_base ||
-	    ram_end > UINT32_MAX || fmap_locate_area("SMMSTORE", &store) ||
+	    ram_end > (uintptr_t)cbmem_top() || ram_end > UINT32_MAX || fmap_locate_area("SMMSTORE", &store) ||
 	    boot_device_rw_subregion(&store, &store_rdev) ||
 	    region_offset(&store) > UINT32_MAX || region_sz(&store) > UINT32_MAX ||
 	    !region_sz(&store) || !IS_ALIGNED(region_sz(&store), block_size) ||
 	    !IS_ALIGNED(region_offset(&store), block_size))
+		return false;
+	if (CONFIG(SOC_AMD_PHOENIX_OPENSIL) && CONFIG(DRIVERS_EFI_UPDATE_CAPSULES) &&
+	    !opensil_memory_region_is_ram(1 * MiB, ram_end - 1 * MiB))
 		return false;
 	if (CONFIG_SMMSTORE_BLOCK_SIZE == 0x1000 &&
 	    efi_fv_store_block_size(&store_rdev, block_size, &block_size) != CB_SUCCESS)
