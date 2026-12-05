@@ -115,6 +115,7 @@ extern struct region_device rom_armor_smm_rw;
 
 /* SMM-only ASS writer, available after checked registration, ownership and sealing. */
 const struct region_device *psp_rom_armor_smm_device(void);
+const struct region_device *psp_smm_flash_device(void);
 /* Close the raw APMC path irrevocably and report whether the ASS writer is ready. */
 bool psp_rom_armor_seal(void);
 
