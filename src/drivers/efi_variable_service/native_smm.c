@@ -14,7 +14,7 @@
 
 struct ass_smm_owner {
 	struct ass_native_store store;
-	struct authvar_policy policy;
+	struct ass_variable_rules rules;
 	struct authvar_owner *owner;
 	enum ass_mm_phase phase;
 	struct ass_capsule_transaction capsule;
@@ -77,7 +77,7 @@ uint64_t ass_native_smm_start(void *arena, size_t arena_size,
 			return PAYLOAD_MM_AUTHVAR_STATUS_DEVICE_ERROR;
 		/* Keep the retained store and close boot access on resume. */
 		authvar_owner_enter_runtime(owner);
-		service->policy.locked = true;
+		service->rules.policy.locked = true;
 		service->phase = ASS_MM_RUNTIME;
 		return ass_native_store_resume(&service->store, owner, region, memory.scratch) ?
 			0 : PAYLOAD_MM_AUTHVAR_STATUS_DEVICE_ERROR;
@@ -127,7 +127,7 @@ uint32_t ass_native_smm_communicate(void *arena, void *mailbox, size_t mailbox_s
 	memcpy(wire, message, size);
 	if (request_pending(buffer, id)) {
 		const size_t length = wire->message_length;
-		const uint32_t status = ass_native_mm_dispatch(service->owner, &service->policy,
+		const uint32_t status = ass_native_mm_dispatch(service->owner, &service->rules,
 			&service->phase, capsule, wire, size - sizeof(*wire));
 
 		if (request_pending(buffer, id)) {
@@ -163,7 +163,7 @@ enum cb_err ass_native_smm_option(void *arena, const char *name, uint32_t *value
 {
 	struct ass_smm_owner *service = arena;
 
-	return ass_native_option(service->owner, &service->policy, name, value, write);
+	return ass_native_option(service->owner, &service->rules, name, value, write);
 }
 
 bool ass_native_smm_bind_capsule(void *arena, struct ass_mm_capsule *capsule, bool resume)
