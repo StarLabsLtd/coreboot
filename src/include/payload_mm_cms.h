@@ -94,6 +94,11 @@ enum payload_mm_verify_status payload_mm_cms_verify_streamed_untrusted(
 	payload_mm_cms_content_hash_fn *hash_content, void *hash_context,
 	struct payload_mm_cms_verified_signer *verified);
 
+#ifdef PAYLOAD_MM_CAPSULE_CRYPTO
+bool payload_mm_capsule_anchor_valid(struct payload_mm_crypto_owner *owner,
+	const struct payload_mm_crypto_span *der);
+#endif
+
 /*
  * Check one previously verified CMS signer chain against one protected-store
  * X.509 anchor. All certificate views must be exact, disjoint subranges of

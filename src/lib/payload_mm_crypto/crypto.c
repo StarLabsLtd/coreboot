@@ -46,14 +46,6 @@ static mbedtls_md_type_t digest_type(enum payload_mm_hash_algorithm algorithm)
 		digest_types[algorithm] : MBEDTLS_MD_NONE;
 }
 
-enum payload_mm_hash_algorithm payload_mm_hash_from_md(mbedtls_md_type_t md)
-{
-	for (size_t i = 1; i < ARRAY_SIZE(digest_types); i++)
-		if (digest_types[i] == md)
-			return i;
-	return 0;
-}
-
 size_t payload_mm_hash_digest_size(enum payload_mm_hash_algorithm algorithm)
 {
 	return mbedtls_md_get_size(mbedtls_md_info_from_type(digest_type(algorithm)));
@@ -179,7 +171,7 @@ static bool x509_string_equal(const mbedtls_x509_buf *left,
 	return true;
 }
 
-static bool x509_name_equal(const mbedtls_x509_name *left,
+bool payload_mm_x509_name_equal(const mbedtls_x509_name *left,
 	const mbedtls_x509_name *right)
 {
 	while (left != NULL || right != NULL) {
@@ -233,11 +225,11 @@ enum payload_mm_verify_status payload_mm_authvar_x509_chain_verify_detailed(
 	mbedtls_x509_crt *child = &parsed[0];
 	size_t total = leaf->size + trust_anchor->size;
 	status = PAYLOAD_MM_VERIFY_REJECTED;
-	while (!signer_is_anchor && !x509_name_equal(&child->issuer, &anchor.subject)) {
+	while (!signer_is_anchor && !payload_mm_x509_name_equal(&child->issuer, &anchor.subject)) {
 		size_t match = 0;
 
 		for (size_t i = 1; i < count; i++) {
-			if (used[i] || !x509_name_equal(&child->issuer, &parsed[i].subject))
+			if (used[i] || !payload_mm_x509_name_equal(&child->issuer, &parsed[i].subject))
 				continue;
 			if (match)
 				goto out;

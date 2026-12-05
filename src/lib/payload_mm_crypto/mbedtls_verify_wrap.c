@@ -11,8 +11,8 @@
 #include "pk_wrap.h"
 
 /*
- * The capsule verifier only accepts RSA public keys.  Mbed TLS' general RSA
- * PK vtable also roots private-key, signing, encryption and decryption code.
+ * Mbed TLS' general RSA PK vtable also roots private-key, signing, encryption
+ * and decryption code.
  * Publish the deliberately smaller vtable needed by X.509 parsing and
  * signature verification instead of linking those unreachable operations.
  */

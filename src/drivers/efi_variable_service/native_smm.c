@@ -176,6 +176,11 @@ bool ass_native_smm_bind_capsule(void *arena, struct ass_mm_capsule *capsule, bo
 	struct ass_smm_owner *service = arena;
 	const struct ass_capsule_geometry *geometry = &capsule->platform->geometry;
 
+#ifdef PAYLOAD_MM_CAPSULE_CRYPTO
+	if (!resume && !payload_mm_capsule_anchor_valid(&service->owner->crypto,
+	    capsule->platform->root))
+		return false;
+#endif
 	if (resume ? service->capsule.active :
 	    ass_native_capsule_boot_floor(service->owner, geometry->image_guid,
 		geometry->compiled_floor, &service->capsule.floor, true))
