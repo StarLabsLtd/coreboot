@@ -1,7 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 
 #include <boot/authvar_owner.h>
-#include <boot/authvar_policy.h>
 #include <boot/payload_mm_authvar_authority.h>
 #include <boot/payload_mm_authvar_ftw.h>
 #include <boot/payload_mm_authvar_private_trust.h>
@@ -467,7 +466,7 @@ static const uint8_t pk_auth[] = {
 	0x9d, 0xd2, 0xaf, 0x4a, 0xdf, 0x68, 0xee, 0x49,
 	0x8a, 0xa9, 0x34, 0x7d, 0x37, 0x56, 0x65, 0xa7, [40] = 1,
 };
-static struct authvar_policy policy;
+static struct ass_variable_rules rules;
 static enum ass_mm_phase phase;
 
 static _Alignas(8) uint8_t wire_buffer[0x200];
@@ -484,7 +483,7 @@ static uint32_t dispatch(const EFI_GUID *guid, size_t size)
 		.transaction = &transaction, .source = &source,
 	};
 
-	return ass_native_mm_dispatch(memory.owner, &policy, &phase, &capsule, wire,
+	return ass_native_mm_dispatch(memory.owner, &rules, &phase, &capsule, wire,
 				      sizeof(wire_buffer) - sizeof(*wire));
 }
 
@@ -544,7 +543,7 @@ static uint32_t write_byte(const EFI_GUID *vendor, const uint16_t *variable,
 
 static void begin_boot(void)
 {
-	memset(&policy, 0, sizeof(policy));
+	memset(&rules, 0, sizeof(rules));
 	phase = ASS_MM_WAIT_END_OF_DXE;
 }
 
@@ -630,7 +629,7 @@ static void latched_store_still_locks(void **unused)
 	capsule_closes = 0;
 	ready_to_boot();
 	assert_int_equal(capsule_closes, 1);
-	assert_true(policy.locked);
+	assert_true(rules.policy.locked);
 	assert_true(memory.owner->end_of_dxe);
 	assert_true(memory.owner->ready);
 }
