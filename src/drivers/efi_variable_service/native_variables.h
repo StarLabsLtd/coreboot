@@ -3,11 +3,11 @@
 #ifndef EFI_VARIABLE_SERVICE_NATIVE_VARIABLES_H
 #define EFI_VARIABLE_SERVICE_NATIVE_VARIABLES_H
 
+#include <boot/authvar_policy.h>
 #include <commonlib/bsd/cb_err.h>
 #include <types.h>
 
 struct authvar_owner;
-struct authvar_policy;
 struct ass_capsule_platform;
 struct ass_capsule_source;
 struct ass_capsule_transaction;
@@ -28,11 +28,17 @@ enum ass_mm_phase {
 	ASS_MM_RUNTIME,
 };
 
-enum cb_err ass_native_option(struct authvar_owner *owner, const struct authvar_policy *policy,
+struct ass_variable_rules {
+	struct authvar_policy policy;
+	size_t varcheck_size;
+	_Alignas(uint32_t) uint8_t varcheck[16 * 1024];
+};
+
+enum cb_err ass_native_option(struct authvar_owner *owner, const struct ass_variable_rules *rules,
 	const char *name, uint32_t *value, bool write);
 
 /* Dispatch an aligned private snapshot with a validated header and payload capacity. */
-uint32_t ass_native_mm_dispatch(struct authvar_owner *owner, struct authvar_policy *policy,
+uint32_t ass_native_mm_dispatch(struct authvar_owner *owner, struct ass_variable_rules *rules,
 	enum ass_mm_phase *phase, const struct ass_mm_capsule *capsule,
 	struct mm_communication_header32 *wire, size_t capacity);
 
