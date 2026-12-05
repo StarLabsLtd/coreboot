@@ -1,5 +1,9 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 
+#if CONFIG(DRIVERS_EFI_CAPSULE_DISK_ONLY)
+#include <boot/efi_capsule_regions.h>
+#endif
+
 #include <acpi/acpi.h>
 #include <boot/coreboot_tables.h>
 #include <bootmem.h>
@@ -10,6 +14,7 @@
 #include <cpu/x86/pae.h>
 #include <drivers/efi/efivars.h>
 #include <drivers/efi/capsules.h>
+#include <fmap.h>
 #include <memrange.h>
 #include <smm_call.h>
 #include <smmstore.h>
@@ -114,12 +119,18 @@ static bool efi_is_disk_capsules_boot(void)
 	struct region_device rdev;
 	uint64_t os_indications = 0;
 	uint32_t size = sizeof(os_indications);
+	uint32_t attributes;
 
 	if (smmstore_lookup_region(&rdev))
 		return false;
 
-	if (efi_fv_get_option(&rdev, &efi_global_variable_guid, "OsIndications",
-			      &os_indications, &size) != CB_SUCCESS)
+	if (efi_fv_get_option_with_attributes(&rdev, &efi_global_variable_guid,
+			"OsIndications", &os_indications, &size, &attributes) != CB_SUCCESS)
+		return false;
+
+	if (CONFIG(DRIVERS_EFI_CAPSULE_DISK_ONLY) &&
+	    attributes != (EFI_VARIABLE_NON_VOLATILE | EFI_VARIABLE_BOOTSERVICE_ACCESS |
+			   EFI_VARIABLE_RUNTIME_ACCESS))
 		return false;
 
 	return size == sizeof(os_indications) &&
@@ -711,6 +722,8 @@ void efi_parse_capsules(void)
 		set_boot_mode(LB_BOOT_MODE_FLASH_UPDATE);
 		return;
 	}
+	if (CONFIG(DRIVERS_EFI_CAPSULE_DISK_ONLY))
+		return;
 
 	struct region_device rdev;
 	if (smmstore_lookup_region(&rdev)) {
@@ -792,8 +805,84 @@ exit:
 	memranges_teardown(&memory_map);
 }
 
+#if CONFIG(DRIVERS_EFI_CAPSULE_DISK_ONLY)
+static bool capsule_regions(struct lb_capsule_smmstore_region *regions,
+	uint32_t *count)
+{
+	char names[ASS_CAPSULE_MAX_RANGES][LB_CAPSULE_SMMSTORE_REGION_NAME_SIZE];
+	struct region store;
+	const uint32_t block_size = CONFIG_SMMSTORE_BLOCK_SIZE;
+	const size_t entries = efi_capsule_parse_regions(CONFIG_DRIVERS_EFI_CAPSULE_REGIONS, names);
+
+	*count = 0;
+	if (!entries || fmap_locate_area("SMMSTORE", &store))
+		return false;
+	for (size_t i = 0; i < entries; i++) {
+		const char *name = names[i];
+		struct region area;
+		uint64_t first, end;
+
+		if (fmap_locate_area(name, &area) || !region_sz(&area) ||
+		    region_offset(&area) > CONFIG_ROM_SIZE ||
+		    region_sz(&area) > CONFIG_ROM_SIZE - region_offset(&area))
+			return false;
+		first = ALIGN_DOWN(region_offset(&area), block_size);
+		end = ALIGN_UP(region_offset(&area) + region_sz(&area), block_size);
+		/* Interrupted edge-block updates must never erase variable storage. */
+		if (first < region_offset(&store) + region_sz(&store) &&
+		    region_offset(&store) < end)
+			return false;
+		for (size_t j = 0; j < i; j++) {
+			const struct lb_capsule_smmstore_region *other = &regions[j];
+
+			if (region_offset(&area) < (uint64_t)other->offset + other->size &&
+			    other->offset < region_offset(&area) + region_sz(&area))
+				return false;
+		}
+		memcpy(regions[i].name, name, sizeof(regions[i].name));
+		regions[i].offset = region_offset(&area);
+		regions[i].size = region_sz(&area);
+	}
+	*count = entries;
+	return true;
+}
+
+static void lb_efi_capsule_regions(struct lb_header *header)
+{
+	struct lb_capsule_smmstore_region regions[ASS_CAPSULE_MAX_RANGES];
+	struct lb_capsule_smmstore *record;
+	uint32_t count;
+
+	if (!capsule_regions(regions, &count))
+		die("Invalid ASS capsule region policy\n");
+	record = (void *)lb_new_record(header);
+	*record = (struct lb_capsule_smmstore) {
+		.tag = LB_TAG_CAPSULE_SMMSTORE,
+		.size = sizeof(*record) + count * sizeof(regions[0]),
+		.flags = get_boot_mode() == LB_BOOT_MODE_FLASH_UPDATE ?
+			LB_CAPSULE_SMMSTORE_WRITER_READY : 0,
+		.region_count = count,
+	};
+	memcpy(record->regions, regions, count * sizeof(regions[0]));
+}
+#endif
+
 void lb_efi_capsules(struct lb_header *header)
 {
+#if CONFIG(DRIVERS_EFI_CAPSULE_DISK_ONLY)
+	struct lb_capsule_delivery_policy *policy = (void *)lb_new_record(header);
+
+	*policy = (struct lb_capsule_delivery_policy) {
+		.tag = LB_TAG_CAPSULE_DELIVERY_POLICY,
+		.size = sizeof(*policy),
+		.revision = LB_CAPSULE_DELIVERY_POLICY_REVISION,
+		.header_size = sizeof(*policy),
+		.allowed_transports = LB_CAPSULE_DELIVERY_DISK,
+		/* Allow room for the capsule headers and authentication data. */
+		.max_nonpopulate = CONFIG_ROM_SIZE + MiB,
+	};
+	lb_efi_capsule_regions(header);
+#else
 	int i;
 	for (i = 0; i < uefi_capsule_count; ++i) {
 		struct lb_range *capsule = (void *)lb_new_record(header);
@@ -806,6 +895,7 @@ void lb_efi_capsules(struct lb_header *header)
 		capsule->range_start = uefi_capsules[i].base;
 		capsule->range_size = uefi_capsules[i].len;
 	}
+#endif
 }
 
 void efi_add_capsules_to_bootmem(void)
@@ -841,9 +931,11 @@ BOOT_STATE_INIT_ENTRY(BS_DEV_INIT, BS_ON_EXIT, parse_capsules, NULL);
 
 static void enable_capsule_smi(void *unused)
 {
-	uint32_t ret;
+	if (CONFIG(ASS))
+		return;
+
 	const bool supported = get_boot_mode() == LB_BOOT_MODE_FLASH_UPDATE;
-	ret = call_smm(APM_CNT_SMMSTORE, SMMSTORE_CMD_USE_FULL_FLASH,
+	uint32_t ret = call_smm(APM_CNT_SMMSTORE, SMMSTORE_CMD_USE_FULL_FLASH,
 		       (void *)(uintptr_t)supported);
 
 	printk(BIOS_INFO, "%sabled capsule update SMI handler\n",
@@ -854,6 +946,9 @@ BOOT_STATE_INIT_ENTRY(BS_PAYLOAD_BOOT, BS_ON_ENTRY, enable_capsule_smi, NULL);
 
 static void revoke_full_flash_on_resume(void *unused)
 {
+	if (CONFIG(ASS))
+		return;
+
 	if (call_smm(APM_CNT_SMMSTORE, SMMSTORE_CMD_USE_FULL_FLASH, NULL) !=
 	    SMMSTORE_RET_SUCCESS)
 		die("Failed to revoke full-flash access on S3 resume\n");

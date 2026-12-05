@@ -39,6 +39,7 @@ void lb_board(struct lb_header *header);
 
 /* Adds LB_TAG_EFI_FW_INFO table entry. */
 void lb_efi_fw_info(struct lb_header *header);
+void efi_fw_versions(uint32_t *version, uint32_t *lowest_supported_version);
 
 /* Adds LB_TAG_CAPSULE table entries. */
 void lb_efi_capsules(struct lb_header *header);
@@ -59,6 +60,7 @@ void lb_table_add_macs_from_vpd(struct lb_header *header);
 void lb_table_add_serialno_from_vpd(struct lb_header *header);
 
 struct lb_record *lb_new_record(struct lb_header *header);
+void lb_update_checksums(struct lb_header *header);
 
 /* Add VBOOT VBNV offsets. */
 void lb_table_add_vbnv_cmos(struct lb_header *header);

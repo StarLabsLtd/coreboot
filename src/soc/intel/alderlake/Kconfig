@@ -309,8 +309,11 @@ config MAX_PCIE_CLOCK_REQ
 	default 18 if SOC_INTEL_ALDERLAKE_PCH_S
 
 config SMM_TSEG_SIZE
-	hex
+	hex "TSEG size in bytes"
+	default 0x1000000 if ASS
 	default 0x800000
+	help
+	  Set the power-of-two size of the SMRAM region reserved by FSP.
 
 config SMM_RESERVED_SIZE
 	hex

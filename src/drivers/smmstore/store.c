@@ -41,18 +41,16 @@ static const struct region_device *full_flash_device(void)
 
 int smmstore_preprocess_cmd(uint8_t *cmd, void *param)
 {
+	smmstore_use_full_flash = 0;
 	if (CONFIG(DRIVERS_EFI_UPDATE_CAPSULES)) {
 		if (*cmd == SMMSTORE_CMD_USE_FULL_FLASH && (!param || has_capsules == -1)) {
 			has_capsules = param != NULL && full_flash_device() != NULL;
-			smmstore_use_full_flash = 0;
 			return !param || has_capsules;
 		}
 
 		if (has_capsules == 1 && *cmd & SMMSTORE_CMD_USE_FULL_FLASH) {
 			smmstore_use_full_flash = 1;
 			*cmd &= ~SMMSTORE_CMD_USE_FULL_FLASH;
-		} else {
-			smmstore_use_full_flash = 0;
 		}
 	}
 
@@ -123,6 +121,10 @@ int smmstore_lookup_region(struct region_device *rstore)
 	static int done;
 	static int ret;
 	static struct region_device rdev;
+
+	/* The flash owner can change when ramstage enables ROM Armor. */
+	if (ENV_RAMSTAGE && CONFIG(ASS) && CONFIG(SOC_AMD_PHOENIX_OPENSIL))
+		return lookup_store(rstore);
 
 	if (!done) {
 		done = 1;

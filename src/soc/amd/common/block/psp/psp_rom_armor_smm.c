@@ -5,6 +5,7 @@
 #include <console/console.h>
 #include <cpu/x86/smm.h>
 #include <stdint.h>
+#include <spi_flash.h>
 #include <string.h>
 #include <types.h>
 #include "psp_def.h"
@@ -29,6 +30,9 @@ static ssize_t psp_rom_armor_spi_writeat(const struct region_device *rd, const v
 	};
 	uint32_t byte_counter;
 	const uint8_t *current_buffer;
+
+	if (!psp_rom_armor_spi_transaction_available())
+		return -1;
 
 	printk(BIOS_DEBUG, "ROM Armor rdev_ops: Write offset=0x%zx, len=0x%zx\n",
 	       offset, len);
@@ -85,6 +89,9 @@ static ssize_t psp_rom_armor_spi_eraseat(const struct region_device *rd,
 		.offset = offset,
 		.read_back = 0,
 	};
+
+	if (!psp_rom_armor_spi_transaction_available())
+		return -1;
 
 	printk(BIOS_DEBUG, "ROM Armor rdev_ops: Erase offset=0x%zx, len=0x%zx\n",
 	       offset, len);
@@ -144,20 +151,56 @@ static const struct region_device_ops rom_armor_spi_flash_ops = {
 struct region_device rom_armor_smm_rw =
 	REGION_DEV_INIT(&rom_armor_spi_flash_ops, 0, CONFIG_ROM_SIZE);
 
-/*
- * SMM handler for ROM Armor operations
- * Called from APMC SMI handler with parameters passed via CPU registers
- */
 static bool shutdown;
 static bool initialized;
 static bool init_attempted;
 static bool direct_access;
+static const struct region_device *direct_flash;
+
+static struct incoherent_rdev direct_rdev;
+static const struct region_device_ops direct_read_ops = {
+	.readat = psp_rom_armor_mmap_readat,
+};
+static const struct region_device direct_read =
+	REGION_DEV_INIT(&direct_read_ops, 0, CONFIG_ROM_SIZE);
 
 bool psp_rom_armor_smm_direct_access(void)
 {
 	return direct_access;
 }
 
+const struct region_device *psp_rom_armor_smm_device(void)
+{
+	if (!CONFIG(ASS) || !initialized || !psp_smm_info_registered() || !shutdown ||
+	    region_device_sz(&rom_armor_smm_rw) != CONFIG_ROM_SIZE ||
+	    !psp_rom_armor_spi_transaction_available())
+		return NULL;
+
+	return &rom_armor_smm_rw;
+}
+
+const struct region_device *psp_smm_flash_device(void)
+{
+	if (!direct_flash)
+		return psp_rom_armor_smm_device();
+	return CONFIG(ASS) && shutdown && psp_smm_info_registered() ? direct_flash : NULL;
+}
+
+static void close_raw_apmc(void)
+{
+	if (!shutdown) {
+		shutdown = true;
+		printk(BIOS_DEBUG, "PSP: Disabled raw ROM Armor APMC operations\n");
+	}
+}
+
+bool psp_rom_armor_seal(void)
+{
+	close_raw_apmc();
+	return psp_smm_flash_device() != NULL;
+}
+
+/* Called from the APMC SMI handler with parameters passed via CPU registers. */
 uint32_t rom_armor_exec(uint8_t command, void *param)
 {
 	ssize_t ret;
@@ -171,19 +214,16 @@ uint32_t rom_armor_exec(uint8_t command, void *param)
 	if (!param && command != ROM_ARMOR_APM_CMD_SHUTDOWN)
 		return ROM_ARMOR_RET_FAILURE;
 
-	/* Ensure param does not point to SMM space */
-	if (param && smm_points_to_smram(param, sizeof(uintptr_t)))
-		return ROM_ARMOR_RET_FAILURE;
-
 	switch (command) {
 	case ROM_ARMOR_APM_CMD_INIT: {
-		struct rom_armor_params_init *params = param;
+		struct rom_armor_params_init params;
 
-		if (init_attempted)
+		if (smm_points_to_smram(param, sizeof(params)) || init_attempted)
 			return ROM_ARMOR_RET_FAILURE;
 		init_attempted = true;
+		memcpy(&params, param, sizeof(params));
 
-		if (params->allow_direct_flash) {
+		if (params.allow_direct_flash) {
 			uint32_t state;
 
 			if (!CONFIG(SOC_AMD_COMMON_BLOCK_PSP_ROM_ARMOR_RUNTIME_OPTION) ||
@@ -191,27 +231,40 @@ uint32_t rom_armor_exec(uint8_t command, void *param)
 			    (state & HSTI_STATE_ROM_ARMOR_ENFORCED))
 				return ROM_ARMOR_RET_FAILURE;
 
-			boot_device_ro();
 			direct_access = true;
+			if (CONFIG(ASS)) {
+				const struct region_device *flash = boot_device_rw();
+				const struct spi_flash *chip = boot_device_spi_flash();
+
+				if (!flash || !chip || chip->size != CONFIG_ROM_SIZE ||
+				    region_device_sz(flash) != CONFIG_ROM_SIZE ||
+				    region_device_sz(boot_device_ro()) != CONFIG_ROM_SIZE) {
+					direct_access = false;
+					return ROM_ARMOR_RET_FAILURE;
+				}
+				direct_flash = incoherent_rdev_init(&direct_rdev,
+					&direct_read.region, &direct_read, flash);
+				if (!direct_flash) {
+					direct_access = false;
+					return ROM_ARMOR_RET_FAILURE;
+				}
+			}
 			return ROM_ARMOR_RET_SUCCESS;
 		}
 
 		printk(BIOS_DEBUG, "%s: Init command received (capsule_update=%d)\n",
-		       __func__, params->capsule_update);
+		       __func__, params.capsule_update);
 
-		/* LPC registers become inaccessible after ROM Armor takes ownership. */
-		boot_device_ro();
-
-		if (psp_rom_armor_enter_smm_mode(params->capsule_update, &flash_size) != 0) {
+		if (psp_rom_armor_enter_smm_mode(params.capsule_update, &flash_size) != 0) {
 			printk(BIOS_ERR, "%s: Failed to enter SMM mode\n", __func__);
 			return ROM_ARMOR_RET_FAILURE;
 		}
-		/* Sanity check HSTI status */
-		if (!psp_get_hsti_state_rom_armor_enforced())
+		/* ASS checks HSTI and exact geometry as part of entering SMM mode. */
+		if (!CONFIG(ASS) && !psp_get_hsti_state_rom_armor_enforced())
 			return ROM_ARMOR_RET_FAILURE;
 
 		printk(BIOS_INFO, "%s: Initialized with flash size 0x%zx\n", __func__, flash_size);
-		if (region_device_sz(&rom_armor_smm_rw) != flash_size) {
+		if (!CONFIG(ASS) && region_device_sz(&rom_armor_smm_rw) != flash_size) {
 			printk(BIOS_ERR, "%s: Flash size 0x%zx doesn't match CONFIG_ROM_SIZE!\n",
 			       __func__, flash_size);
 			rom_armor_smm_rw.region.size = flash_size;
@@ -223,41 +276,46 @@ uint32_t rom_armor_exec(uint8_t command, void *param)
 		return ROM_ARMOR_RET_FLASH_SIZE | MIN(flash_size, CONFIG_ROM_SIZE);
 	}
 	case ROM_ARMOR_APM_CMD_WRITE: {
-		struct rom_armor_params_write *params = param;
+		struct rom_armor_params_write params;
 
 		if (!initialized)
 			return ROM_ARMOR_RET_NOT_INITIALIZED;
+		if (smm_points_to_smram(param, sizeof(params)))
+			return ROM_ARMOR_RET_FAILURE;
+		memcpy(&params, param, sizeof(params));
 
 		/* Validate parameters */
-		if (smm_points_to_smram(params->buf, params->size))
+		if (smm_points_to_smram(params.buf, params.size))
 			return ROM_ARMOR_RET_FAILURE;
 
 		printk(BIOS_DEBUG, "%s: Write src=%p offset=0x%zx size=0x%zx\n",
-		       __func__, params->buf, params->offset, params->size);
+		       __func__, params.buf, params.offset, params.size);
 
-		ret = psp_rom_armor_spi_writeat(&rom_armor_smm_rw, params->buf,
-						params->offset, params->size);
-		return (ret == (ssize_t)params->size) ? ROM_ARMOR_RET_SUCCESS :
+		ret = psp_rom_armor_spi_writeat(&rom_armor_smm_rw, params.buf,
+						params.offset, params.size);
+		return (ret == (ssize_t)params.size) ? ROM_ARMOR_RET_SUCCESS :
 							ROM_ARMOR_RET_FAILURE;
 	}
 
 	case ROM_ARMOR_APM_CMD_ERASE: {
-		struct rom_armor_params_erase *params = param;
+		struct rom_armor_params_erase params;
 
 		if (!initialized)
 			return ROM_ARMOR_RET_NOT_INITIALIZED;
+		if (smm_points_to_smram(param, sizeof(params)))
+			return ROM_ARMOR_RET_FAILURE;
+		memcpy(&params, param, sizeof(params));
 
 		printk(BIOS_DEBUG, "%s: Erase offset=0x%zx size=0x%zx\n",
-		       __func__, params->offset, params->size);
+		       __func__, params.offset, params.size);
 
 		ret = psp_rom_armor_spi_eraseat(&rom_armor_smm_rw,
-						params->offset, params->size);
-		return (ret == (ssize_t)params->size) ? ROM_ARMOR_RET_SUCCESS :
+						params.offset, params.size);
+		return (ret == (ssize_t)params.size) ? ROM_ARMOR_RET_SUCCESS :
 							ROM_ARMOR_RET_FAILURE;
 	}
 	case ROM_ARMOR_APM_CMD_SHUTDOWN:
-		shutdown = true;
-		printk(BIOS_DEBUG, "%s: Disabled\n", __func__);
+		close_raw_apmc();
 		return ROM_ARMOR_RET_SUCCESS;
 	default:
 		printk(BIOS_ERR, "%s: Unknown command: 0x%02x\n", __func__, command);

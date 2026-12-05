@@ -68,6 +68,14 @@ config DRIVERS_EFI_CAPSULE_ON_DISK_SUPPORT
 	  Scanning DRAM for capsules is not reliable on some platforms, so this option is
 	  required for those platforms.
 
+config DRIVERS_EFI_CAPSULE_DISK_ONLY
+	bool "Use disk-only capsule delivery"
+	depends on DRIVERS_EFI_UPDATE_CAPSULES && ASS
+	select DRIVERS_EFI_CAPSULE_ON_DISK_SUPPORT
+	help
+	  Publish disk capsule support without scanning retained RAM for
+	  capsule pointers.
+
 config DRIVERS_EFI_CAPSULE_ACCEPT_EMBEDDED_DRIVERS
 	bool "Allow embedded drivers in update capsules"
 	depends on PAYLOAD_EDK2 && DRIVERS_EFI_UPDATE_CAPSULES
@@ -83,6 +91,7 @@ config DRIVERS_EFI_CAPSULE_ACCEPT_EMBEDDED_DRIVERS
 config DRIVERS_EFI_GENERATE_CAPSULE
 	bool "Generate an update capsule during the build"
 	depends on PAYLOAD_EDK2 && DRIVERS_EFI_UPDATE_CAPSULES
+	depends on !ASS
 	help
 	  Generates a UEFI capsule from the final ROM image using EDK2 BaseTools.
 	  This is intended for fwupd update workflows that use the ESRT/FMP
@@ -114,7 +123,7 @@ config DRIVERS_EFI_CAPSULE_INITIATE_RESET
 config DRIVERS_EFI_CAPSULE_REGIONS
 	string "FMAP regions to include in the capsule manifest"
 	default "COREBOOT"
-	depends on DRIVERS_EFI_GENERATE_CAPSULE
+	depends on DRIVERS_EFI_GENERATE_CAPSULE || ASS
 	help
 	  Whitespace-separated list of FMAP regions that the update capsule is
 	  allowed to modify. The list is embedded as a manifest inside the ROM
@@ -150,6 +159,7 @@ config DRIVERS_EFI_CAPSULE_OTHER_PUBLIC_CERT
 
 config DRIVERS_EFI_CAPSULE_TRUSTED_PUBLIC_CERT
 	string "Trusted root certificate for capsule signing (PEM)"
+	default "" if ASS
 	default "BaseTools/Source/Python/Pkcs7Sign/TestRoot.pub.pem"
 	depends on DRIVERS_EFI_UPDATE_CAPSULES
 	help
@@ -157,6 +167,7 @@ config DRIVERS_EFI_CAPSULE_TRUSTED_PUBLIC_CERT
 	  signature for the capsule.
 
 	  If the path is relative, it is interpreted relative to the configured
-	  EDK2 repository (payloads/external/edk2 workspace).
+	  EDK2 repository (payloads/external/edk2 workspace). With ASS, use
+	  an absolute path or a path relative to the coreboot source tree.
 
 endmenu

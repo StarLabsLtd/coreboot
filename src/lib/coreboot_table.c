@@ -26,6 +26,7 @@
 #include <inttypes.h>
 #include <spi_flash.h>
 #include <smmstore.h>
+#include <efi_variable_service.h>
 #include <types.h>
 #include <version.h>
 
@@ -494,19 +495,22 @@ static struct lb_forward *lb_forward(struct lb_header *header,
 	return forward;
 }
 
+void lb_update_checksums(struct lb_header *head)
+{
+	head->table_checksum = ipchksum(lb_first_record(head), head->table_bytes);
+	head->header_checksum = 0;
+	head->header_checksum = ipchksum(head, sizeof(*head));
+}
+
 static unsigned long lb_table_fini(struct lb_header *head)
 {
-	struct lb_record *rec, *first_rec;
-	rec = lb_last_record(head);
+	struct lb_record *rec = lb_last_record(head);
 	if (head->table_entries) {
 		assert(IS_ALIGNED(rec->size, LB_ENTRY_ALIGN));
 		head->table_bytes += rec->size;
 	}
 
-	first_rec = lb_first_record(head);
-	head->table_checksum = ipchksum(first_rec, head->table_bytes);
-	head->header_checksum = 0;
-	head->header_checksum = ipchksum(head, sizeof(*head));
+	lb_update_checksums(head);
 	printk(BIOS_DEBUG,
 	       "Wrote coreboot table at: %p, 0x%x bytes, checksum %x\n",
 	       head, head->table_bytes, head->table_checksum);
@@ -639,6 +643,8 @@ static uintptr_t write_coreboot_table(uintptr_t rom_table_end)
 	/* SMMSTORE */
 	if (CONFIG(SMMSTORE))
 		lb_smmstorev2(head);
+	if (CONFIG(ASS))
+		lb_reserve_efi_variable_service(head);
 
 	/* Non-PCI SDHCI controller list for payloads */
 	lb_sdhci_nonpci(head);
