@@ -141,7 +141,7 @@ static uint64_t check_fmap_range(struct ass_capsule_source *source,
 	return matches ? PAYLOAD_MM_AUTHVAR_STATUS_SUCCESS : CAPSULE_LAYOUT_MISMATCH;
 }
 
-uint64_t ass_native_capsule_manifest(struct ass_capsule_source *source,
+static uint64_t ass_native_capsule_manifest(struct ass_capsule_source *source,
 	const struct ass_capsule_geometry *geometry, const char (*allowlist)[16],
 	size_t allowed, uint32_t *selected)
 {
@@ -237,7 +237,7 @@ uint64_t ass_native_capsule_select_ranges(struct ass_capsule_source *source,
 	return PAYLOAD_MM_AUTHVAR_STATUS_SUCCESS;
 }
 
-uint64_t ass_native_capsule_target(struct ass_capsule_source *source,
+static uint64_t ass_native_capsule_target(struct ass_capsule_source *source,
 	const struct ass_capsule_geometry *geometry, uint32_t image_offset, uint32_t floor)
 {
 	struct capsule_signed_header header;
@@ -550,7 +550,7 @@ uint64_t ass_native_capsule_boot_floor(struct authvar_owner *owner,
 	return capsule_floor(owner, image_guid, compiled_floor, floor, repair_metadata);
 }
 
-uint32_t ass_native_capsule_info(struct authvar_owner *owner,
+static uint32_t ass_native_capsule_info(struct authvar_owner *owner,
 	const struct ass_capsule_geometry *geometry, void *message, size_t size)
 {
 	struct ass_capsule_wire_request request;

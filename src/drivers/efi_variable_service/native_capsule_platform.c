@@ -3,7 +3,6 @@
 #include <boot_device.h>
 #include <commonlib/endian.h>
 #include <cpu/x86/smm.h>
-#include <drivers/efi/capsule_regions.h>
 #include <efi_variable_service.h>
 #include <fmap.h>
 #if CONFIG(SOC_AMD_PHOENIX_OPENSIL)
@@ -89,32 +88,12 @@ const struct ass_capsule_platform *ass_native_smm_capsule_platform(
 	static struct payload_mm_crypto_span trust;
 	static char names[ASS_CAPSULE_MAX_RANGES][16];
 	static struct ass_capsule_range ranges[ARRAY_SIZE(names)];
-	const char *input = efi_capsule_region_names();
-	size_t count = 0;
 
-	if (!state || !program ||
-	    state->capsule_ram_end <= 1 * MiB)
+	if (!state || !program || state->capsule_ram_end <= 1 * MiB)
 		return NULL;
-	memset(names, 0, sizeof(names));
-	while (*input) {
-		size_t length = 0;
 
-		while (*input == ' ' || *input == '\t')
-			input++;
-		if (!*input)
-			break;
-		if (count == ARRAY_SIZE(names))
-			return NULL;
-		while (*input && *input != ' ' && *input != '\t') {
-			if (length == sizeof(names[0]) - 1 || *input <= ' ' || *input > '~')
-				return NULL;
-			names[count][length++] = *input++;
-		}
-		for (size_t i = 0; i < count; i++)
-			if (!strcmp(names[i], names[count]))
-				return NULL;
-		count++;
-	}
+	const size_t count = efi_capsule_parse_regions(CONFIG_DRIVERS_EFI_CAPSULE_REGIONS, names);
+
 	if (!count || !running_ranges(names, ranges, count))
 		return NULL;
 #if CONFIG(SOC_AMD_PHOENIX_OPENSIL)

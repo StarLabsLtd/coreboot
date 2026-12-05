@@ -4,6 +4,7 @@
 #define EFI_VARIABLE_SERVICE_NATIVE_CAPSULE_H
 
 #include <types.h>
+#include <boot/efi_capsule_regions.h>
 #include "capsule_store.h"
 
 struct authvar_owner;
@@ -25,21 +26,10 @@ struct ass_capsule_geometry {
 	bool (*read_flash)(size_t offset, void *data, size_t size);
 };
 
-/* The geometry is supplied by coreboot, never by the caller of the capsule service. */
-uint32_t ass_native_capsule_info(struct authvar_owner *owner,
-	const struct ass_capsule_geometry *geometry, void *message, size_t size);
-uint64_t ass_native_capsule_target(struct ass_capsule_source *source,
-	const struct ass_capsule_geometry *geometry, uint32_t image_offset, uint32_t floor);
-/* Return the selected names as an index mask into the trusted allowlist. */
-uint64_t ass_native_capsule_manifest(struct ass_capsule_source *source,
-	const struct ass_capsule_geometry *geometry, const char allowlist[][16],
-	size_t allowed, uint32_t *selected);
 struct ass_capsule_range {
 	uint32_t offset;
 	uint32_t size;
 };
-
-#define ASS_CAPSULE_MAX_RANGES 32
 
 /* Shared ASS capsule communication GUID, encoded as the IA32 wire bytes. */
 #define ASS_CAPSULE_GUID_BYTES \
