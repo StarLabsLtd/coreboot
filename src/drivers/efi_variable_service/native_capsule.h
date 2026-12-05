@@ -53,16 +53,6 @@ enum ass_capsule_command {
 	ASS_CAPSULE_CLOSE = 5,
 };
 
-struct ass_capsule_wire_request {
-	uint32_t revision;
-	uint32_t command;
-	uint32_t transaction;
-};
-
-/* Validate the common request and return the payload after its revision header. */
-bool ass_capsule_wire_payload(void *message, size_t size,
-	struct ass_capsule_wire_request *request, uint8_t **payload, size_t *payload_size);
-
 /* Publish a selection only after all selected ranges and the store match. */
 uint64_t ass_native_capsule_select_ranges(struct ass_capsule_source *source,
 	const struct ass_capsule_geometry *geometry, struct ass_capsule_range fmap,

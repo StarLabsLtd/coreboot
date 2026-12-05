@@ -18,7 +18,13 @@ struct capsule_geometry_reply {
 
 #define CAPSULE_LAYOUT_MISMATCH (PAYLOAD_MM_AUTHVAR_STATUS_ERROR_BIT | 25U)
 
-bool ass_capsule_wire_payload(void *message, size_t size,
+struct ass_capsule_wire_request {
+	uint32_t revision;
+	uint32_t command;
+	uint32_t transaction;
+};
+
+static bool capsule_wire_payload(void *message, size_t size,
 	struct ass_capsule_wire_request *request, uint8_t **payload, size_t *payload_size)
 {
 	const uint8_t *bytes = message;
@@ -451,7 +457,7 @@ uint32_t ass_native_capsule_continue(struct ass_capsule_transaction *transaction
 	uint64_t status;
 
 	if (!transaction || !source ||
-	    !ass_capsule_wire_payload(message, size, &request, &payload, &payload_size))
+	    !capsule_wire_payload(message, size, &request, &payload, &payload_size))
 		return 0x80000002U;
 	if (!request.transaction || request.transaction != transaction->active) {
 		status = PAYLOAD_MM_AUTHVAR_STATUS_ACCESS_DENIED;
@@ -558,7 +564,7 @@ uint32_t ass_native_capsule_info(struct authvar_owner *owner,
 	const uint32_t revision = read_le32(message);
 	if (revision != 1)
 		return 0x80000003U;
-	if (!ass_capsule_wire_payload(message, size, &request, &payload, &payload_size))
+	if (!capsule_wire_payload(message, size, &request, &payload, &payload_size))
 		return 0x80000002U;
 	if (request.command != ASS_CAPSULE_INFO) {
 		status = PAYLOAD_MM_AUTHVAR_STATUS_UNSUPPORTED;
@@ -597,7 +603,7 @@ uint32_t ass_native_capsule_dispatch(struct ass_capsule_transaction *transaction
 	uint32_t floor;
 
 	if (!transaction || !source || !owner || !platform ||
-	    !ass_capsule_wire_payload(message, size, &request, &payload, &payload_size))
+	    !capsule_wire_payload(message, size, &request, &payload, &payload_size))
 		return 0x80000002U;
 	if (request.command == ASS_CAPSULE_BEGIN) {
 		if (payload_size <= 20 || read_le32(payload + 16) != payload_size - 20 ||

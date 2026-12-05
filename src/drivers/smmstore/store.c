@@ -57,11 +57,6 @@ int smmstore_preprocess_cmd(uint8_t *cmd, void *param)
 	return 0;
 }
 
-bool smmstore_full_flash_requested(void)
-{
-	return CONFIG(DRIVERS_EFI_UPDATE_CAPSULES) && smmstore_use_full_flash;
-}
-
 static enum cb_err lookup_store_region(struct region *region)
 {
 	if (CONFIG(DRIVERS_EFI_UPDATE_CAPSULES) && smmstore_use_full_flash) {

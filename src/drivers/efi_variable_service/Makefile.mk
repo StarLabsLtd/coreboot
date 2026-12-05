@@ -1,7 +1,7 @@
 ## SPDX-License-Identifier: GPL-2.0-only
 
 ramstage-$(CONFIG_ASS) += ramstage.c
-smm-$(CONFIG_ASS) += smi.c private_store.c capsule_store.c
+smm-$(CONFIG_ASS) += smi.c capsule_store.c
 
 ifeq ($(CONFIG_ASS),y)
 ifeq ($(CONFIG_VBOOT_SLOTS_RW_AB)$(CONFIG_DRIVERS_EFI_UPDATE_CAPSULES),yy)
