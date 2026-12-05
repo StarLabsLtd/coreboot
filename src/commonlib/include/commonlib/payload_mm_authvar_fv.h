@@ -79,10 +79,6 @@ struct payload_mm_authvar_fv_geometry {
 
 bool payload_mm_authvar_fv_geometry(struct payload_mm_authvar_fv_geometry *geometry,
 	size_t region_size, size_t block_size);
-/* Report unsupported layouts separately from an invalid FV prefix. */
-enum cb_err efi_fv_probe_auth_store(const void *image, size_t size,
-	const struct payload_mm_authvar_fv_geometry *geometry, uint32_t *header_size,
-	uint32_t *store_size);
 bool efi_auth_store_valid(const void *header);
 
 /* Encode only the FV and variable-store headers for the complete geometry. */

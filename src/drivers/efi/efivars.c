@@ -405,7 +405,7 @@ static enum cb_err read_fv_header(const struct region_device *rdev,
 }
 
 static enum cb_err validate_block_map(const struct region_device *rdev,
-	const EFI_FIRMWARE_VOLUME_HEADER *fw_vol_hdr, size_t block_size, bool log_errors)
+	const EFI_FIRMWARE_VOLUME_HEADER *fw_vol_hdr)
 {
 	const size_t block_map_offset = offsetof(EFI_FIRMWARE_VOLUME_HEADER, BlockMap);
 	EFI_FV_BLOCK_MAP_ENTRY block;
@@ -421,7 +421,7 @@ static enum cb_err validate_block_map(const struct region_device *rdev,
 			block_map_terminated = true;
 			break;
 		}
-		if (!block.NumBlocks || !block.Length || (block_size && block_size != block.Length) ||
+		if (!block.NumBlocks || !block.Length ||
 		    block.NumBlocks > (UINT64_MAX - mapped_length) / block.Length)
 			return CB_EFI_FVH_INVALID;
 
@@ -429,8 +429,7 @@ static enum cb_err validate_block_map(const struct region_device *rdev,
 	}
 
 	if (!block_map_terminated || mapped_length != fw_vol_hdr->FvLength) {
-		if (log_errors)
-			printk(BIOS_WARNING, PREFIX "Firmware Volume block map is invalid\n");
+		printk(BIOS_WARNING, PREFIX "Firmware Volume block map is invalid\n");
 		return CB_EFI_FVH_INVALID;
 	}
 
@@ -444,7 +443,7 @@ static enum cb_err validate_fv_header_size(const struct region_device *rdev,
 
 	if (ret != CB_SUCCESS)
 		return ret;
-	return validate_block_map(rdev, header, 0, true);
+	return validate_block_map(rdev, header);
 }
 
 static bool store_signature_known(const VARIABLE_STORE_HEADER *header)
@@ -466,38 +465,6 @@ bool efi_auth_store_valid(const void *header)
 
 	memcpy(&store, header, sizeof(store));
 	return auth_store_healthy(&store);
-}
-
-enum cb_err efi_fv_probe_auth_store(const void *image, size_t size,
-	const struct payload_mm_authvar_fv_geometry *geometry, uint32_t *header_size,
-	uint32_t *store_size)
-{
-	struct mem_region_device memory;
-	EFI_FIRMWARE_VOLUME_HEADER fv;
-	VARIABLE_STORE_HEADER store;
-	const size_t header_limit = MIN(geometry->block_size, geometry->variable_size);
-
-	if (header_limit < PAYLOAD_MM_AUTHVAR_FV_PREFIX_SIZE)
-		return CB_EFI_FVH_INVALID;
-	mem_region_device_ro_init(&memory, (void *)image, header_limit);
-	if (read_fv_header(&memory.rdev, &fv, size, header_limit - sizeof(store), false) != CB_SUCCESS ||
-	    fv.FvLength != size ||
-	    rdev_readat(&memory.rdev, &store, fv.HeaderLength, sizeof(store)) != sizeof(store) ||
-	    !store_signature_known(&store) || store.Size != geometry->variable_size - fv.HeaderLength)
-		return CB_EFI_FVH_INVALID;
-
-	/* This is recognizable media, even if ASS cannot use its layout or history. */
-	if (!auth_store_healthy(&store) ||
-	    fv.Attributes != (EFI_FVB2_READ_ENABLED_CAP | EFI_FVB2_READ_STATUS |
-	      EFI_FVB2_WRITE_ENABLED_CAP | EFI_FVB2_WRITE_STATUS | EFI_FVB2_STICKY_WRITE |
-	      EFI_FVB2_MEMORY_MAPPED | EFI_FVB2_ERASE_POLARITY) ||
-	    fv.ExtHeaderOffset || fv.Reserved[0] ||
-	    validate_block_map(&memory.rdev, &fv, geometry->block_size, false) != CB_SUCCESS)
-		return CB_ERR;
-
-	*header_size = fv.HeaderLength;
-	*store_size = store.Size;
-	return CB_SUCCESS;
 }
 
 static enum cb_err
