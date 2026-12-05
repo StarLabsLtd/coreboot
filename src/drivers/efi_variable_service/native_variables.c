@@ -405,6 +405,11 @@ static uint64_t set_language(struct authvar_owner *owner, const struct ass_varia
 static uint64_t set_language_codes(struct authvar_owner *owner,
 	const struct ass_variable_rules *rules, const uint16_t *name, const void *data, size_t size)
 {
+	/* Keep the previous RAM bank until the dependent writes succeed. Under
+	 * SMM serialization, only language matching and policy reads see the candidate.
+	 */
+	const struct payload_mm_authvar_store_index previous = owner->volatile_index;
+	const uint8_t previous_bank = owner->volatile_active;
 	uint64_t status = authvar_owner_set(owner, name, &global_variable_guid, 6, size,
 		data, false);
 	if (status)
@@ -420,7 +425,13 @@ static uint64_t set_language_codes(struct authvar_owner *owner,
 
 	status = check_variable_rules(owner, rules, &global_variable_guid,
 		iso ? u"Lang" : u"PlatformLang", 7, saved_size);
-	return status ? status : set_language(owner, rules, iso, saved, saved_size, 7);
+	if (!status)
+		status = set_language(owner, rules, iso, saved, saved_size, 7);
+	if (status) {
+		owner->volatile_index = previous;
+		owner->volatile_active = previous_bank;
+	}
+	return status;
 }
 
 static const EFI_GUID mor_guid = MEMORY_ONLY_RESET_CONTROL_GUID;
