@@ -68,6 +68,7 @@ bool efi_variable_service_spi_begin(struct efi_variable_service_spi_window *wind
 void efi_variable_service_spi_end(const struct efi_variable_service_spi_window *window);
 bool efi_variable_service_boot_access_allowed(void);
 bool efi_variable_service_spi_bar_valid(uintptr_t bar);
-void lb_efi_variable_service(struct lb_header *header);
+void lb_reserve_efi_variable_service(struct lb_header *header);
+void efi_variable_service_publish(bool ready);
 
 #endif

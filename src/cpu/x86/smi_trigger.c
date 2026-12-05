@@ -58,6 +58,8 @@ enum cb_err apm_control(u8 cmd)
 
 	/* Now raise the SMI. */
 	u32 ret = apm_control_call_smm(cmd);
+	if (ENV_RAMSTAGE && CONFIG(ASS) && cmd == APM_CNT_FINALIZE)
+		efi_variable_service_publish(ret == 0);
 	if (CONFIG(ASS) && cmd == APM_CNT_SMMINFO && ret)
 		return CB_ERR;
 

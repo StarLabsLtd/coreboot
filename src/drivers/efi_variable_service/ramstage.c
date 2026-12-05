@@ -5,6 +5,7 @@
 #include <boot_device.h>
 #include <bootmem.h>
 #include <cbmem.h>
+#include <commonlib/bsd/ipchksum.h>
 #include <commonlib/coreboot_tables.h>
 #include <console/console.h>
 #include <cpu/x86/smm.h>
@@ -123,22 +124,102 @@ void efi_variable_service_load(struct smm_runtime *runtime)
 	service_prepared = true;
 }
 
-void lb_efi_variable_service(struct lb_header *header)
-{
-	const struct cbmem_entry *entry;
+static struct lb_efi_variable_service *service_record;
 
+void lb_reserve_efi_variable_service(struct lb_header *header)
+{
 	if (!service_prepared)
 		return;
-	entry = cbmem_entry_find(CBMEM_ID_ASS);
-	if (!entry)
+
+	/* Finalization runs after the table is written. Keep its layout stable. */
+	service_record = (void *)lb_new_record(header);
+	*service_record = (struct lb_efi_variable_service) {
+		.tag = LB_TAG_UNUSED,
+		.size = sizeof(*service_record),
+	};
+}
+
+static bool service_slot_matches(const struct lb_efi_variable_service *record,
+				 uintptr_t buffer_base)
+{
+	/* A missing wake vector can make ramstage write a fresh table on S3. */
+	if (service_record)
+		return record == service_record && record->tag == LB_TAG_UNUSED;
+
+	return (record->tag == LB_TAG_EFI_VARIABLE_SERVICE || record->tag == LB_TAG_UNUSED) &&
+		record->revision == EFI_VARIABLE_SERVICE_REVISION &&
+		record->apm_cmd == EFI_VARIABLE_SERVICE_APM_CMD && !record->flags &&
+		record->communication_buffer &&
+		record->communication_buffer_size == EFI_VARIABLE_SERVICE_BUFFER_SIZE &&
+		(!buffer_base || record->communication_buffer == buffer_base);
+}
+
+static struct lb_efi_variable_service *table_service_slot(struct lb_header *header,
+							 size_t capacity, uintptr_t buffer_base)
+{
+	if (capacity < sizeof(*header) || memcmp(header->signature, "LBIO", 4) ||
+	    header->header_bytes != sizeof(*header) ||
+	    header->table_bytes > capacity - sizeof(*header) ||
+	    ipchksum(header, sizeof(*header)) ||
+	    ipchksum(header + 1, header->table_bytes) != header->table_checksum)
+		return NULL;
+
+	struct lb_efi_variable_service *slot = NULL;
+	uint8_t *cursor = (void *)(header + 1);
+	size_t remaining = header->table_bytes;
+	for (uint32_t i = 0; i < header->table_entries; i++) {
+		const struct lb_record *record = (const void *)cursor;
+
+		if (remaining < sizeof(*record) || record->size < sizeof(*record) ||
+		    record->size > remaining || !IS_ALIGNED(record->size, LB_ENTRY_ALIGN))
+			return NULL;
+		if (record->size == sizeof(*slot) && service_slot_matches((void *)cursor, buffer_base)) {
+			if (slot)
+				return NULL;
+			slot = (void *)cursor;
+		}
+		cursor += record->size;
+		remaining -= record->size;
+	}
+
+	return remaining ? NULL : slot;
+}
+
+void efi_variable_service_publish(bool ready)
+{
+	const struct cbmem_entry *table = cbmem_entry_find(CBMEM_ID_CBTABLE);
+	if (!table || (!service_record && !acpi_is_wakeup_s3()))
 		return;
 
-	struct lb_efi_variable_service *service = (void *)lb_new_record(header);
-	service->tag = LB_TAG_EFI_VARIABLE_SERVICE;
-	service->size = sizeof(*service);
-	service->revision = EFI_VARIABLE_SERVICE_REVISION;
-	service->apm_cmd = EFI_VARIABLE_SERVICE_APM_CMD;
-	service->flags = 0;
-	service->communication_buffer = (uintptr_t)cbmem_entry_start(entry);
-	service->communication_buffer_size = cbmem_entry_size(entry);
+	uintptr_t buffer_base = 0;
+	if (ready) {
+		const struct cbmem_entry *buffer = cbmem_entry_find(CBMEM_ID_ASS);
+		if (!buffer || cbmem_entry_size(buffer) != EFI_VARIABLE_SERVICE_BUFFER_SIZE)
+			return;
+		buffer_base = (uintptr_t)cbmem_entry_start(buffer);
+		if (!buffer_base)
+			return;
+	}
+
+	struct lb_header *header = cbmem_entry_start(table);
+	struct lb_efi_variable_service *record = table_service_slot(header, cbmem_entry_size(table),
+								  buffer_base);
+	const uint32_t tag = ready ? LB_TAG_EFI_VARIABLE_SERVICE : LB_TAG_UNUSED;
+	if (!record || record->tag == tag)
+		return;
+
+	if (service_record) {
+		*record = (struct lb_efi_variable_service) {
+			.tag = tag,
+			.size = sizeof(*record),
+			.revision = EFI_VARIABLE_SERVICE_REVISION,
+			.apm_cmd = EFI_VARIABLE_SERVICE_APM_CMD,
+			.communication_buffer = buffer_base,
+			.communication_buffer_size = EFI_VARIABLE_SERVICE_BUFFER_SIZE,
+		};
+	} else {
+		/* Keep the R1 binding so a later successful resume can republish it. */
+		record->tag = tag;
+	}
+	lb_update_checksums(header);
 }
