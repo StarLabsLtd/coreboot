@@ -84,13 +84,21 @@ static uint32_t capsule_program(uint32_t offset, const struct efi_capsule_range 
 	if (offset >= FMAP_SECTION_SMMSTORE_START &&
 	    offset < FMAP_SECTION_SMMSTORE_START + FMAP_SECTION_SMMSTORE_SIZE)
 		return EFI_VARIABLE_SERVICE_RET_SUCCESS;
+	const struct region block = region_create(offset, EFI_CAPSULE_BLOCK_SIZE);
+	const bool protected = fast_spi_range_write_protected(&block);
+	const struct region_device *flash = boot_device_rw();
+
+	if (protected)
+		return efi_capsule_program_block(flash, offset, EFI_CAPSULE_BLOCK_SIZE, ranges,
+				count, image, capsule_readback, false) ?
+			EFI_VARIABLE_SERVICE_RET_FAILURE : EFI_VARIABLE_SERVICE_RET_SUCCESS;
 	if (check_only)
 		return EFI_VARIABLE_SERVICE_RET_SUCCESS;
 	struct efi_variable_service_spi_window window;
 
 	if (!efi_variable_service_spi_begin(&window))
 		return EFI_VARIABLE_SERVICE_RET_FAILURE;
-	int ret = efi_capsule_program_block(boot_device_rw(), offset, EFI_CAPSULE_BLOCK_SIZE,
+	int ret = efi_capsule_program_block(flash, offset, EFI_CAPSULE_BLOCK_SIZE,
 					   ranges, count, image, capsule_readback, true);
 	efi_variable_service_spi_end(&window);
 #endif
