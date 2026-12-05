@@ -5,6 +5,35 @@
 #include "payload_mm_cms.h"
 #include <mbedtls/md.h>
 
+struct payload_mm_capsule_signer_id {
+	struct payload_mm_crypto_span issuer;
+	struct payload_mm_crypto_span serial;
+	struct payload_mm_crypto_span key_id;
+};
+
+#ifdef PAYLOAD_MM_CAPSULE_CRYPTO
+#define ASS_CAPSULE_CMS_MAX_SIZE (64U * 1024U)
+
+bool payload_mm_capsule_x509_anchor_valid(struct payload_mm_crypto_owner *owner,
+	const struct payload_mm_crypto_span *der);
+enum payload_mm_verify_status payload_mm_capsule_cms_verify(
+	struct payload_mm_crypto_owner *owner, const struct payload_mm_crypto_span *cms,
+	const struct payload_mm_crypto_span *anchor,
+	payload_mm_cms_content_hash_fn *hash_content, void *hash_context,
+	void *scratch, size_t scratch_size);
+
+enum payload_mm_verify_status payload_mm_capsule_x509_verify(
+	const struct payload_mm_crypto_span *certificates, size_t count,
+	const struct payload_mm_capsule_signer_id *signer_id,
+	const struct payload_mm_crypto_span *anchor,
+	const struct payload_mm_crypto_span *attributes,
+	const struct payload_mm_crypto_span *signature, void *scratch, size_t scratch_size);
+#endif
+
+struct mbedtls_asn1_named_data;
+bool payload_mm_x509_name_equal(const struct mbedtls_asn1_named_data *left,
+	const struct mbedtls_asn1_named_data *right);
+
 enum payload_mm_verify_status payload_mm_crypto_begin(
 	struct payload_mm_crypto_owner *owner);
 enum payload_mm_verify_status payload_mm_crypto_end(
@@ -26,7 +55,6 @@ typedef bool payload_mm_hash_chunk_fn(void *context, size_t index,
 enum payload_mm_verify_status payload_mm_hash_stream(enum payload_mm_hash_algorithm algorithm,
 	size_t count, payload_mm_hash_chunk_fn *next, void *context,
 	uint8_t digest[PAYLOAD_MM_MAX_DIGEST_SIZE]);
-enum payload_mm_hash_algorithm payload_mm_hash_from_md(mbedtls_md_type_t md);
 size_t payload_mm_hash_digest_size(enum payload_mm_hash_algorithm algorithm);
 enum payload_mm_verify_status payload_mm_hash_spans(
 	enum payload_mm_hash_algorithm algorithm,

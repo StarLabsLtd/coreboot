@@ -3,33 +3,33 @@
 #include <commonlib/helpers.h>
 #include <mbedtls/platform_util.h>
 #include <mbedtls/sha256.h>
-#include <mbedtls/sha512.h>
 #include <string.h>
 
 #include "native_capsule_source.h"
+
+#ifdef PAYLOAD_MM_CAPSULE_CRYPTO
+#include <crypto.h>
+#include <mbedtls/sha512.h>
+#endif
 
 void ass_capsule_source_close(struct ass_capsule_source *source)
 {
 	mbedtls_platform_zeroize(source, sizeof(*source));
 }
 
+#ifdef PAYLOAD_MM_CAPSULE_CRYPTO
 static enum payload_mm_verify_status hash_source(void *context,
 	enum payload_mm_hash_algorithm algorithm,
 	uint8_t digest[PAYLOAD_MM_MAX_DIGEST_SIZE])
 {
 	struct ass_capsule_source *source = context;
-	mbedtls_sha256_context sha256;
 	mbedtls_sha512_context sha512;
-	const bool narrow = algorithm == PAYLOAD_MM_HASH_SHA256;
 	int ret;
 
-	if (!narrow && algorithm != PAYLOAD_MM_HASH_SHA384 &&
-	    algorithm != PAYLOAD_MM_HASH_SHA512)
+	if (algorithm != PAYLOAD_MM_HASH_SHA512)
 		return PAYLOAD_MM_VERIFY_UNSUPPORTED;
-	mbedtls_sha256_init(&sha256);
 	mbedtls_sha512_init(&sha512);
-	ret = narrow ? mbedtls_sha256_starts(&sha256, 0) :
-		mbedtls_sha512_starts(&sha512, algorithm == PAYLOAD_MM_HASH_SHA384);
+	ret = mbedtls_sha512_starts(&sha512, 0);
 	for (size_t offset = 0; !ret && offset < source->size; offset += sizeof(source->block)) {
 		const size_t bytes = MIN(source->size - offset, sizeof(source->block));
 
@@ -37,23 +37,19 @@ static enum payload_mm_verify_status hash_source(void *context,
 		ret = mbedtls_sha256(source->block, bytes,
 			source->receipts[offset / sizeof(source->block)], 0);
 		if (!ret)
-			ret = narrow ? mbedtls_sha256_update(&sha256, source->block, bytes) :
-				mbedtls_sha512_update(&sha512, source->block, bytes);
+			ret = mbedtls_sha512_update(&sha512, source->block, bytes);
 	}
 	if (!ret)
-		ret = narrow ? mbedtls_sha256_finish(&sha256, digest) :
-			mbedtls_sha512_finish(&sha512, digest);
-	mbedtls_sha256_free(&sha256);
+		ret = mbedtls_sha512_finish(&sha512, digest);
 	mbedtls_sha512_free(&sha512);
-	mbedtls_platform_zeroize(source->block, sizeof(source->block));
 	return ret ? PAYLOAD_MM_VERIFY_INTERNAL : PAYLOAD_MM_VERIFY_OK;
 }
+#endif
 
 enum payload_mm_verify_status ass_capsule_source_verify(struct ass_capsule_source *source,
 	struct payload_mm_crypto_owner *crypto, const void *external, size_t size,
 	const struct payload_mm_crypto_span *cms, const struct payload_mm_crypto_span *root)
 {
-	struct payload_mm_cms_verified_signer signer;
 	enum payload_mm_verify_status status = PAYLOAD_MM_VERIFY_INVALID;
 
 	if (!source)
@@ -63,16 +59,20 @@ enum payload_mm_verify_status ass_capsule_source_verify(struct ass_capsule_sourc
 	    size > ASS_CAPSULE_SOURCE_BLOCKS * ASS_CAPSULE_SOURCE_BLOCK ||
 	    !cms || !root)
 		return status;
+#ifdef PAYLOAD_MM_CAPSULE_CRYPTO
 	source->external = external;
 	source->size = size;
-	status = payload_mm_cms_verify_streamed_untrusted(crypto, cms, hash_source,
-		source, &signer);
-	if (status == PAYLOAD_MM_VERIFY_OK)
-		status = payload_mm_authvar_trust_anchor_verify(crypto, cms, &signer, root);
-	if (status == PAYLOAD_MM_VERIFY_OK)
+	status = payload_mm_capsule_cms_verify(crypto, cms, root, hash_source, source,
+		source->block, sizeof(source->block));
+	if (status == PAYLOAD_MM_VERIFY_OK) {
+		mbedtls_platform_zeroize(source->block, sizeof(source->block));
 		source->authorized = true;
-	else
+	} else {
 		ass_capsule_source_close(source);
+	}
+#else
+	status = PAYLOAD_MM_VERIFY_UNSUPPORTED;
+#endif
 	return status;
 }
 

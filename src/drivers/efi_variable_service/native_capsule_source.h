@@ -6,7 +6,11 @@
 #include <payload_mm_cms.h>
 
 #define ASS_CAPSULE_SOURCE_BLOCK (64U * 1024U)
+#if defined(ENV_SMM) && ENV_SMM
+#define ASS_CAPSULE_SOURCE_BLOCKS (CONFIG_ROM_SIZE / ASS_CAPSULE_SOURCE_BLOCK + 1U)
+#else
 #define ASS_CAPSULE_SOURCE_BLOCKS 513U
+#endif
 
 struct ass_capsule_source {
 	const uint8_t *external;
