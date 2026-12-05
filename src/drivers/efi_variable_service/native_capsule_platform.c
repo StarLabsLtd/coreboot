@@ -20,7 +20,7 @@
 
 extern const uint8_t ass_capsule_trust_start[], ass_capsule_trust_end[];
 
-static uintptr_t ram_end;
+static const struct efi_variable_service_state *capsule_state;
 
 static bool read_flash(size_t offset, void *data, size_t size)
 {
@@ -76,10 +76,19 @@ static const void *map_capsule(uint64_t address, size_t size)
 	size_t mailbox_size;
 
 	smm_get_efi_variable_service_buffer(&mailbox, &mailbox_size);
-	if (!ass_capsule_source_in_ram(address, size, 1 * MiB, ram_end, mailbox,
-	    mailbox_size) || smm_points_to_smram((const void *)(uintptr_t)address, size))
+	if (!ass_capsule_source_in_ram(address, size, 1 * MiB, capsule_state->capsule_ram_end,
+	    mailbox, mailbox_size) || smm_points_to_smram((const void *)(uintptr_t)address, size))
 		return NULL;
-	return (const void *)(uintptr_t)address;
+	if (CONFIG(SOC_AMD_PHOENIX_OPENSIL))
+		return (const void *)(uintptr_t)address;
+
+	for (size_t i = 0; i < capsule_state->capsule_ram_count; i++) {
+		const struct capsule_ram_range *range = &capsule_state->capsule_ram[i];
+
+		if (address >= range->start && address < range->end && size <= range->end - address)
+			return (const void *)(uintptr_t)address;
+	}
+	return NULL;
 }
 
 const struct ass_capsule_platform *ass_native_smm_capsule_platform(
@@ -143,6 +152,6 @@ const struct ass_capsule_platform *ass_native_smm_capsule_platform(
 		.root = &trust, .map_source = map_capsule, .program = program,
 	};
 	memcpy(platform.geometry.image_guid, state->capsule_guid, sizeof(state->capsule_guid));
-	ram_end = state->capsule_ram_end;
+	capsule_state = state;
 	return &platform;
 }

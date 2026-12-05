@@ -58,13 +58,16 @@ enum cb_err apm_control(u8 cmd)
 
 	/* Now raise the SMI. */
 	u32 ret = apm_control_call_smm(cmd);
+	if (ENV_RAMSTAGE && CONFIG(ASS) && cmd == APM_CNT_FINALIZE)
+		efi_variable_service_publish(ret == 0);
 	if (CONFIG(ASS) && cmd == APM_CNT_SMMINFO && ret)
 		return CB_ERR;
 
 	if ((CONFIG(SOC_INTEL_COMMON_BLOCK_SMM) || CONFIG(ASS)) &&
 	    cmd == APM_CNT_FINALIZE && ret) {
 		const bool reboot = CONFIG(ASS) && (ret & APM_FINALIZE_REBOOT_REQUIRED);
-		const u32 errors = CONFIG(ASS) ? ret & ~APM_FINALIZE_REBOOT_REQUIRED : ret;
+		const u32 errors = CONFIG(ASS) ?
+			ret & ~(APM_FINALIZE_REBOOT_REQUIRED | APM_FINALIZE_EFI_DISABLED) : ret;
 
 		if (errors) {
 			printk(BIOS_ERR, "APMC command 0x%02x failed.\n", cmd);
@@ -76,7 +79,8 @@ enum cb_err apm_control(u8 cmd)
 			printk(BIOS_INFO, "Rebooting after EFI variable store migration\n");
 			board_reset();
 		}
-		return CB_ERR;
+		if (errors || reboot)
+			return CB_ERR;
 	}
 
 	printk(BIOS_DEBUG, "APMC done.\n");

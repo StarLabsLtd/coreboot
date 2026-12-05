@@ -343,14 +343,27 @@ static void southbridge_smi_store(
 	}
 }
 
+static void open_spi_write_window(void)
+{
+	set_insmm_sts(true);
+	smmstore_drain_sync_smi();
+	fast_spi_disable_wp();
+}
+
+static bool close_spi_write_window(bool in_smm)
+{
+	smmstore_drain_sync_smi();
+	fast_spi_enable_wp();
+	set_insmm_sts(in_smm);
+	return !fast_spi_wpd_status();
+}
+
 bool efi_variable_service_spi_begin(struct efi_variable_service_spi_window *window)
 {
 	window->restore_wp = !fast_spi_wpd_status();
 	if (window->restore_wp) {
 		window->was_in_smm = CONFIG(HAVE_INSMM_STS) && (read32p(INSMM_STS_REG) & INSMM_STS);
-		set_insmm_sts(true);
-		smmstore_drain_sync_smi();
-		fast_spi_disable_wp();
+		open_spi_write_window();
 	}
 	if (fast_spi_wpd_status())
 		return true;
@@ -362,10 +375,7 @@ void efi_variable_service_spi_end(const struct efi_variable_service_spi_window *
 {
 	if (!window->restore_wp)
 		return;
-	smmstore_drain_sync_smi();
-	fast_spi_enable_wp();
-	set_insmm_sts(window->was_in_smm);
-	if (fast_spi_wpd_status())
+	if (!close_spi_write_window(window->was_in_smm))
 		die("EFI variable service: cannot restore SPI write protection.");
 }
 
@@ -376,7 +386,8 @@ static void southbridge_smi_efi_variable_service(
 	if (node < 0)
 		return;
 
-	uint32_t ret = efi_variable_service_communicate();
+	uint32_t ret = fast_spi_bios_protected() ? efi_variable_service_communicate() :
+		EFI_VARIABLE_SERVICE_RET_FAILURE;
 
 	save_state_ops->set_reg(RAX, node, &ret, sizeof(ret));
 }
@@ -452,31 +463,28 @@ static int finalize(void)
 
 	if (finalize_done) {
 		printk(BIOS_DEBUG, "SMM already finalized.\n");
+		if (CONFIG(ASS) && !finalize_result && !fast_spi_bios_protected())
+			return APM_FINALIZE_EFI_ERROR;
 		return finalize_result;
 	}
 
-	if (CONFIG(ASS)) {
-		const bool wp_enabled = !fast_spi_wpd_status();
+	const bool ass_bios_protection = CONFIG(ASS) && enable_smm_bios_protection();
+	if (CONFIG(ASS) && !ass_bios_protection) {
+		finalize_result |= APM_FINALIZE_EFI_DISABLED;
+	} else if (CONFIG(ASS)) {
+		if (!close_spi_write_window(false) || !fast_spi_bios_protected())
+			die("EFI variable service: BIOS protection is not locked.");
 
 		/* FTW recovery may need to write while the service is initialized. */
-		if (wp_enabled) {
-			set_insmm_sts(true);
-			smmstore_drain_sync_smi();
-			fast_spi_disable_wp();
-		}
+		open_spi_write_window();
 		int ret = fast_spi_wpd_status() ? efi_variable_service_finalize() : -1;
 
 		if (ret == EFI_VARIABLE_SERVICE_REBOOT_REQUIRED)
 			finalize_result |= APM_FINALIZE_REBOOT_REQUIRED;
 		else if (ret)
 			finalize_result |= APM_FINALIZE_EFI_ERROR;
-		if (wp_enabled) {
-			smmstore_drain_sync_smi();
-			fast_spi_enable_wp();
-			set_insmm_sts(false);
-			if (fast_spi_wpd_status())
-				finalize_result |= APM_FINALIZE_EFI_ERROR;
-		}
+		if (!close_spi_write_window(false))
+			finalize_result |= APM_FINALIZE_EFI_ERROR;
 	}
 
 	enable_smm_code_access_check();
@@ -487,7 +495,8 @@ static int finalize(void)
 
 	boot_device_init();
 
-	const bool bios_protection = enable_smm_bios_protection();
+	const bool bios_protection = CONFIG(ASS) ? ass_bios_protection :
+		enable_smm_bios_protection();
 	if (bios_protection) {
 		fast_spi_enable_wp();
 		set_insmm_sts(false);
@@ -511,10 +520,7 @@ static int finalize(void)
 
 	/* Close and verify SPI writes after the finalization hooks, before RSM. */
 	if (CONFIG(ASS)) {
-		smmstore_drain_sync_smi();
-		fast_spi_enable_wp();
-		set_insmm_sts(false);
-		if (fast_spi_wpd_status() ||
+		if (!close_spi_write_window(false) ||
 		    (bios_protection && !fast_spi_bios_protected()))
 			die("EFI variable service: cannot restore SPI write protection.");
 	}

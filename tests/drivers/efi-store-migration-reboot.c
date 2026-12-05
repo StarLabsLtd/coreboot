@@ -6,6 +6,11 @@
 static u32 result;
 static bool reset_called, die_called;
 
+void efi_variable_service_publish(bool ready)
+{
+	check_expected(ready);
+}
+
 u32 apm_control_call_smm(u8 command)
 {
 	return result;
@@ -29,6 +34,7 @@ static void reset_only_after_completed_finalization(void **unused)
 {
 	result = APM_FINALIZE_REBOOT_REQUIRED;
 	reset_called = die_called = false;
+	expect_value(efi_variable_service_publish, ready, false);
 	expect_assert_failure(apm_control(APM_CNT_FINALIZE));
 	assert_true(reset_called);
 	assert_false(die_called);
@@ -41,6 +47,7 @@ static void errors_do_not_become_a_reboot(void **unused)
 	for (size_t i = 0; i < ARRAY_SIZE(errors); i++) {
 		result = APM_FINALIZE_REBOOT_REQUIRED | errors[i];
 		reset_called = die_called = false;
+		expect_value(efi_variable_service_publish, ready, false);
 		expect_assert_failure(apm_control(APM_CNT_FINALIZE));
 		assert_false(reset_called);
 		assert_true(die_called);
@@ -51,6 +58,7 @@ static void normal_commands_do_not_reset(void **unused)
 {
 	result = 0;
 	reset_called = die_called = false;
+	expect_value(efi_variable_service_publish, ready, true);
 	assert_int_equal(apm_control(APM_CNT_FINALIZE), CB_SUCCESS);
 	result = APM_FINALIZE_REBOOT_REQUIRED;
 	assert_int_equal(apm_control(APM_CNT_NOOP_SMI), CB_SUCCESS);
