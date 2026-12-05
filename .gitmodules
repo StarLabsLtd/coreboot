@@ -82,3 +82,6 @@
 [submodule "3rdparty/mbedtls"]
 	path = 3rdparty/mbedtls
 	url = https://github.com/Mbed-TLS/mbedtls.git
+[submodule "3rdparty/mldsa-native"]
+	path = 3rdparty/mldsa-native
+	url = https://github.com/pq-code-package/mldsa-native.git
