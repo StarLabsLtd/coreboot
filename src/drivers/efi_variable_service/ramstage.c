@@ -67,14 +67,16 @@ void efi_variable_service_load(struct smm_runtime *runtime)
 
 	service_prepared = false;
 	if (smm_subregion(SMM_SUBREGION_EFI_VARIABLE_SERVICE, &base, &region_size) ||
-	    !base || base > UINT32_MAX || region_size < EFI_VARIABLE_SERVICE_STATE_AREA_SIZE)
+	    !base || base > UINT32_MAX || region_size < EFI_VARIABLE_SERVICE_STATE_AREA_SIZE ||
+	    region_size - 1 > UINT32_MAX - base)
 		return;
 	state = (void *)base;
 	_Static_assert(sizeof(*state) <= EFI_VARIABLE_SERVICE_STATE_AREA_SIZE,
 		"Native ASS metadata exceeds its reserved page");
 	buffer = cbmem_add(CBMEM_ID_ASS, buffer_size);
 	entry = cbmem_entry_find(CBMEM_ID_ASS);
-	if (!buffer || !entry || cbmem_entry_size(entry) != buffer_size) {
+	if (!buffer || !entry || cbmem_entry_size(entry) != buffer_size ||
+	    (uintptr_t)buffer > UINT32_MAX - (buffer_size - 1)) {
 		printk(BIOS_ERR, "EFI variable service communication buffer unavailable\n");
 		return;
 	}
