@@ -169,8 +169,6 @@ enum opal_nvme_status opal_nvme_init(struct opal_nvme *nvme, pci_devfn_t dev,
 	u64 regs;
 	u16 pmcap;
 	u8 *p = scratch;
-	u32 cc;
-	u32 csts;
 
 	memset(nvme, 0, sizeof(*nvme));
 	nvme->dev = dev;
@@ -236,30 +234,7 @@ enum opal_nvme_status opal_nvme_init(struct opal_nvme *nvme, pci_devfn_t dev,
 	nvme->sq_db = (u32 *)(nvme->regs + 0x1000 + (0 * nvme->dstrd_bytes));
 	nvme->cq_db = (u32 *)(nvme->regs + 0x1000 + (1 * nvme->dstrd_bytes));
 
-	/*
-	 * If controller is already running, avoid disturbing it when it is
-	 * already configured for our private scratch queues and appears idle.
-	 * Otherwise, reinitialize to private queues to avoid interacting with
-	 * OS-owned admin queues.
-	 */
-	cc = read32(nvme->regs + 0x14);
-	csts = read32(nvme->regs + 0x1c);
-
-	if ((cc & NVME_CC_EN) && (csts & 0x1)) {
-		const u32 sq_tail = read32(nvme->sq_db) & 0xffff;
-		const u32 cq_head = read32(nvme->cq_db) & 0xffff;
-
-		if (nvme_private_queues_installed(nvme) && sq_tail == 0 && cq_head == 0) {
-			nvme->sq_tail = 0;
-			nvme->cq_head = 0;
-			nvme->cq_phase = (read32(&nvme->cq[0].dw[3]) >> 16) & 0x1;
-			return nvme_set_bus_master(dev, true);
-		}
-
-		printk(BIOS_DEBUG, "OPAL NVMe: controller running, reinitializing\n");
-	}
-
-	/* Disable controller and wait for RDY=0. */
+	/* Reset the queue state before reusing the scratch buffer. */
 	write32(nvme->regs + 0x14, 0);
 	if (nvme_wait_ready(nvme->regs, false)) {
 		printk(BIOS_ERR, "OPAL NVMe: failed to disable controller\n");
