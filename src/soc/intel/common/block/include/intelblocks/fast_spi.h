@@ -80,6 +80,9 @@ bool fast_spi_clear_sync_smi_status(void);
  * Read SPI Write protect disable bit.
  */
 bool fast_spi_wpd_status(void);
+/* Report whether a protected range register covers any part of the range. */
+struct region;
+bool fast_spi_range_write_protected(const struct region *range);
 /*
  * Enable SPI Write protect.
  */
