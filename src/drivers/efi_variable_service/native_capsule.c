@@ -55,108 +55,106 @@ struct capsule_manifest_footer {
 	uint8_t count[2];
 };
 
-static uint64_t find_image_fmap(struct ass_capsule_source *source,
-	const struct ass_capsule_geometry *geometry, uint8_t *scratch,
+static bool read_fmap(const struct ass_capsule_geometry *geometry,
+	struct ass_capsule_source *source, size_t offset, void *data, size_t size)
+{
+	if (source)
+		return ass_capsule_source_read(source, sizeof(struct capsule_signed_header) +
+			offset, data, size);
+	memcpy(data, geometry->installed_fmap + offset, size);
+	return true;
+}
+
+static size_t fmap_table_size(const struct fmap *map, size_t available, uint32_t flash_size)
+{
+	const uint16_t count = read_le16(&map->nareas);
+	const size_t size = sizeof(*map) + count * sizeof(struct fmap_area);
+
+	if (memcmp(map->signature, FMAP_SIGNATURE, sizeof(map->signature)) ||
+	    map->ver_major != FMAP_VER_MAJOR || !count || size > available ||
+	    read_le32(&map->size) != flash_size)
+		return 0;
+	for (size_t i = 0; i < sizeof(map->name); i++) {
+		if (!map->name[i])
+			return size;
+		if (map->name[i] <= ' ' || map->name[i] > '~')
+			break;
+	}
+	return 0;
+}
+
+static uint64_t find_fmap(struct ass_capsule_source *source,
+	const struct ass_capsule_geometry *geometry, uint8_t *scratch, size_t size,
 	struct ass_capsule_range *fmap)
 {
-	const size_t prefix = sizeof(struct capsule_signed_header);
 	const size_t step = ASS_CAPSULE_SOURCE_BLOCK - sizeof(struct fmap) + 1;
-	bool found = false;
-
-	if (!source->authorized || prefix > source->size ||
-	    geometry->flash_size > source->size - prefix)
-		return PAYLOAD_MM_AUTHVAR_STATUS_SECURITY_VIOLATION;
 
 	/* Overlap reads so a header crossing a scratch boundary is still visible. */
-	for (size_t offset = 0; offset < geometry->flash_size; offset += step) {
-		const size_t remaining = geometry->flash_size - offset;
+	for (size_t offset = 0; offset + sizeof(struct fmap) <= size; offset += step) {
+		const size_t remaining = size - offset;
 		const size_t bytes = MIN(remaining, ASS_CAPSULE_SOURCE_BLOCK);
 
-		if (bytes < sizeof(struct fmap))
-			break;
-		if (!ass_capsule_source_read(source, prefix + offset, scratch, bytes))
+		if (!read_fmap(geometry, source, offset, scratch, bytes))
 			return PAYLOAD_MM_AUTHVAR_STATUS_SECURITY_VIOLATION;
 		for (size_t i = 0; i <= bytes - sizeof(struct fmap); i++) {
 			const struct fmap *map = (const void *)(scratch + i);
+			const size_t length = fmap_table_size(map,
+				MIN(remaining - i, ASS_CAPSULE_SOURCE_BLOCK), geometry->flash_size);
 
-			if (memcmp(map->signature, FMAP_SIGNATURE, sizeof(map->signature)) ||
-			    map->ver_major != FMAP_VER_MAJOR || map->ver_minor > FMAP_VER_MINOR ||
-			    read_le32(&map->size) != geometry->flash_size)
-				continue;
-			const size_t length = sizeof(*map) +
-				read_le16(&map->nareas) * sizeof(struct fmap_area);
-			if (length > MIN(remaining - i, ASS_CAPSULE_SOURCE_BLOCK))
-				continue;
-			if (found)
-				return PAYLOAD_MM_AUTHVAR_STATUS_COMPROMISED_DATA;
-			*fmap = (struct ass_capsule_range) { offset + i, length };
-			found = true;
+			if (length) {
+				*fmap = (struct ass_capsule_range) { offset + i, length };
+				return 0;
+			}
 		}
 	}
-	return found ? 0 : PAYLOAD_MM_AUTHVAR_STATUS_COMPROMISED_DATA;
+	return PAYLOAD_MM_AUTHVAR_STATUS_COMPROMISED_DATA;
 }
 
-static uint64_t check_fmap_range(struct ass_capsule_source *source,
-	const struct ass_capsule_geometry *geometry, uint32_t fmap_offset,
-	uint32_t fmap_size, const char *name, uint32_t offset, uint32_t size)
+static uint64_t find_fmap_range(const struct ass_capsule_geometry *geometry,
+	struct ass_capsule_source *source, struct ass_capsule_range fmap, const char *name,
+	struct ass_capsule_range *range)
 {
 	struct fmap map;
-	const size_t prefix = sizeof(struct capsule_signed_header);
-	bool found = false;
-	bool matches = false;
 
-	if (!source || !geometry || !name || !size ||
-	    offset > geometry->flash_size || size > geometry->flash_size - offset ||
-	    fmap_offset > geometry->flash_size ||
-	    fmap_size > geometry->flash_size - fmap_offset || fmap_size < sizeof(map))
-		return PAYLOAD_MM_AUTHVAR_STATUS_INVALID_PARAMETER;
-	if (prefix > source->size || geometry->flash_size > source->size - prefix ||
-	    !ass_capsule_source_read(source, prefix + fmap_offset, &map, sizeof(map)))
-		return PAYLOAD_MM_AUTHVAR_STATUS_SECURITY_VIOLATION;
+	if (!read_fmap(geometry, source, fmap.offset, &map, sizeof(map)))
+		return PAYLOAD_MM_AUTHVAR_STATUS_DEVICE_ERROR;
 	const uint16_t count = read_le16(&map.nareas);
-	if (memcmp(map.signature, FMAP_SIGNATURE, sizeof(map.signature)) ||
-	    map.ver_major != FMAP_VER_MAJOR || map.ver_minor > FMAP_VER_MINOR ||
-	    read_le32(&map.size) != geometry->flash_size ||
-	    count > (fmap_size - sizeof(map)) / sizeof(struct fmap_area))
+	if (fmap_table_size(&map, fmap.size, geometry->flash_size) != fmap.size)
 		return PAYLOAD_MM_AUTHVAR_STATUS_COMPROMISED_DATA;
 
+	range->size = 0;
 	for (size_t i = 0; i < count; i++) {
 		struct fmap_area area;
 
-		if (!ass_capsule_source_read(source, prefix + fmap_offset + sizeof(map) +
-		    i * sizeof(area), &area, sizeof(area)))
-			return PAYLOAD_MM_AUTHVAR_STATUS_SECURITY_VIOLATION;
+		if (!read_fmap(geometry, source, fmap.offset + sizeof(map) + i * sizeof(area),
+		    &area, sizeof(area)))
+			return PAYLOAD_MM_AUTHVAR_STATUS_DEVICE_ERROR;
 		if (strncmp((const char *)area.name, name, sizeof(area.name)))
 			continue;
-		const uint32_t start = read_le32(&area.offset);
-		const uint32_t length = read_le32(&area.size);
-		if (found || !length || start >= geometry->flash_size ||
-		    length > geometry->flash_size - start)
-			return PAYLOAD_MM_AUTHVAR_STATUS_SECURITY_VIOLATION;
-		found = true;
-		matches = start == offset && length == size;
+		const uint64_t base = read_le64(&map.base);
+		const uint32_t offset = read_le32(&area.offset);
+		const uint32_t size = read_le32(&area.size);
+
+		if (range->size || base >= geometry->flash_size ||
+		    offset > geometry->flash_size - base || !size ||
+		    size > geometry->flash_size - base - offset)
+			return PAYLOAD_MM_AUTHVAR_STATUS_COMPROMISED_DATA;
+		*range = (struct ass_capsule_range) { base + offset, size };
 	}
-	if (!found)
-		return PAYLOAD_MM_AUTHVAR_STATUS_SECURITY_VIOLATION;
-	return matches ? PAYLOAD_MM_AUTHVAR_STATUS_SUCCESS : CAPSULE_LAYOUT_MISMATCH;
+	return range->size ? 0 : PAYLOAD_MM_AUTHVAR_STATUS_NOT_FOUND;
 }
 
-uint64_t ass_native_capsule_manifest(struct ass_capsule_source *source,
-	const struct ass_capsule_geometry *geometry, const char (*allowlist)[16],
-	size_t allowed, uint32_t *selected)
+static uint64_t select_ranges(struct ass_capsule_plan *plan, struct ass_capsule_source *source,
+	const struct ass_capsule_geometry *geometry, struct ass_capsule_range live_fmap,
+	struct ass_capsule_range image_fmap, struct ass_capsule_range bios)
 {
 	struct capsule_manifest_footer footer;
-	uint32_t mask = 0;
 	const size_t prefix = sizeof(struct capsule_signed_header);
+	const size_t start = prefix + geometry->flash_size;
+	const size_t manifest_size = source->size - start - sizeof(uint64_t);
+	char names[ASS_CAPSULE_MAX_RANGES][17];
+	bool layout_changed = false;
 
-	if (!source || !geometry || !allowlist || !allowed ||
-	    allowed > ASS_CAPSULE_MAX_RANGES || !selected)
-		return PAYLOAD_MM_AUTHVAR_STATUS_INVALID_PARAMETER;
-	if (!source->authorized || source->size < prefix + sizeof(uint64_t) ||
-	    geometry->flash_size > source->size - prefix - sizeof(uint64_t))
-		return PAYLOAD_MM_AUTHVAR_STATUS_SECURITY_VIOLATION;
-	const size_t manifest_size = source->size - prefix - sizeof(uint64_t) -
-		geometry->flash_size;
 	if (!manifest_size)
 		return PAYLOAD_MM_AUTHVAR_STATUS_NOT_FOUND;
 	if (manifest_size < sizeof(footer))
@@ -166,78 +164,48 @@ uint64_t ass_native_capsule_manifest(struct ass_capsule_source *source,
 		return PAYLOAD_MM_AUTHVAR_STATUS_SECURITY_VIOLATION;
 	const size_t entries = read_le16(footer.count);
 	if (memcmp(footer.signature, "RMAP", sizeof(footer.signature)) ||
-	    read_le16(footer.revision) != 1 || !entries || entries > allowed ||
-	    entries * sizeof(*allowlist) != manifest_size - sizeof(footer))
+	    read_le16(footer.revision) != 1 || !entries || entries > ARRAY_SIZE(names) ||
+	    entries * 16 != manifest_size - sizeof(footer))
 		return PAYLOAD_MM_AUTHVAR_STATUS_COMPROMISED_DATA;
 	for (size_t i = 0; i < entries; i++) {
-		char name[16];
-		size_t index;
+		char *name = names[i];
+		struct ass_capsule_range incoming, installed;
 
-		if (!ass_capsule_source_read(source,
-		    prefix + geometry->flash_size + i * sizeof(name), name, sizeof(name)))
+		if (!ass_capsule_source_read(source, start + i * 16, name, 16))
 			return PAYLOAD_MM_AUTHVAR_STATUS_SECURITY_VIOLATION;
-		for (index = 0; index < allowed; index++)
-			if (!memcmp(name, allowlist[index], sizeof(name)))
-				break;
-		if (index == allowed || (mask & (1U << index)))
-			return PAYLOAD_MM_AUTHVAR_STATUS_SECURITY_VIOLATION;
-		mask |= 1U << index;
-	}
-	*selected = mask;
-	return PAYLOAD_MM_AUTHVAR_STATUS_SUCCESS;
-}
+		name[16] = '\0';
+		const size_t length = strlen(name);
 
-uint64_t ass_native_capsule_select_ranges(struct ass_capsule_source *source,
-	const struct ass_capsule_geometry *geometry, struct ass_capsule_range fmap,
-	struct ass_capsule_range store, const char (*names)[16],
-	const struct ass_capsule_range *ranges, size_t count, uint32_t *selected)
-{
-	uint32_t mask;
-	bool layout_changed = false;
+		if (!length)
+			return PAYLOAD_MM_AUTHVAR_STATUS_COMPROMISED_DATA;
+		for (size_t j = 0; j < 16; j++)
+			if (j < length ? name[j] <= ' ' || name[j] > '~' : name[j])
+				return PAYLOAD_MM_AUTHVAR_STATUS_COMPROMISED_DATA;
+		for (size_t j = 0; j < i; j++)
+			if (!strcmp(names[j], name))
+				return PAYLOAD_MM_AUTHVAR_STATUS_COMPROMISED_DATA;
 
-	if (!ranges || !selected)
-		return PAYLOAD_MM_AUTHVAR_STATUS_INVALID_PARAMETER;
-	uint64_t status = ass_native_capsule_manifest(source, geometry, names, count, &mask);
-	if (status)
-		return status;
-	status = check_fmap_range(source, geometry, fmap.offset, fmap.size,
-		"SMMSTORE", store.offset, store.size);
-	if (status == CAPSULE_LAYOUT_MISMATCH)
-		return PAYLOAD_MM_AUTHVAR_STATUS_SECURITY_VIOLATION;
-	if (status)
-		return status;
-
-	for (size_t i = 0; i < count; i++) {
-		if (!(mask & (1U << i)))
-			continue;
-		if (!ranges[i].size)
-			return PAYLOAD_MM_AUTHVAR_STATUS_SECURITY_VIOLATION;
-		char name[17];
-		memcpy(name, names[i], sizeof(names[i]));
-		name[sizeof(names[i])] = '\0';
-		status = check_fmap_range(source, geometry, fmap.offset, fmap.size,
-			name, ranges[i].offset, ranges[i].size);
-		if (status == CAPSULE_LAYOUT_MISMATCH)
-			layout_changed = true;
-		else if (status)
+		if (find_fmap_range(geometry, source, image_fmap, name, &incoming))
+			return PAYLOAD_MM_AUTHVAR_STATUS_COMPROMISED_DATA;
+		uint64_t status = 0;
+		if (!strcmp(name, "BIOS"))
+			installed = bios;
+		else
+			status = find_fmap_range(geometry, NULL, live_fmap, name, &installed);
+		if (status && status != PAYLOAD_MM_AUTHVAR_STATUS_NOT_FOUND)
 			return status;
-		if (ranges[i].offset < (uint64_t)store.offset + store.size &&
-		    store.offset < (uint64_t)ranges[i].offset + ranges[i].size)
-			return PAYLOAD_MM_AUTHVAR_STATUS_SECURITY_VIOLATION;
-		for (size_t j = 0; j < i; j++) {
-			if ((mask & (1U << j)) &&
-			    ranges[i].offset < (uint64_t)ranges[j].offset + ranges[j].size &&
-			    ranges[j].offset < (uint64_t)ranges[i].offset + ranges[i].size)
-				return PAYLOAD_MM_AUTHVAR_STATUS_SECURITY_VIOLATION;
-		}
+		if (status || installed.offset != incoming.offset || installed.size != incoming.size)
+			layout_changed = true;
+		plan->ranges[i] = (struct efi_capsule_range) { incoming.offset, incoming.size };
 	}
 	if (layout_changed)
 		return CAPSULE_LAYOUT_MISMATCH;
-	*selected = mask;
-	return PAYLOAD_MM_AUTHVAR_STATUS_SUCCESS;
+
+	plan->count = entries;
+	return 0;
 }
 
-uint64_t ass_native_capsule_target(struct ass_capsule_source *source,
+static uint64_t ass_native_capsule_target(struct ass_capsule_source *source,
 	const struct ass_capsule_geometry *geometry, uint32_t image_offset, uint32_t floor)
 {
 	struct capsule_signed_header header;
@@ -280,40 +248,6 @@ static uint64_t process_block(const struct ass_capsule_plan *plan,
 	return PAYLOAD_MM_AUTHVAR_STATUS_SUCCESS;
 }
 
-static uint64_t compare_flash_maps(struct ass_capsule_source *source,
-	const struct ass_capsule_geometry *geometry, struct ass_capsule_range live,
-	struct ass_capsule_range incoming)
-{
-	struct fmap header;
-	size_t length;
-	const size_t prefix = sizeof(struct capsule_signed_header);
-
-	if (live.size < sizeof(header) || live.offset > geometry->flash_size ||
-	    live.size > geometry->flash_size - live.offset ||
-	    !geometry->read_flash(live.offset, &header, sizeof(header)) ||
-	    memcmp(header.signature, FMAP_SIGNATURE, sizeof(header.signature)) ||
-	    header.ver_major != FMAP_VER_MAJOR || header.ver_minor > FMAP_VER_MINOR ||
-	    read_le32(&header.size) != geometry->flash_size)
-		return PAYLOAD_MM_AUTHVAR_STATUS_COMPROMISED_DATA;
-	length = sizeof(header) + read_le16(&header.nareas) * sizeof(struct fmap_area);
-	if (length > live.size)
-		return PAYLOAD_MM_AUTHVAR_STATUS_COMPROMISED_DATA;
-	if (live.offset != incoming.offset || length != incoming.size)
-		return CAPSULE_LAYOUT_MISMATCH;
-	for (size_t offset = 0; offset < length;) {
-		uint8_t old[64], new[64];
-		size_t size = MIN(sizeof(old), length - offset);
-
-		if (!geometry->read_flash(live.offset + offset, old, size) ||
-		    !ass_capsule_source_read(source, prefix + incoming.offset + offset, new, size))
-			return PAYLOAD_MM_AUTHVAR_STATUS_DEVICE_ERROR;
-		if (memcmp(old, new, size))
-			return CAPSULE_LAYOUT_MISMATCH;
-		offset += size;
-	}
-	return 0;
-}
-
 static uint64_t check_bios_range(struct ass_capsule_source *source, uint32_t flash_size,
 	struct ass_capsule_range bios)
 {
@@ -329,73 +263,64 @@ static uint64_t check_bios_range(struct ass_capsule_source *source, uint32_t fla
 
 	/* FLMAP0 points to a 16-byte-aligned region table. BIOS is entry one. */
 	const size_t offset = ((read_le32(descriptor + 4) >> 16) & 0xff) * 16 + 4;
-	if (offset < 0x18 || offset > flash_size || sizeof(region) > flash_size - offset ||
-	    !ass_capsule_source_read(source, prefix + offset, region, sizeof(region)))
+	if (!ass_capsule_source_read(source, prefix + offset, region, sizeof(region)))
 		return PAYLOAD_MM_AUTHVAR_STATUS_SECURITY_VIOLATION;
 	const uint32_t flreg = read_le32(region);
-	const uint32_t start = (flreg & 0x7fff) << 12;
-	const uint32_t end = (((flreg >> 16) & 0x7fff) + 1) << 12;
-	if (start != bios.offset || end <= start || end - start != bios.size)
-		return PAYLOAD_MM_AUTHVAR_STATUS_ERROR_BIT | 25U; /* EFI_INCOMPATIBLE_VERSION */
+	const uint32_t base = flreg & 0x7fff;
+	const uint32_t limit = (flreg >> 16) & 0x7fff;
+	const uint32_t start = base << 12;
+	const uint32_t end = (limit + 1) << 12;
+
+	/* Without usable descriptor geometry, use the installed BIOS window. */
+	if (base == 0x7fff || !limit || limit < base || end > flash_size)
+		return PAYLOAD_MM_AUTHVAR_STATUS_SUCCESS;
+	if (start != bios.offset || end - start != bios.size)
+		return CAPSULE_LAYOUT_MISMATCH;
 	return PAYLOAD_MM_AUTHVAR_STATUS_SUCCESS;
 }
 
 uint64_t ass_native_capsule_begin(struct ass_capsule_plan *plan,
 	struct ass_capsule_source *source,
-	const struct ass_capsule_geometry *geometry, struct ass_capsule_range fmap,
-	struct ass_capsule_range store, struct ass_capsule_range bios, const char (*names)[16],
-	const struct ass_capsule_range *ranges, size_t count, uint32_t floor,
+	const struct ass_capsule_geometry *geometry, size_t installed_size,
+	struct ass_capsule_range store, struct ass_capsule_range bios, uint32_t floor,
 	uint8_t *image, ass_capsule_program_fn *program)
 {
 	const size_t prefix = sizeof(struct capsule_signed_header);
 	struct ass_capsule_plan candidate = { 0 };
-	uint32_t mask;
+	struct ass_capsule_range installed, incoming;
 
-	if (!plan || !geometry || !image || !program ||
+	if (!plan || !source || !source->authorized || !geometry || !geometry->installed_fmap ||
+	    !image || !program ||
 	    geometry->block_size != ASS_CAPSULE_SOURCE_BLOCK ||
 	    geometry->flash_size % geometry->block_size)
 		return PAYLOAD_MM_AUTHVAR_STATUS_INVALID_PARAMETER;
 	uint64_t status = ass_native_capsule_target(source, geometry, prefix, floor);
 	if (status)
 		return status;
-	struct ass_capsule_range candidate_fmap = { 0 };
-	status = find_image_fmap(source, geometry, image, &candidate_fmap);
+	struct ass_capsule_range installed_fmap, candidate_fmap;
+	status = find_fmap(NULL, geometry, image, installed_size, &installed_fmap);
 	if (status)
 		return status;
-	const struct ass_capsule_range live_fmap = fmap;
-	fmap = candidate_fmap;
-	status = ass_native_capsule_select_ranges(source, geometry, fmap, store, names,
-		ranges, count, &mask);
-	if (!status && geometry->read_flash) {
-		status = compare_flash_maps(source, geometry, live_fmap, fmap);
-		/* Single-slot updates only require the selected regions to match. */
-		if (status == CAPSULE_LAYOUT_MISMATCH && geometry->allow_unrelated_fmap_changes)
-			status = 0;
-	} else if (!status && live_fmap.offset != fmap.offset) {
-		status = CAPSULE_LAYOUT_MISMATCH;
-	}
+	status = find_fmap(source, geometry, image, geometry->flash_size, &candidate_fmap);
+	if (status)
+		return status;
+	status = find_fmap_range(geometry, NULL, installed_fmap, "SMMSTORE", &installed);
+	if (status || installed.offset != store.offset || installed.size != store.size)
+		return PAYLOAD_MM_AUTHVAR_STATUS_COMPROMISED_DATA;
+	status = find_fmap_range(geometry, source, candidate_fmap, "SMMSTORE", &incoming);
+	if (status || incoming.offset != store.offset || incoming.size != store.size)
+		return CAPSULE_LAYOUT_MISMATCH;
+
+	status = select_ranges(&candidate, source, geometry, installed_fmap, candidate_fmap, bios);
 	if (status == PAYLOAD_MM_AUTHVAR_STATUS_NOT_FOUND || status == CAPSULE_LAYOUT_MISMATCH) {
-		for (size_t i = 0; i < count; i++)
-			if (!ranges[i].size)
-				return PAYLOAD_MM_AUTHVAR_STATUS_SECURITY_VIOLATION;
-		status = check_fmap_range(source, geometry, fmap.offset, fmap.size,
-			"SMMSTORE", store.offset, store.size);
-		if (!status)
-			status = check_bios_range(source, geometry->flash_size, bios);
+		status = check_bios_range(source, geometry->flash_size, bios);
 		if (status)
 			return status;
-		candidate.ranges[candidate.count++] = (struct efi_capsule_range) {
-			.offset = bios.offset, .size = bios.size,
-		};
-		mask = 0;
+		candidate.ranges[0] = (struct efi_capsule_range) { bios.offset, bios.size };
+		candidate.count = 1;
 	} else if (status) {
 		return status;
 	}
-	for (size_t i = 0; i < count; i++)
-		if (mask & (1U << i))
-			candidate.ranges[candidate.count++] = (struct efi_capsule_range) {
-				.offset = ranges[i].offset, .size = ranges[i].size,
-			};
 
 	candidate.blocks = geometry->flash_size / geometry->block_size;
 	for (uint32_t block = 0; block < candidate.blocks; block++) {
@@ -550,7 +475,7 @@ uint64_t ass_native_capsule_boot_floor(struct authvar_owner *owner,
 	return capsule_floor(owner, image_guid, compiled_floor, floor, repair_metadata);
 }
 
-uint32_t ass_native_capsule_info(struct authvar_owner *owner,
+static uint32_t ass_native_capsule_info(struct authvar_owner *owner,
 	const struct ass_capsule_geometry *geometry, void *message, size_t size)
 {
 	struct ass_capsule_wire_request request;
@@ -655,8 +580,8 @@ uint32_t ass_native_capsule_dispatch(struct ass_capsule_transaction *transaction
 	    != PAYLOAD_MM_VERIFY_OK)
 		return capsule_result(PAYLOAD_MM_AUTHVAR_STATUS_SECURITY_VIOLATION);
 	uint64_t status = ass_native_capsule_begin(&transaction->plan, source, &platform->geometry,
-		platform->fmap, platform->store, platform->bios, platform->names, platform->ranges,
-		platform->count, transaction->floor, image, platform->program);
+		platform->installed_fmap_size, platform->store, platform->bios, transaction->floor, image,
+		platform->program);
 	if (status)
 		ass_capsule_source_close(source);
 	else

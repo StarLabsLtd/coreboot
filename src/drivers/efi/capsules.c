@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 
 #if CONFIG(DRIVERS_EFI_CAPSULE_DISK_ONLY)
-#include "capsule_regions.h"
+#include <boot/efi_capsule_regions.h>
 #endif
 
 #include <acpi/acpi.h>
@@ -809,30 +809,20 @@ exit:
 static bool capsule_regions(struct lb_capsule_smmstore_region *regions,
 	uint32_t *count)
 {
-	const char *names = efi_capsule_region_names();
+	char names[EFI_CAPSULE_MAX_REGIONS][LB_CAPSULE_SMMSTORE_REGION_NAME_SIZE];
 	struct region store;
 	const uint32_t block_size = CONFIG_SMMSTORE_BLOCK_SIZE;
+	const size_t entries = efi_capsule_parse_regions(CONFIG_DRIVERS_EFI_CAPSULE_REGIONS, names);
 
 	*count = 0;
-	if (fmap_locate_area("SMMSTORE", &store))
+	if (!entries || fmap_locate_area("SMMSTORE", &store))
 		return false;
-	while (*names) {
+	for (size_t i = 0; i < entries; i++) {
+		const char *name = names[i];
 		struct region area;
-		char name[LB_CAPSULE_SMMSTORE_REGION_NAME_SIZE] = { 0 };
-		size_t length = 0;
 		uint64_t first, end;
 
-		while (*names == ' ' || *names == '\t')
-			names++;
-		if (!*names)
-			break;
-		while (*names && *names != ' ' && *names != '\t') {
-			if (length == sizeof(name) - 1 || *names <= ' ' || *names > '~')
-				return false;
-			name[length++] = *names++;
-		}
-		if (*count == LB_CAPSULE_SMMSTORE_MAX_REGIONS ||
-		    fmap_locate_area(name, &area) || !region_sz(&area) ||
+		if (fmap_locate_area(name, &area) || !region_sz(&area) ||
 		    region_offset(&area) > CONFIG_ROM_SIZE ||
 		    region_sz(&area) > CONFIG_ROM_SIZE - region_offset(&area))
 			return false;
@@ -842,25 +832,24 @@ static bool capsule_regions(struct lb_capsule_smmstore_region *regions,
 		if (first < region_offset(&store) + region_sz(&store) &&
 		    region_offset(&store) < end)
 			return false;
-		for (uint32_t i = 0; i < *count; i++) {
-			const struct lb_capsule_smmstore_region *other = &regions[i];
+		for (size_t j = 0; j < i; j++) {
+			const struct lb_capsule_smmstore_region *other = &regions[j];
 
-			if (!strcmp(other->name, name) ||
-			    (region_offset(&area) < (uint64_t)other->offset + other->size &&
-			     other->offset < region_offset(&area) + region_sz(&area)))
+			if (region_offset(&area) < (uint64_t)other->offset + other->size &&
+			    other->offset < region_offset(&area) + region_sz(&area))
 				return false;
 		}
-		memcpy(regions[*count].name, name, sizeof(name));
-		regions[*count].offset = region_offset(&area);
-		regions[*count].size = region_sz(&area);
-		(*count)++;
+		memcpy(regions[i].name, name, sizeof(regions[i].name));
+		regions[i].offset = region_offset(&area);
+		regions[i].size = region_sz(&area);
 	}
-	return *count != 0;
+	*count = entries;
+	return true;
 }
 
 static void lb_efi_capsule_regions(struct lb_header *header)
 {
-	struct lb_capsule_smmstore_region regions[LB_CAPSULE_SMMSTORE_MAX_REGIONS];
+	struct lb_capsule_smmstore_region regions[EFI_CAPSULE_MAX_REGIONS];
 	struct lb_capsule_smmstore *record;
 	uint32_t count;
 
