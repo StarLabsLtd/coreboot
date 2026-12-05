@@ -6,7 +6,11 @@
 #include <drivers/efi/capsule_regions.h>
 #include <efi_variable_service.h>
 #include <fmap.h>
+#if CONFIG(SOC_AMD_PHOENIX_OPENSIL)
+#include <amdblocks/psp.h>
+#else
 #include <intelblocks/fast_spi.h>
+#endif
 #include <payload_mm_cms.h>
 #include <string.h>
 
@@ -20,7 +24,11 @@ static uintptr_t ram_end;
 
 static bool read_flash(size_t offset, void *data, size_t size)
 {
+#if CONFIG(SOC_AMD_PHOENIX_OPENSIL)
+	const struct region_device *flash = psp_smm_flash_device();
+#else
 	const struct region_device *flash = boot_device_rw();
+#endif
 
 	/* Use the same SPI view as the writer, not cached mapped ROM. */
 	return flash && rdev_readat(flash, data, offset, size) == (ssize_t)size;
@@ -109,8 +117,12 @@ const struct ass_capsule_platform *ass_native_smm_capsule_platform(
 	}
 	if (!count || !running_ranges(names, ranges, count))
 		return NULL;
+#if CONFIG(SOC_AMD_PHOENIX_OPENSIL)
+	const size_t bios_offset = 0, bios_size = CONFIG_ROM_SIZE;
+#else
 	size_t bios_size;
 	const size_t bios_offset = fast_spi_get_bios_region(&bios_size);
+#endif
 	if (!bios_size || bios_offset >= CONFIG_ROM_SIZE || bios_size > CONFIG_ROM_SIZE - bios_offset)
 		return NULL;
 	trust = (struct payload_mm_crypto_span) {

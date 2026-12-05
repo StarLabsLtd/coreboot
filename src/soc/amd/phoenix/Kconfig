@@ -258,6 +258,7 @@ config SMM_RESERVED_SIZE
 
 config SMM_MODULE_STACK_SIZE
 	hex
+	default 0x4000 if ASS
 	default 0x800
 
 config ACPI_BERT

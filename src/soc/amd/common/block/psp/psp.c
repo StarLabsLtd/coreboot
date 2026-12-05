@@ -3,6 +3,8 @@
 #include <device/mmio.h>
 #include <bootstate.h>
 #include <console/console.h>
+#include <cpu/x86/smm.h>
+#include <efi_variable_service.h>
 #include <amdblocks/psp.h>
 #include "psp_def.h"
 
@@ -266,6 +268,12 @@ static void psp_notify_boot_complete(void *unused)
 		if (CONFIG(ASS))
 			die("PSP: SMM lock failed\n");
 		return;
+	}
+	if (CONFIG(ASS)) {
+		if (!efi_variable_service_ram_ready())
+			die("EFI variable service source RAM is reserved\n");
+		if (apm_control(APM_CNT_FINALIZE) != CB_SUCCESS)
+			die("EFI variable service finalization failed\n");
 	}
 	psp_notify_boot_done();
 }
