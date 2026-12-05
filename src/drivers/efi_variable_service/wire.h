@@ -34,6 +34,21 @@ struct smm_variable_next32 {
 	CHAR16 name[];
 } __packed;
 
+struct ass_varcheck_property {
+	uint16_t revision;
+	uint16_t flags;
+	uint32_t attributes;
+	uint32_t min_size;
+	uint32_t max_size;
+};
+
+struct smm_variable_property32 {
+	EFI_GUID guid;
+	uint32_t name_size;
+	struct ass_varcheck_property property;
+	CHAR16 name[];
+};
+
 struct smm_variable_query32 {
 	uint64_t maximum_storage;
 	uint64_t remaining_storage;
@@ -49,6 +64,8 @@ struct smm_variable_query32 {
 #define SMM_VARIABLE_FUNCTION_READY_TO_BOOT 5
 #define SMM_VARIABLE_FUNCTION_EXIT_BOOT_SERVICE 6
 #define SMM_VARIABLE_FUNCTION_LOCK_VARIABLE 8
+#define SMM_VARIABLE_FUNCTION_VAR_CHECK_VARIABLE_PROPERTY_SET 9
+#define SMM_VARIABLE_FUNCTION_VAR_CHECK_VARIABLE_PROPERTY_GET 10
 #define SMM_VARIABLE_FUNCTION_GET_PAYLOAD_SIZE 11
 
 #define ASS_VARIABLE_GUID \
@@ -125,6 +142,10 @@ _Static_assert(sizeof(struct smm_variable_access32) == 28,
 	       "Unexpected MM variable access size");
 _Static_assert(sizeof(struct smm_variable_next32) == 20,
 	       "Unexpected MM variable enumeration size");
+_Static_assert(sizeof(struct smm_variable_property32) == 36 &&
+	       offsetof(struct smm_variable_property32, property) == 20 &&
+	       offsetof(struct smm_variable_property32, name) == 36,
+	       "Unexpected MM VarCheck property layout");
 _Static_assert(sizeof(struct smm_variable_query32) == 32,
 	       "Unexpected MM variable query size");
 _Static_assert(sizeof(struct smm_variable_policy32) == 16,
