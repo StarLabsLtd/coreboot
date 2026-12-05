@@ -127,6 +127,10 @@ int smmstore_lookup_region(struct region_device *rstore)
 	static int ret;
 	static struct region_device rdev;
 
+	/* The flash owner can change when ramstage enables ROM Armor. */
+	if (ENV_RAMSTAGE && CONFIG(ASS) && CONFIG(SOC_AMD_PHOENIX_OPENSIL))
+		return lookup_store(rstore);
+
 	if (!done) {
 		done = 1;
 
