@@ -149,6 +149,7 @@ struct logo_config {
 	enum fw_splash_horizontal_alignment halignment;
 	enum fw_splash_vertical_alignment valignment;
 	uint8_t logo_bottom_margin;
+	bool framebuffer_rgbx;
 };
 
 /*
