@@ -21,7 +21,7 @@ void mb_devtree_update(void)
 
 	/* Enable/Disable Bluetooth based on CMOS settings */
 	if (get_uint_option_checked("bluetooth", 1, OPTION_BOOL) == 0)
-		cfg->usb2_ports[9].enable = 0;
+		cfg->usb2_ports[5].enable = 0;
 
 	/* Enable/Disable Webcam based on CMOS settings */
 	cfg->usb2_ports[CONFIG_CCD_PORT].enable =
