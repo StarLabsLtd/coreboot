@@ -10,7 +10,6 @@
 static struct sm_obj_form audio_video_group = {
 	.ui_name = "Audio/Video",
 	.obj_list = (const struct sm_object *[]) {
-		&microphone,
 	#if !CONFIG(BOARD_STARLABS_LITE_ADL)
 		&hda_subsystem_id,
 	#endif
@@ -97,7 +96,6 @@ static struct sm_obj_form suspend_lid_group = {
 static struct sm_obj_form wireless_group = {
 	.ui_name = "Wireless",
 	.obj_list = (const struct sm_object *[]) {
-		&bluetooth,
 		&wifi,
 		NULL
 	},
