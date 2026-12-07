@@ -377,32 +377,30 @@ struct logo_coordinates calculate_logo_coordinates(
 	return coords;
 }
 
-/*
- * Copies the logo to the framebuffer.
- *
- * framebuffer_base: The base address of the framebuffer.
- * bytes_per_scanline: The number of bytes per scanline in the framebuffer.
- * logo_buffer: The address of the logo data in BLT format.
- * logo_width: The width of the logo bitmap.
- * logo_height: The height of the logo bitmap.
- * dest_x: The destination x-coordinate in the framebuffer for rendering the logo.
- * dest_y: The destination y-coordinate in the framebuffer for rendering the logo.
- */
-static void copy_logo_to_framebuffer(
-	uintptr_t framebuffer_base, uint32_t bytes_per_scanline,
+static void copy_logo_to_framebuffer(const struct logo_config *config,
 	uintptr_t logo_buffer, uint32_t logo_width, uint32_t logo_height,
-	uint32_t dest_x, uint32_t dest_y)
+	struct logo_coordinates coords)
 {
-	size_t pixel_size = sizeof(struct blt_pixel);
-	size_t bytes_per_logo_line = logo_width * pixel_size;
-	uint8_t *framebuffer_offset = (uint8_t *)framebuffer_base + dest_y * bytes_per_scanline
-					 + dest_x * pixel_size;
-	uint8_t *dst_row_address = framebuffer_offset;
-	uint8_t *src_row_address = (uint8_t *)logo_buffer;
-	for (uint32_t i = 0; i < logo_height; i++) {
-		memcpy(dst_row_address, src_row_address, bytes_per_logo_line);
-		dst_row_address += bytes_per_scanline;
-		src_row_address += bytes_per_logo_line;
+	const size_t pixel_size = sizeof(struct blt_pixel);
+	uint8_t *framebuffer = (void *)config->framebuffer_base;
+
+	for (uint32_t y = 0; y < logo_height; y++) {
+		const struct blt_pixel *src = (const struct blt_pixel *)logo_buffer +
+			(size_t)y * logo_width;
+		struct blt_pixel *dst = (void *)(framebuffer +
+			((size_t)coords.y + y) * config->bytes_per_scanline +
+			coords.x * pixel_size);
+
+		if (!config->framebuffer_rgbx) {
+			memcpy(dst, src, logo_width * pixel_size);
+			continue;
+		}
+
+		for (uint32_t x = 0; x < logo_width; x++) {
+			dst[x] = (struct blt_pixel) {
+				.Blue = src[x].Red, .Green = src[x].Green, .Red = src[x].Blue,
+			};
+		}
 	}
 }
 
@@ -535,17 +533,19 @@ static int load_and_render_logo_to_framebuffer(
 		}
 	}
 
-	if (logo_coords.x + logo_width > config->horizontal_resolution ||
-	    logo_coords.y + logo_height > config->vertical_resolution) {
+	if (logo_coords.x > config->horizontal_resolution ||
+	    logo_width > config->horizontal_resolution - logo_coords.x ||
+	    logo_coords.y > config->vertical_resolution ||
+	    logo_height > config->vertical_resolution - logo_coords.y) {
 		free((void *)blt_buffer);
 		bmp_release_logo();
 		return -1;
 	}
 
-	copy_logo_to_framebuffer(config->framebuffer_base, config->bytes_per_scanline, blt_buffer,
-				 logo_width, logo_height, logo_coords.x, logo_coords.y);
+	copy_logo_to_framebuffer(config, blt_buffer, logo_width, logo_height, logo_coords);
 
 	bmp_release_logo();
+	free((void *)blt_buffer);
 
 	return 0;
 }
@@ -572,11 +572,37 @@ void render_logo_to_framebuffer(struct logo_config *config)
 			printk(BIOS_WARNING, "Framebuffer above 4GiB, skipping logo\n");
 			return;
 		}
+		const bool rgbx = fb->red_mask_pos == 0 && fb->blue_mask_pos == 16;
+		const bool bgrx = fb->red_mask_pos == 16 && fb->blue_mask_pos == 0;
+
+		if (fb->bits_per_pixel != 32 || (!rgbx && !bgrx) || fb->green_mask_pos != 8 ||
+		    fb->red_mask_size != 8 || fb->green_mask_size != 8 ||
+		    fb->blue_mask_size != 8 ||
+		    (fb->reserved_mask_size &&
+		     (fb->reserved_mask_size != 8 || fb->reserved_mask_pos != 24))) {
+			printk(BIOS_WARNING,
+			       "CBFS Logo: Unsupported framebuffer pixel format\n");
+			return;
+		}
+		config->framebuffer_rgbx = rgbx;
 		config->framebuffer_base = fb->physical_address;
 		config->horizontal_resolution = fb->x_resolution;
 		config->vertical_resolution = fb->y_resolution;
 		config->bytes_per_scanline = fb->bytes_per_line;
+		config->panel_orientation = fb->orientation;
 	}
+
+	if ((unsigned int)config->panel_orientation > LB_FB_ORIENTATION_RIGHT_UP) {
+		printk(BIOS_WARNING, "CBFS Logo: Invalid framebuffer orientation\n");
+		return;
+	}
+
+	if (!config->framebuffer_base ||
+	    !config->horizontal_resolution || !config->vertical_resolution ||
+	    !config->bytes_per_scanline ||
+	    config->vertical_resolution >
+		(UINTPTR_MAX - config->framebuffer_base) / config->bytes_per_scanline)
+		return;
 
 	/* Ensure bytes_per_scanline is sufficient for the horizontal resolution */
 	const uint64_t min_scanline_bytes = (uint64_t)config->horizontal_resolution *
