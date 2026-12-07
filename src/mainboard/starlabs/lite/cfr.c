@@ -53,18 +53,6 @@ static struct sm_obj_form security_group = {
 	},
 };
 
-static struct sm_obj_form pcie_power_management_group = {
-	.ui_name = "PCIe Power Management",
-	.obj_list = (const struct sm_object *[]) {
-		#if CONFIG(SOC_INTEL_ALDERLAKE)
-		&pciexp_aspm,
-		&pciexp_clk_pm,
-		&pciexp_l1ss,
-		#endif
-		NULL
-	},
-};
-
 static struct sm_obj_form performance_group = {
 	.ui_name = "Performance",
 	.obj_list = (const struct sm_object *[]) {
@@ -106,7 +94,6 @@ static struct sm_obj_form *sm_root[] = {
 	&battery_group,
 	&io_expansion_group,
 	&keyboard_group,
-	&pcie_power_management_group,
 	&performance_group,
 	&security_group,
 	&suspend_lid_group,
