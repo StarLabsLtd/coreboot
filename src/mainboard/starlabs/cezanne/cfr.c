@@ -29,12 +29,14 @@ static const struct cfr_default_override cezanne_cfr_overrides[] = {
 	CFR_OVERRIDE_END
 };
 
+#if CONFIG(SYSTEM_TYPE_LAPTOP)
 static const struct sm_object microphone = SM_DECLARE_BOOL({
 	.opt_name	= "microphone",
 	.ui_name	= "Microphone",
 	.ui_helptext	= "Enable or disable the built-in microphone",
 	.default_value	= true,
 });
+#endif
 
 static const struct sm_object power_profile = SM_DECLARE_ENUM({
 	.opt_name	= "power_profile",
@@ -99,6 +101,7 @@ static const struct sm_object wifi = SM_DECLARE_BOOL({
 	.default_value	= true,
 });
 
+#if CONFIG(SYSTEM_TYPE_LAPTOP)
 static struct sm_obj_form audio_video_group = {
 	.ui_name = "Audio/Video",
 	.obj_list = (const struct sm_object *[]) {
@@ -106,6 +109,7 @@ static struct sm_obj_form audio_video_group = {
 		NULL
 	},
 };
+#endif
 
 #if CONFIG(EC_STARLABS_BATTERY) || CONFIG(EC_STARLABS_ADAPTER_AUTO_POWER_ON)
 static struct sm_obj_form battery_group = {
@@ -196,7 +200,9 @@ static struct sm_obj_form wireless_group = {
 };
 
 static struct sm_obj_form *sm_root[] = {
+#if CONFIG(SYSTEM_TYPE_LAPTOP)
 	&audio_video_group,
+#endif
 #if CONFIG(EC_STARLABS_BATTERY) || CONFIG(EC_STARLABS_ADAPTER_AUTO_POWER_ON)
 	&battery_group,
 #endif
