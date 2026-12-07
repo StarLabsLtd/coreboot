@@ -9,12 +9,15 @@ config VBOOT_LIB
 	  all coreboot stages, without enabling vboot verification. For verification,
 	  please see the VBOOT option below.
 
+config VBOOT_SUPPORTED
+	def_bool y
+
 config VBOOT
 	bool "Verify firmware with vboot."
 	default n
 	select VBOOT_LIB
 	select VBOOT_MOCK_SECDATA if !TPM
-	depends on 0 = 0  # Must have a 'depends on' or board overrides will break it.
+	depends on VBOOT_SUPPORTED
 	help
 	  Enabling VBOOT will use vboot to verify the components of the firmware
 	  (stages, payload, etc).
@@ -29,8 +32,13 @@ config VBOOT_SLOTS_RW_A
 	help
 	  Have one update partition beside the RO partition.
 
+config VBOOT_SLOTS_RW_AB_SUPPORTED
+	bool
+	default y
+
 config VBOOT_SLOTS_RW_AB
 	bool "Firmware RO + RW_A + RW_B"
+	depends on VBOOT_SLOTS_RW_AB_SUPPORTED
 	select VBOOT_SLOTS_RW_A
 	help
 	  Have two update partitions beside the RO partition.
@@ -49,6 +57,23 @@ config VBOOT_CBFS_INTEGRATION
 	  slots is performed by calculation of their CBFS metadata hash.
 	  It also requires CBFS_VERIFICATION to be enabled, so that CBFS files
 	  contents are correctly verified.
+
+config VBOOT_PRESERVE_FALLBACK_ROLLBACK_FLOOR
+	bool
+	depends on VBOOT_SLOTS_RW_AB && !VBOOT_CBFS_INTEGRATION
+	help
+	  Advance the TPM rollback floor only when both firmware slots
+	  authenticate at or above the new floor. Boards using full-body A/B
+	  verification can enable this to keep an older fallback eligible
+	  while updating the slots independently.
+
+config VBOOT_VBNV_FLASH_REDUNDANT
+	bool "Keep redundant flash VBNV records"
+	depends on VBOOT_VBNV_FLASH && VBOOT_SLOTS_RW_AB
+	help
+	  Keep committed VBNV records in two erase-aligned banks so interrupted
+	  trial updates and journal rollover retain the previous valid state.
+	  RW_NVRAM must contain at least two 4 KiB erase blocks.
 
 config VBOOT_VBNV_CMOS
 	bool
@@ -79,6 +104,15 @@ config VBOOT_VBNV_FLASH
 	depends on BOOT_DEVICE_SUPPORTS_WRITES
 	help
 	  VBNV is stored in flash storage
+
+config VBOOT_VBNV_FLASH_PRIMARY
+	bool
+	default n
+	depends on VBOOT_VBNV_FLASH
+	help
+	  Use flash as the primary VBNV backend on platforms that would
+	  otherwise select CMOS. SoC Kconfig must suppress its CMOS VBNV
+	  selection when this option is enabled.
 
 config VBOOT_STARTS_BEFORE_BOOTBLOCK
 	def_bool n
@@ -257,6 +291,12 @@ config CBFS_MCACHE_RW_PERCENTAGE
 	  will automatically be 0 (meaning the whole MCACHE is used for RO).
 	  Do NOT change this value for vboot RW updates!
 
+config VBOOT_DEFAULT_POST_LOCKDOWN_VBNV
+	bool
+	help
+	  Let platforms opt in to clearing recovery and marking successful boots
+	  after boot-media lockdown when the post-lockdown prerequisites are met.
+
 config VBOOT_CLEAR_RECOVERY_IN_RAMSTAGE
 	bool "Clear the recovery request at the end of ramstage"
 	default n
@@ -265,6 +305,38 @@ config VBOOT_CLEAR_RECOVERY_IN_RAMSTAGE
 	  saved to VBNV storage at the end of ramstage. This is useful for
 	  platforms without vboot-integrated payloads, to avoid being stuck in
 	  the recovery mode.
+
+if BOOTMEDIA_LOCK_WPRO_VBOOT_RO && VBOOT_VBNV_FLASH && !VBOOT_VBNV_CMOS && \
+	BOOTMEDIA_LOCK_FAILURE_FATAL && SOC_INTEL_COMMON_PCH_LOCKDOWN && !MRC_WRITE_NV_LATE && \
+	((BOOTMEDIA_LOCK_CONTROLLER && SOC_INTEL_COMMON_BLOCK_FAST_SPI) || \
+	 (BOOTMEDIA_LOCK_CHIP && BOOTMEDIA_SPI_LOCK_PLATFORM))
+
+config VBOOT_CLEAR_RECOVERY_AFTER_BOOTMEDIA_LOCKDOWN
+	bool "Clear the recovery request after boot-media lockdown"
+	depends on !VBOOT_CLEAR_RECOVERY_IN_RAMSTAGE
+	default VBOOT_DEFAULT_POST_LOCKDOWN_VBNV
+	help
+	  Clear the recovery request and save VBNV after boot-media protection
+	  and controller status-write lockdown have succeeded, but before the Intel
+	  BIOS write lock is applied. Use this instead of
+	  VBOOT_CLEAR_RECOVERY_IN_RAMSTAGE when flash-backed VBNV would become
+	  inaccessible later in ramstage.
+
+config VBOOT_MARK_BOOT_SUCCESSFUL_AFTER_BOOTMEDIA_LOCKDOWN
+	bool "Mark verified firmware boot successful after boot-media lockdown"
+	default VBOOT_DEFAULT_POST_LOCKDOWN_VBNV
+	help
+	  Mark a normal verified boot successful in VBNV only after boot-media
+	  protection and controller status-write lockdown have succeeded. This
+	  lets a subsequent boot advance the TPM firmware rollback version on
+	  platforms whose payload and operating system cannot update VBNV.
+	  Recovery boots are never marked successful.
+
+	  Enabling this moves the successful-boot boundary into ramstage. Do not
+	  enable it on platforms that require payload or operating-system success
+	  before firmware anti-rollback state may advance.
+
+endif
 
 config VBOOT_ENABLE_CBFS_FALLBACK
 	bool
@@ -491,7 +563,7 @@ config VBOOT_KEYBLOCK
 	default "\$(VBOOT_SOURCE)/tests/devkeys/firmware.keyblock"
 
 config VBOOT_KEYBLOCK_VERSION
-	int "Keyblock version number"
+	int "Firmware preamble version" if !STARLABS_VBOOT_RELEASE_POLICY
 	default 1
 
 config VBOOT_KEYBLOCK_PREAMBLE_FLAGS

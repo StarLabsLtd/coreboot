@@ -1,11 +1,23 @@
 ## SPDX-License-Identifier: GPL-2.0-only
 
+config BOOTMEDIA_LOCK_FORCE_CONTROLLER
+	bool
+
+config BOOTMEDIA_LOCK_FORCE_VBOOT_RO
+	bool
+	depends on VBOOT
+
 choice
 	prompt "Boot media protection mechanism"
+	default BOOTMEDIA_LOCK_CONTROLLER if BOOTMEDIA_LOCK_FORCE_CONTROLLER
+	default BOOTMEDIA_LOCK_CONTROLLER if BOOTMEDIA_LOCK_FAILURE_FATAL && \
+		SOC_INTEL_COMMON_BLOCK_FAST_SPI && !SPI_FLASH_FUDAN
+	default BOOTMEDIA_LOCK_CHIP if BOOTMEDIA_LOCK_FAILURE_FATAL && SPI_FLASH_FUDAN
 	default BOOTMEDIA_LOCK_NONE
 
 config BOOTMEDIA_LOCK_NONE
 	bool "Don't lock boot media sections"
+	depends on !BOOTMEDIA_LOCK_FORCE_CONTROLLER
 
 config BOOTMEDIA_LOCK_CONTROLLER
 	bool "Lock boot media using the controller"
@@ -16,6 +28,7 @@ config BOOTMEDIA_LOCK_CONTROLLER
 
 config BOOTMEDIA_LOCK_CHIP
 	bool "Lock boot media using the chip"
+	depends on !BOOTMEDIA_LOCK_FORCE_CONTROLLER
 	help
 	  Select this if you want the chip to lock specific regions.
 	  This only works on some chips, please check the code or search the
@@ -26,10 +39,15 @@ endchoice
 choice
 	prompt "Boot media protected regions"
 	depends on !BOOTMEDIA_LOCK_NONE
+	default BOOTMEDIA_LOCK_WPRO_VBOOT_RO if BOOTMEDIA_LOCK_FORCE_VBOOT_RO
+	default BOOTMEDIA_LOCK_WPRO_VBOOT_RO if BOOTMEDIA_LOCK_FAILURE_FATAL && \
+		((BOOTMEDIA_LOCK_CONTROLLER && SOC_INTEL_COMMON_BLOCK_FAST_SPI) || \
+		 (BOOTMEDIA_LOCK_CHIP && SPI_FLASH_FUDAN))
 	default BOOTMEDIA_LOCK_WHOLE_RO
 
 config BOOTMEDIA_LOCK_WHOLE_RO
 	bool "Write-protect the whole boot medium"
+	depends on !BOOTMEDIA_LOCK_FORCE_VBOOT_RO
 	help
 	  Select this if you want to write-protect the whole firmware boot
 	  medium.
@@ -45,6 +63,7 @@ config BOOTMEDIA_LOCK_WHOLE_RO
 
 config BOOTMEDIA_LOCK_WHOLE_NO_ACCESS
 	depends on BOOTMEDIA_LOCK_CONTROLLER
+	depends on !BOOTMEDIA_LOCK_FORCE_VBOOT_RO
 	bool "Read- and write-protect the whole boot medium"
 	help
 	  Select this if you want to protect the firmware boot medium against
@@ -75,6 +94,7 @@ config BOOTMEDIA_LOCK_WPRO_VBOOT_RO
 
 config BOOTMEDIA_LOCK_TOPSWAP
 	bool "Write-protect the COREBOOT & BOOTBLOCK regions"
+	depends on !BOOTMEDIA_LOCK_FORCE_VBOOT_RO
 	depends on TOP_SWAP_REDUNDANCY
 	depends on BOOTMEDIA_LOCK_CONTROLLER
 	help
@@ -95,6 +115,11 @@ config BOOTMEDIA_LOCK_IN_VERSTAGE
 	  possible. This option prevents using write protecting facilities in
 	  ramstage, like the MRC cache for example.
 	  Use this option if you don't trust code running after verstage.
+
+config BOOTMEDIA_LOCK_FAILURE_FATAL
+	bool
+	help
+	  Stop before the payload if boot-media protection cannot be applied.
 
 config BOOTMEDIA_SMM_BWP
 	bool "Boot media only writable in SMM"
@@ -130,6 +155,22 @@ config BOOTMEDIA_SPI_LOCK_REBOOT
 	help
 	  The SPI chip is locked until power is removed and re-applied.
 	  Supported by Winbond parts.
+
+config BOOTMEDIA_SPI_LOCK_PLATFORM
+	bool "Lock SPI status writes using the platform controller"
+	depends on BOOTMEDIA_LOCK_FAILURE_FATAL
+	depends on SOC_INTEL_COMMON_BLOCK_FAST_SPI
+	depends on SOC_INTEL_COMMON_PCH_LOCKDOWN
+	depends on !MRC_WRITE_NV_LATE
+	depends on !BOOTMEDIA_LOCK_IN_VERSTAGE
+	help
+	  Preserve the flash status-register lock bits after setting the block
+	  protection range, then have the platform controller disable further
+	  status writes before handing control to the payload. This permits
+	  chip-level block protection without depending on an asserted WP# pin.
+	  Complete any SPI status-register changes before common chipset lockdown.
+	  This applies whether coreboot or FSP owns BIOS-interface locking and
+	  does not enable SMM-only writes or make the BIOS region read-only.
 
 config BOOTMEDIA_SPI_LOCK_PIN
 	bool "Lock SPI flash using WP# pin"

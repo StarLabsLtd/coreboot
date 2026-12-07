@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 
 #include <amdblocks/psp.h>
+#include <boot_device.h>
 #include <console/console.h>
 #include <cpu/x86/smm.h>
 #include <stdint.h>
@@ -120,6 +121,7 @@ static ssize_t psp_rom_armor_spi_writeat(const struct region_device *rd, const v
 		memcpy(transfer_buffer, current_buffer, cmd.size);
 
 		int ret = psp_rom_armor_spi_transaction(&cmd);
+		psp_rom_armor_invalidate_mmap(cmd.offset, cmd.size);
 		if (ret < 0) {
 			printk(BIOS_ERR, "ROM Armor rdev_ops: Write transaction failed\n");
 			return -1;
@@ -182,6 +184,7 @@ static ssize_t psp_rom_armor_spi_eraseat(const struct region_device *rd,
 		}
 
 		int ret = psp_rom_armor_spi_transaction(&cmd);
+		psp_rom_armor_invalidate_mmap(cmd.offset, cmd.size);
 		if (ret < 0) {
 			printk(BIOS_ERR, "ROM Armor rdev_ops: Erase transaction failed: %d\n", ret);
 			return ret;
@@ -239,6 +242,9 @@ uint32_t rom_armor_exec(uint8_t command, void *param)
 
 		printk(BIOS_DEBUG, "%s: Init command received (capsule_update=%d)\n",
 		       __func__, params->capsule_update);
+
+		/* LPC registers become inaccessible after ROM Armor takes ownership. */
+		boot_device_ro();
 
 		if (psp_rom_armor_enter_smm_mode(params->capsule_update, &flash_size) != 0) {
 			printk(BIOS_ERR, "%s: Failed to enter SMM mode\n", __func__);

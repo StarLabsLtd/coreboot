@@ -10,6 +10,11 @@
 #include <string.h>
 #include <types.h>
 
+uint32_t __weak mb_cfr_option_flags(const char *name, uint32_t flags)
+{
+	return flags;
+}
+
 /* Global override table registered by mainboard */
 static const struct cfr_default_override *mb_overrides = NULL;
 
@@ -159,7 +164,7 @@ static uint32_t write_numeric_option(char *current, uint32_t tag, const uint64_t
 	option->tag = tag;
 	option->object_id = object_id;
 	option->dependency_id = dep_id;
-	option->flags = flags;
+	option->flags = mb_cfr_option_flags(opt_name, flags);
 	if (option->flags & (CFR_OPTFLAG_INACTIVE | CFR_OPTFLAG_VOLATILE))
 		option->flags |= CFR_OPTFLAG_READONLY;
 	option->default_value = default_value;
@@ -246,7 +251,7 @@ static uint32_t sm_write_opt_varchar(char *current, const struct sm_obj_varchar 
 	option->tag = CFR_TAG_OPTION_VARCHAR;
 	option->object_id = object_id;
 	option->dependency_id = dep_id;
-	option->flags = sm_varchar->flags;
+	option->flags = mb_cfr_option_flags(sm_varchar->opt_name, sm_varchar->flags);
 	if (option->flags & (CFR_OPTFLAG_INACTIVE | CFR_OPTFLAG_VOLATILE))
 		option->flags |= CFR_OPTFLAG_READONLY;
 	option->size = sizeof(*option);

@@ -61,6 +61,8 @@ endif # CONFIG_VBOOT_LIB
 
 ifeq ($(CONFIG_VBOOT),y)
 
+CPPFLAGS_common += -I$(VBOOT_SOURCE)/firmware/2lib/include
+
 bootblock-y += bootmode.c
 romstage-y += bootmode.c
 ramstage-y += bootmode.c
@@ -83,17 +85,19 @@ romstage-$(CONFIG_VBOOT_VBNV_CMOS) += vbnv_cmos.c
 ramstage-$(CONFIG_VBOOT_VBNV_CMOS) += vbnv_cmos.c
 postcar-$(CONFIG_VBOOT_VBNV_CMOS) += vbnv_cmos.c
 
-bootblock-$(CONFIG_VBOOT_VBNV_CMOS_BACKUP_TO_FLASH) += vbnv_flash.c
-verstage-$(CONFIG_VBOOT_VBNV_CMOS_BACKUP_TO_FLASH) += vbnv_flash.c
-romstage-$(CONFIG_VBOOT_VBNV_CMOS_BACKUP_TO_FLASH) += vbnv_flash.c
-ramstage-$(CONFIG_VBOOT_VBNV_CMOS_BACKUP_TO_FLASH) += vbnv_flash.c
-postcar-$(CONFIG_VBOOT_VBNV_CMOS_BACKUP_TO_FLASH) += vbnv_flash.c
+vbnv-flash-src := $(if $(filter y,$(CONFIG_VBOOT_VBNV_FLASH_REDUNDANT)),vbnv_flash_redundant.c,vbnv_flash.c)
 
-bootblock-$(CONFIG_VBOOT_VBNV_FLASH) += vbnv_flash.c
-verstage-$(CONFIG_VBOOT_VBNV_FLASH) += vbnv_flash.c
-romstage-$(CONFIG_VBOOT_VBNV_FLASH) += vbnv_flash.c
-ramstage-$(CONFIG_VBOOT_VBNV_FLASH) += vbnv_flash.c
-postcar-$(CONFIG_VBOOT_VBNV_FLASH) += vbnv_flash.c
+bootblock-$(CONFIG_VBOOT_VBNV_CMOS_BACKUP_TO_FLASH) += $(vbnv-flash-src)
+verstage-$(CONFIG_VBOOT_VBNV_CMOS_BACKUP_TO_FLASH) += $(vbnv-flash-src)
+romstage-$(CONFIG_VBOOT_VBNV_CMOS_BACKUP_TO_FLASH) += $(vbnv-flash-src)
+ramstage-$(CONFIG_VBOOT_VBNV_CMOS_BACKUP_TO_FLASH) += $(vbnv-flash-src)
+postcar-$(CONFIG_VBOOT_VBNV_CMOS_BACKUP_TO_FLASH) += $(vbnv-flash-src)
+
+bootblock-$(CONFIG_VBOOT_VBNV_FLASH) += $(vbnv-flash-src)
+verstage-$(CONFIG_VBOOT_VBNV_FLASH) += $(vbnv-flash-src)
+romstage-$(CONFIG_VBOOT_VBNV_FLASH) += $(vbnv-flash-src)
+ramstage-$(CONFIG_VBOOT_VBNV_FLASH) += $(vbnv-flash-src)
+postcar-$(CONFIG_VBOOT_VBNV_FLASH) += $(vbnv-flash-src)
 
 bootblock-y += vboot_loader.c
 romstage-y += vboot_loader.c
@@ -109,6 +113,7 @@ postcar-y += vboot_common.c
 
 bootblock-y += common.c
 verstage-y += vboot_logic.c
+verstage-y += firmware_floor.c
 verstage-y += common.c
 ifeq ($(CONFIG_VBOOT_STARTS_BEFORE_BOOTBLOCK),)
 verstage-$(CONFIG_VBOOT_SEPARATE_VERSTAGE) += verstage.c
@@ -400,7 +405,7 @@ files_added:: $(obj)/coreboot.rom $(FUTILITY) $(CBFSTOOL)
 		--signprivate "$(CONFIG_VBOOT_FIRMWARE_PRIVKEY)" \
 		--keyblock "$(CONFIG_VBOOT_KEYBLOCK)" \
 		--kernelkey "$(CONFIG_VBOOT_KERNEL_KEY)" \
-		--version $(CONFIG_VBOOT_KEYBLOCK_VERSION) \
+		--version $(if $(filter y,$(CONFIG_STARLABS_VBOOT_RELEASE_POLICY)),$(starlabs-vboot-release-version),$(CONFIG_VBOOT_KEYBLOCK_VERSION)) \
 		--flags $(CONFIG_VBOOT_KEYBLOCK_PREAMBLE_FLAGS) \
 		$(obj)/coreboot.rom
 	if [ "$(CONFIG_VBOOT_SLOTS_RW_AB)" = 'y' ]; then \

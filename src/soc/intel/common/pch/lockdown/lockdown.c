@@ -15,6 +15,10 @@
 #include <soc/pcr_ids.h>
 #include <soc/soc_chip.h>
 
+void __weak boot_device_wp_status_locked(void)
+{
+}
+
 /*
  * This function will get lockdown config specific to soc.
  *
@@ -64,7 +68,8 @@ static void fast_spi_lockdown_cfg(int chipset_lockdown)
 	fast_spi_set_opcode_menu();
 
 	/* Discrete Lock Flash PR registers */
-	fast_spi_pr_dlock();
+	if (fast_spi_pr_dlock() && CONFIG(BOOTMEDIA_LOCK_FAILURE_FATAL))
+		die("Required SPI protected range lockdown failed\n");
 
 	/* Check if SPI transaction is pending */
 	fast_spi_cycle_in_progress();
@@ -77,6 +82,12 @@ static void fast_spi_lockdown_cfg(int chipset_lockdown)
 
 	/* Set Vendor Component Lock (VCL) */
 	fast_spi_vscc0_lock();
+
+	if (CONFIG(BOOTMEDIA_LOCK_CONTROLLER) ||
+	    CONFIG(BOOTMEDIA_SPI_LOCK_PLATFORM)) {
+		/* Save flash-backed VBNV after range lockdown and before EISS blocks writes. */
+		boot_device_wp_status_locked();
+	}
 
 	/* Set BIOS Interface Lock, BIOS Lock */
 	if (chipset_lockdown == CHIPSET_LOCKDOWN_COREBOOT) {
@@ -95,6 +106,9 @@ static void fast_spi_lockdown_cfg(int chipset_lockdown)
 		/* EXT BIOS Lock */
 		fast_spi_set_ext_bios_lock_enable();
 	}
+
+	if (CONFIG(BOOTMEDIA_LOCK_FAILURE_FATAL) && enable_smm_bios_protection())
+		fast_spi_check_smm_bios_protection();
 }
 
 static void lpc_lockdown_config(int chipset_lockdown)
