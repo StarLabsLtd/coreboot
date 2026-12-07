@@ -87,8 +87,8 @@ static const struct sm_object firmware_enable_amp = SM_DECLARE_BOOL({
 }, WITH_DEP_VALUES(&hda_subsystem_id, STARLABS_HDA_SUBSYSTEM_ID_LEGACY));
 #endif
 
-static struct sm_obj_form audio_group = {
-	.ui_name = "Audio",
+static struct sm_obj_form audio_video_group = {
+	.ui_name = "Audio/Video",
 	.obj_list = (const struct sm_object *[]) {
 		&hda_subsystem_id,
 		#if CONFIG(BOARD_STARLABS_STARFIGHTER_MTL)
@@ -234,7 +234,7 @@ static struct sm_obj_form wireless_group = {
 };
 
 static struct sm_obj_form *sm_root[] = {
-	&audio_group,
+	&audio_video_group,
 	&battery_group,
 	#if CONFIG(DRIVERS_INTEL_USB4_RETIMER)
 	&io_expansion_group,
