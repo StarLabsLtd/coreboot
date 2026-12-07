@@ -121,7 +121,6 @@ static struct sm_obj_form battery_group = {
 	},
 };
 
-#if CONFIG(DRIVERS_INTEL_USB4_RETIMER)
 static struct sm_obj_form io_expansion_group = {
 	.ui_name = "I/O / Expansion",
 	.obj_list = (const struct sm_object *[]) {
@@ -129,7 +128,6 @@ static struct sm_obj_form io_expansion_group = {
 		NULL
 	},
 };
-#endif
 
 static struct sm_obj_form keyboard_group = {
 	.ui_name = "Keyboard",
@@ -242,9 +240,7 @@ static struct sm_obj_form wireless_group = {
 static struct sm_obj_form *sm_root[] = {
 	&audio_video_group,
 	&battery_group,
-	#if CONFIG(DRIVERS_INTEL_USB4_RETIMER)
 	&io_expansion_group,
-	#endif
 	&keyboard_group,
 	&trackpad_group,
 	#if CONFIG(EC_STARLABS_POWER_LED) || CONFIG(EC_STARLABS_CHARGE_LED)
