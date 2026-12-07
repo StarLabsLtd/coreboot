@@ -14,6 +14,9 @@ static const char *usb_hub_acpi_name(const struct device *dev)
 	unsigned int type, port;
 	char *name;
 
+	if (dev->path.type != DEVICE_PATH_USB)
+		return NULL;
+
 	type = dev->path.usb.port_type;
 	port = dev->path.usb.port_id;
 
