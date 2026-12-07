@@ -135,6 +135,7 @@ static struct sm_obj_form battery_group = {
 };
 #endif
 
+#if CONFIG(SYSTEM_TYPE_LAPTOP)
 static struct sm_obj_form keyboard_group = {
 	.ui_name = "Keyboard",
 	.obj_list = (const struct sm_object *[]) {
@@ -143,6 +144,7 @@ static struct sm_obj_form keyboard_group = {
 		NULL
 	},
 };
+#endif
 
 static struct sm_obj_form leds_group = {
 	.ui_name = "LEDs",
@@ -206,7 +208,9 @@ static struct sm_obj_form *sm_root[] = {
 #if CONFIG(EC_STARLABS_BATTERY) || CONFIG(EC_STARLABS_ADAPTER_AUTO_POWER_ON)
 	&battery_group,
 #endif
+#if CONFIG(SYSTEM_TYPE_LAPTOP)
 	&keyboard_group,
+#endif
 	&leds_group,
 	&pcie_power_management_group,
 	&performance_group,
