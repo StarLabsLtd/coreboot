@@ -123,8 +123,8 @@ static struct sm_obj_form audio_video_group = {
 };
 #endif
 
-static struct sm_obj_form battery_group = {
-	.ui_name = "Battery",
+static struct sm_obj_form power_group = {
+	.ui_name = "Power",
 	.obj_list = (const struct sm_object *[]) {
 		#if CONFIG(EC_STARLABS_CHARGING_SPEED)
 		&charging_speed,
@@ -221,7 +221,6 @@ static struct sm_obj_form *sm_root[] = {
 #if CONFIG(SYSTEM_TYPE_LAPTOP)
 	&audio_video_group,
 #endif
-	&battery_group,
 #if CONFIG(SYSTEM_TYPE_LAPTOP)
 	&keyboard_group,
 #endif
@@ -230,6 +229,7 @@ static struct sm_obj_form *sm_root[] = {
 #endif
 	&pcie_power_management_group,
 	&performance_group,
+	&power_group,
 	&security_group,
 #if CONFIG(EC_STARLABS_LID_SWITCH)
 	&suspend_lid_group,
