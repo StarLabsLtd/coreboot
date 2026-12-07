@@ -8,6 +8,7 @@ romstage-y += romstage.c
 romstage-y += port_descriptors.c
 
 ramstage-$(CONFIG_DRIVERS_OPTION_CFR) += cfr.c
+ramstage-$(CONFIG_SYSTEM_TYPE_LAPTOP) += hda.c
 ramstage-y += mainboard.c
 ramstage-y += port_descriptors.c
 
