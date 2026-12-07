@@ -91,10 +91,12 @@ static const struct sm_object firmware_enable_amp = SM_DECLARE_BOOL({
 static struct sm_obj_form audio_video_group = {
 	.ui_name = "Audio/Video",
 	.obj_list = (const struct sm_object *[]) {
+		&microphone,
 		&hda_subsystem_id,
 		#if CONFIG(BOARD_STARLABS_STARFIGHTER_MTL)
 		&firmware_enable_amp,
 		#endif
+		&webcam,
 		NULL
 	},
 };
