@@ -65,6 +65,9 @@ static void usb_hub_acpi_fill_ssdt(const struct device *dev)
 	const char *scope = acpi_device_scope(dev);
 	const char *name = acpi_device_name(dev);
 
+	if (!scope || !name)
+		return;
+
 	acpigen_write_scope(scope);
 	acpigen_write_device(name);
 	acpigen_write_ADR(0);
