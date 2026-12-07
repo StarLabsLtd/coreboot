@@ -2,37 +2,30 @@
 
 #include <acpi/acpigen.h>
 #include <acpi/acpi_device.h>
+#include <commonlib/helpers.h>
 #include <stdio.h>
 
 #include "chip.h"
 
 static const char *usb_hub_acpi_name(const struct device *dev)
 {
-	const char *prefix;
-	struct drivers_usb_hub_config *config = dev->chip_info;
+	/* Keep names stable while ACPI path construction walks parent hubs. */
+	static char names[2][99][ACPI_NAME_BUFFER_SIZE];
+	unsigned int type, port;
+	char *name;
 
-	if (config->acpi_name[0] != 0)
-		return config->acpi_name;
+	type = dev->path.usb.port_type;
+	port = dev->path.usb.port_id;
 
-	/* USB ACPI driver does not have acpi_name operation defined. Hence return
-	   the ACPI name for both the hub and any downstream facing ports. */
-	switch (dev->path.usb.port_type) {
-	case 0:
+	if (type == 0)
 		return "EHUB";
-	case 2:
-		prefix = "HS";
-		break;
-	case 3:
-		prefix = "SS";
-		break;
-	default:
+
+	if ((type != 2 && type != 3) || port >= ARRAY_SIZE(names[0]))
 		return NULL;
-	}
 
-	snprintf(config->acpi_name, sizeof(config->acpi_name), "%s%02u", prefix,
-		 dev->path.usb.port_id + 1);
-
-	return config->acpi_name;
+	name = names[type - 2][port];
+	snprintf(name, ACPI_NAME_BUFFER_SIZE, "%s%02u", type == 2 ? "HS" : "SS", port + 1);
+	return name;
 }
 
 static void usb_hub_add_ports(const struct device *dev)
