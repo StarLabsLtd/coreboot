@@ -19,7 +19,7 @@ void mb_pre_fspm(FSP_M_CONFIG *mcfg)
 	gpio_configure_pads(pads, num);
 
 	/* Update Power Profile based on CFR/CMOS settings */
-	switch (get_power_profile(PP_POWER_SAVER)) {
+	switch (get_power_profile(PP_BALANCED)) {
 	case PP_POWER_SAVER:
 		mcfg->system_configuration = 1;		// 10W TDP
 		break;
