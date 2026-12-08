@@ -21,6 +21,7 @@
 
 #define CMOS_MEM_RESTORE_OFFSET		(0x80 + 0x0d)
 #define CMOS_MEM_RESTORE_BOOT_FAIL	BIT(0)
+#define CMOS_MEM_RESTORE_DISCARD	BIT(1)
 #define CMOS_MEM_RESTORE_APOB_SAVED	BIT(2)
 
 #define DEFAULT_MRC_CACHE	"RW_MRC_CACHE"
@@ -194,6 +195,12 @@ static void apob_mem_restore_sign_off(void)
 
 	if (current != set)
 		cmos_write(set, CMOS_MEM_RESTORE_OFFSET);
+}
+
+void apob_request_memory_retrain(void)
+{
+	cmos_write(cmos_read(CMOS_MEM_RESTORE_OFFSET) | CMOS_MEM_RESTORE_DISCARD,
+		   CMOS_MEM_RESTORE_OFFSET);
 }
 
 static void update_apob_nv_hash(uint64_t hash, struct region_device *write_rdev)
