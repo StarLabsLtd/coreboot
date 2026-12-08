@@ -36,4 +36,6 @@ DefinitionBlock(
 	#include <southbridge/intel/common/acpi/sleepstates.asl>
 
 	#include <mainboard/starlabs/common/acpi/mainboard.asl>
+
+	#include <mainboard/starlabs/common/acpi/touchpad.asl>
 }
