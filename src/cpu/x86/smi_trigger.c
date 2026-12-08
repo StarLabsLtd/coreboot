@@ -39,6 +39,15 @@ static void apmc_log(const char *fn, u8 cmd)
 	}
 }
 
+#if ENV_TEST
+u32 apm_control_call_smm(u8 cmd);
+#else
+static u32 apm_control_call_smm(u8 cmd)
+{
+	return call_smm(cmd, 0, NULL);
+}
+#endif
+
 enum cb_err apm_control(u8 cmd)
 {
 	/* Never proceed inside SMI handler or without one. */
@@ -48,7 +57,7 @@ enum cb_err apm_control(u8 cmd)
 	apmc_log(__func__, cmd);
 
 	/* Now raise the SMI. */
-	u32 ret = call_smm(cmd, 0, NULL);
+	u32 ret = apm_control_call_smm(cmd);
 	if (ENV_RAMSTAGE && CONFIG(ASS) && cmd == APM_CNT_FINALIZE) {
 		/* A pending reboot means the service never became ready. */
 		const bool ready =
