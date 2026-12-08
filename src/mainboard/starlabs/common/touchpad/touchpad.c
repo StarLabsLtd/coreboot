@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 
+#include <acpi/acpigen.h>
 #include <bootstate.h>
 #include <console/console.h>
 #include <delay.h>
@@ -610,3 +611,20 @@ BOOT_STATE_INIT_ENTRY(BS_POST_DEVICE, BS_ON_ENTRY, starlabs_touchpad_prepare_set
 		      NULL);
 BOOT_STATE_INIT_ENTRY(BS_PAYLOAD_BOOT, BS_ON_ENTRY, starlabs_touchpad_apply_settings,
 		      NULL);
+
+/*
+ * The force report carries both press and release, so the ACPI methods need
+ * the other value when changing one. Start them from the values coreboot
+ * applies at boot.
+ */
+void starlabs_touchpad_fill_ssdt(void)
+{
+	starlabs_touchpad_cache_ctx();
+
+	acpigen_write_scope(STARLABS_TOUCHPAD_ACPI_PATH);
+	{
+		acpigen_write_name_integer("TPPR", starlabs_touchpad_cached_ctx.press);
+		acpigen_write_name_integer("TPRL", starlabs_touchpad_cached_ctx.release);
+	}
+	acpigen_write_scope_end();
+}

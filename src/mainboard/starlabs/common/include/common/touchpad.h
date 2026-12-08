@@ -3,7 +3,9 @@
 #ifndef _STARLABS_CMN_TOUCHPAD_H_
 #define _STARLABS_CMN_TOUCHPAD_H_
 
+#ifndef __ACPI__
 #include <stdint.h>
+#endif
 
 #if CONFIG(STARLABS_TOUCHPAD_CST)
 #define STARLABS_TOUCHPAD_HAPTICS_MIN			1
@@ -110,6 +112,11 @@
 
 #define I2C_HID_PWR_ON				0x00
 
+/* ACPI methods that apply each setting at runtime, see starfighter/acpi/touchpad.asl */
+#define STARLABS_TOUCHPAD_ACPI_PATH		"\\_SB.PCI0.I2C0"
+#define STARLABS_TOUCHPAD_ACPI_METHOD(method)	STARLABS_TOUCHPAD_ACPI_PATH "." method
+
+#ifndef __ACPI__
 enum starlabs_touchpad_desc_offset {
 	TOUCHPAD_DESC_CMD_REG		= 16,
 	TOUCHPAD_DESC_DATA_REG		= 18,
@@ -127,5 +134,8 @@ struct starlabs_touchpad_op_ctx {
 	uint8_t value;
 	uint8_t level;
 };
+
+void starlabs_touchpad_fill_ssdt(void);
+#endif
 
 #endif /* _STARLABS_CMN_TOUCHPAD_H_ */

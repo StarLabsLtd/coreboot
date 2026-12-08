@@ -248,6 +248,8 @@ static const struct sm_object touchpad_haptics = SM_DECLARE_ENUM({
 #endif
 		SM_ENUM_VALUE_END,
 	},
+	.runtime_method	= CONFIG(STARLABS_TOUCHPAD_PIXART) ?
+			  STARLABS_TOUCHPAD_ACPI_METHOD("THAP") : NULL,
 });
 
 static const struct sm_object touchpad_force_press = SM_DECLARE_ENUM({
@@ -263,6 +265,8 @@ static const struct sm_object touchpad_force_press = SM_DECLARE_ENUM({
 		{ "Hulk",	STARLABS_TOUCHPAD_PRESS_FORCE_HULK },
 		SM_ENUM_VALUE_END,
 	},
+	.runtime_method	= CONFIG(STARLABS_TOUCHPAD_PIXART) ?
+			  STARLABS_TOUCHPAD_ACPI_METHOD("TFPR") : NULL,
 });
 
 static const struct sm_object touchpad_force_release = SM_DECLARE_ENUM({
@@ -278,6 +282,8 @@ static const struct sm_object touchpad_force_release = SM_DECLARE_ENUM({
 		{ "Hulk",	STARLABS_TOUCHPAD_RELEASE_FORCE_HULK },
 		SM_ENUM_VALUE_END,
 	},
+	.runtime_method	= CONFIG(STARLABS_TOUCHPAD_PIXART) ?
+			  STARLABS_TOUCHPAD_ACPI_METHOD("TFRL") : NULL,
 });
 
 static const struct sm_object touchpad_report_rate = SM_DECLARE_ENUM({
@@ -293,6 +299,8 @@ static const struct sm_object touchpad_report_rate = SM_DECLARE_ENUM({
 		{ "Plaid",	STARLABS_TOUCHPAD_RATE_PLAID },
 		SM_ENUM_VALUE_END,
 	},
+	.runtime_method	= CONFIG(STARLABS_TOUCHPAD_PIXART) ?
+			  STARLABS_TOUCHPAD_ACPI_METHOD("TRPT") : NULL,
 });
 
 static const struct sm_object touchscreen = SM_DECLARE_BOOL({

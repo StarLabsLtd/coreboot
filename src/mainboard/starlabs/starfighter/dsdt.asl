@@ -36,4 +36,8 @@ DefinitionBlock(
 	#include <southbridge/intel/common/acpi/sleepstates.asl>
 
 	#include <mainboard/starlabs/common/acpi/mainboard.asl>
+
+#if CONFIG(STARLABS_TOUCHPAD_PIXART)
+	#include "acpi/touchpad.asl"
+#endif
 }
