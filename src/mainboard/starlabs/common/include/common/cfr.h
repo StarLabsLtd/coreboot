@@ -231,6 +231,7 @@ static const struct sm_object touchpad_haptics = SM_DECLARE_ENUM({
 	.opt_name	= "touchpad_haptics",
 	.ui_name	= "Touchpad Vibration Intensity",
 	.ui_helptext	= "Choose how strong the touchpad click vibration feels.",
+	.runtime_method	= "\\_SB.PCI0.I2C0.TPWR(0, x)",
 	.default_value	= STARLABS_TOUCHPAD_HAPTICS_DEFAULT,
 	.values		= (const struct sm_enum_value[]) {
 #if CONFIG(STARLABS_TOUCHPAD_CST)
@@ -254,6 +255,7 @@ static const struct sm_object touchpad_force_press = SM_DECLARE_ENUM({
 	.opt_name	= "touchpad_force_press",
 	.ui_name	= "Touchpad Click Force",
 	.ui_helptext	= "Choose how much force it takes to click the touchpad.",
+	.runtime_method	= "\\_SB.PCI0.I2C0.TPWR(1, x)",
 	.default_value	= STARLABS_TOUCHPAD_PRESS_FORCE_DEFAULT,
 	.values		= (const struct sm_enum_value[]) {
 		{ "Minimal",	STARLABS_TOUCHPAD_PRESS_FORCE_MINIMAL },
@@ -269,6 +271,7 @@ static const struct sm_object touchpad_force_release = SM_DECLARE_ENUM({
 	.opt_name	= "touchpad_force_release",
 	.ui_name	= "Touchpad Release Force",
 	.ui_helptext	= "Choose how much force it takes for the touchpad click to release.",
+	.runtime_method	= "\\_SB.PCI0.I2C0.TPWR(2, x)",
 	.default_value	= STARLABS_TOUCHPAD_RELEASE_FORCE_DEFAULT,
 	.values		= (const struct sm_enum_value[]) {
 		{ "Minimal",	STARLABS_TOUCHPAD_RELEASE_FORCE_MINIMAL },
@@ -284,6 +287,7 @@ static const struct sm_object touchpad_report_rate = SM_DECLARE_ENUM({
 	.opt_name	= "touchpad_report_rate",
 	.ui_name	= "Touchpad Tracking Speed",
 	.ui_helptext	= "Choose how quickly the touchpad reports movement.",
+	.runtime_method	= "\\_SB.PCI0.I2C0.TPWR(3, x)",
 	.default_value	= STARLABS_TOUCHPAD_REPORT_RATE_DEFAULT,
 	.values		= (const struct sm_enum_value[]) {
 		{ "Relaxed",	STARLABS_TOUCHPAD_RATE_RELAXED },
