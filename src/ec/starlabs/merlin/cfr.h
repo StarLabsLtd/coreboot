@@ -23,6 +23,7 @@ static const struct sm_object kbl_timeout = SM_DECLARE_ENUM({
 			{ "5 minutes",		MIN_5	},
 			{ "Never",		NEVER	},
 			SM_ENUM_VALUE_END		},
+	.runtime_method	= EC_ACPI_METHOD("KBTO"),
 });
 
 
@@ -34,6 +35,7 @@ static const struct sm_object fn_ctrl_swap = SM_DECLARE_BOOL({
 	.ui_name	= "Fn Ctrl Reverse",
 	.ui_helptext	= "Swap the functions of the [Fn] and [Ctrl] keys",
 	.default_value	= false,
+	.runtime_method	= EC_ACPI_METHOD("FCSW"),
 });
 
 /*
@@ -49,6 +51,8 @@ static const struct sm_object max_charge = SM_DECLARE_ENUM({
 			{ "80%",		CHARGE_80	},
 			{ "60%",		CHARGE_60	},
 			SM_ENUM_VALUE_END			},
+	.runtime_method	= CONFIG(EC_STARLABS_MAX_CHARGE) ?
+			  EC_ACPI_METHOD("MXCH") : NULL,
 });
 
 /*
@@ -65,6 +69,8 @@ static const struct sm_object fan_mode = SM_DECLARE_ENUM({
 			{ "Quiet",		FAN_QUIET	},
 			{ "Disabled",		FAN_DISABLED	},
 			SM_ENUM_VALUE_END			},
+	.runtime_method	= CONFIG(EC_STARLABS_FAN) ?
+			  EC_ACPI_METHOD("FNMD") : NULL,
 });
 
 /*
@@ -81,6 +87,8 @@ static const struct sm_object charging_speed = SM_DECLARE_ENUM({
 			{ "0.5C",		SPEED_0_5C	},
 			{ "0.2C",		SPEED_0_2C	},
 			SM_ENUM_VALUE_END			},
+	.runtime_method	= CONFIG(EC_STARLABS_CHARGING_SPEED) ?
+			  EC_ACPI_METHOD("CHSP") : NULL,
 });
 
 /*
@@ -96,9 +104,11 @@ static const struct sm_object lid_switch = SM_DECLARE_ENUM({
 			{ "Sleep Only",		SWITCH_SLEEP_ONLY	},
 			{ "Disabled",		SWITCH_DISABLED		},
 			SM_ENUM_VALUE_END				},
+	.runtime_method	= CONFIG(EC_STARLABS_LID_SWITCH) ?
+			  EC_ACPI_METHOD("LDSW") : NULL,
 });
 
-const struct sm_enum_value led_brightness[] = {
+static const struct sm_enum_value led_brightness[] = {
 	{ "Normal",	LED_NORMAL	},
 	{ "Reduced",	LED_REDUCED	},
 	{ "Off",	LED_OFF		},
@@ -114,6 +124,8 @@ static const struct sm_object power_led = SM_DECLARE_ENUM({
 	.ui_helptext	= "Control the maximum brightness of the power LED",
 	.default_value	= LED_NORMAL,
 	.values		= led_brightness,
+	.runtime_method	= CONFIG(EC_STARLABS_POWER_LED) ?
+			  EC_ACPI_METHOD("PWLD") : NULL,
 });
 
 /*
@@ -125,6 +137,8 @@ static const struct sm_object charge_led = SM_DECLARE_ENUM({
 	.ui_helptext	= "Control the maximum brightness of the charge LED",
 	.default_value	= LED_NORMAL,
 	.values		= led_brightness,
+	.runtime_method	= CONFIG(EC_STARLABS_CHARGE_LED) ?
+			  EC_ACPI_METHOD("CHLD") : NULL,
 });
 
 #if CONFIG(EC_STARLABS_ADAPTER_AUTO_POWER_ON)
@@ -136,5 +150,6 @@ static const struct sm_object power_on_ac = SM_DECLARE_BOOL({
 	.ui_name	= "Power On AC Connect",
 	.ui_helptext	= "Power on automatically when a charger is connected.",
 	.default_value	= ADAPTER_AUTO_POWER_ON_DEFAULT,
+	.runtime_method	= EC_ACPI_METHOD("PWAC"),
 });
 #endif

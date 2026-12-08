@@ -13,6 +13,10 @@ struct device;
 
 void merlin_fill_ssdt(const struct device *dev);
 
+#define EC_ACPI_PATH           "\\_SB.PCI0.LPCB.EC"
+#define EC_ACPI_METHOD(method) EC_ACPI_PATH "." method
+#define EC_ACPI_FIELD(field)   EC_ACPI_PATH "." field
+
 /*
  * Define the expected value of the PNP base address that is fixed through
  * the BADRSEL register controlled within the EC domain by the EC Firmware.

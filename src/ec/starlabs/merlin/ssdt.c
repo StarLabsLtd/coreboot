@@ -2,6 +2,8 @@
 
 #include <acpi/acpigen.h>
 #include <device/device.h>
+#include <stdio.h>
+#include <string.h>
 
 #if CONFIG(SYSTEM_TYPE_DETACHABLE)
 #include <soc/gpio.h>
@@ -10,14 +12,12 @@
 #include <starlabs/efi_option_smi.h>
 #endif
 
+#include "cfr.h"
 #include "ec.h"
+#include "ecdefs.h"
 #include "query_events.h"
 #include "variant_fields.h"
 #include "variant_query_events.h"
-
-#define EC_ACPI_PATH           "\\_SB.PCI0.LPCB.EC"
-#define EC_ACPI_METHOD(method) EC_ACPI_PATH "." method
-#define EC_ACPI_FIELD(field)   EC_ACPI_PATH "." field
 
 static void write_ec_resources(void)
 {
@@ -406,6 +406,153 @@ static void write_ec_write_integer(uint64_t value, const char *field)
 	acpigen_write_integer(value);
 	acpigen_emit_byte(REF_OF_OP);
 	acpigen_emit_namestring(field);
+}
+
+static void write_runtime_value_check(uint64_t value)
+{
+	acpigen_write_if_lequal_op_int(ARG0_OP, value);
+	{
+		acpigen_write_store_int_to_op(0, LOCAL0_OP);
+	}
+	acpigen_write_if_end();
+}
+
+static void write_runtime_option(const struct sm_object *option, uint8_t reg)
+{
+	const char *path;
+	char field[5];
+
+	switch (option->kind) {
+	case SM_OBJ_ENUM:
+		path = option->sm_enum.runtime_method;
+		break;
+	case SM_OBJ_BOOL:
+		path = option->sm_bool.runtime_method;
+		break;
+	default:
+		return;
+	}
+
+	snprintf(field, sizeof(field), "RT%02X", reg);
+	const struct fieldlist fields[] = {
+		FIELDLIST_OFFSET(reg),
+		FIELDLIST_NAMESTR(field, 8),
+	};
+	acpigen_write_field("ECF2", fields, ARRAY_SIZE(fields),
+			    FIELD_BYTEACC | FIELD_LOCK | FIELD_PRESERVE);
+
+/*
+ *	Field (ECF2, ByteAcc, Lock, Preserve)
+ *	{
+ *		Offset (reg),
+ *		RTxx, 8
+ *	}
+ *
+ *	Method (MXCH, 1, Serialized)
+ *	{
+ *		If (!ECAV)
+ *		{
+ *			Return (One)
+ *		}
+ *		Local0 = One
+ *		If (Arg0 == value)
+ *		{
+ *			Local0 = Zero
+ *		}
+ *		...
+ *		If (Local0)
+ *		{
+ *			Return (One)
+ *		}
+ *		If (Acquire (ECMT, 1000) != Zero)
+ *		{
+ *			Return (One)
+ *		}
+ *		ECWR (Arg0, RefOf (RTxx))
+ *		If (ECRD (RefOf (RTxx)) == Arg0)
+ *		{
+ *			Release (ECMT)
+ *			Return (Zero)
+ *		}
+ *		Release (ECMT)
+ *		Return (One)
+ *	}
+ */
+	acpigen_write_method_serialized(strrchr(path, '.') + 1, 1);
+	{
+		acpigen_write_if();
+		acpigen_emit_byte(LNOT_OP);
+		acpigen_emit_namestring("ECAV");
+		{
+			acpigen_write_return_integer(1);
+		}
+		acpigen_write_if_end();
+
+		acpigen_write_store_int_to_op(1, LOCAL0_OP);
+		if (option->kind == SM_OBJ_BOOL) {
+			write_runtime_value_check(0);
+			write_runtime_value_check(1);
+		} else {
+			for (const struct sm_enum_value *e = option->sm_enum.values;
+			     e->ui_name; e++)
+				write_runtime_value_check(e->value);
+		}
+		acpigen_write_if();
+		acpigen_emit_byte(LOCAL0_OP);
+		{
+			acpigen_write_return_integer(1);
+		}
+		acpigen_write_if_end();
+
+		acpigen_emit_byte(STORE_OP);
+		acpigen_write_acquire("ECMT", 1000);
+		acpigen_emit_byte(LOCAL1_OP);
+		acpigen_write_if();
+		acpigen_emit_byte(LOCAL1_OP);
+		{
+			acpigen_write_return_integer(1);
+		}
+		acpigen_write_if_end();
+
+		acpigen_emit_namestring("ECWR");
+		acpigen_emit_byte(ARG0_OP);
+		acpigen_emit_byte(REF_OF_OP);
+		acpigen_emit_namestring(field);
+
+		acpigen_write_if();
+		acpigen_emit_byte(LEQUAL_OP);
+		write_ec_read(field);
+		acpigen_emit_byte(ARG0_OP);
+		{
+			acpigen_write_release("ECMT");
+			acpigen_write_return_integer(0);
+		}
+		acpigen_write_if_end();
+		acpigen_write_release("ECMT");
+		acpigen_write_return_integer(1);
+	}
+	acpigen_write_method_end();
+}
+
+static void write_runtime_options(void)
+{
+	write_runtime_option(&kbl_timeout, ECRAM_KBL_TIMEOUT);
+	write_runtime_option(&fn_ctrl_swap, ECRAM_FN_CTRL_REVERSE);
+	if (CONFIG(EC_STARLABS_MAX_CHARGE))
+		write_runtime_option(&max_charge, ECRAM_MAX_CHARGE);
+	if (CONFIG(EC_STARLABS_FAN))
+		write_runtime_option(&fan_mode, ECRAM_FAN_MODE);
+	if (CONFIG(EC_STARLABS_CHARGING_SPEED))
+		write_runtime_option(&charging_speed, ECRAM_CHARGING_SPEED);
+	if (CONFIG(EC_STARLABS_LID_SWITCH))
+		write_runtime_option(&lid_switch, ECRAM_LID_SWITCH);
+	if (CONFIG(EC_STARLABS_POWER_LED))
+		write_runtime_option(&power_led, ECRAM_POWER_LED);
+	if (CONFIG(EC_STARLABS_CHARGE_LED))
+		write_runtime_option(&charge_led, ECRAM_CHARGE_LED);
+#if CONFIG(EC_STARLABS_ADAPTER_AUTO_POWER_ON)
+	write_runtime_option(&power_on_ac, ECRAM_POWER_ON_AC);
+#endif
 }
 
 static void write_hid_dsm_index(unsigned int index)
@@ -1568,6 +1715,7 @@ void merlin_fill_ssdt(const struct device *dev)
 		acpigen_write_device("EC");
 		{
 			write_ec_base();
+			write_runtime_options();
 			write_ac_adapter();
 			if (CONFIG(EC_STARLABS_MERLIN))
 				write_shutdown_event();
