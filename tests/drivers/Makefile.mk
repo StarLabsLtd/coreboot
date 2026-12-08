@@ -19,3 +19,9 @@ efi-store-migration-test-srcs += tests/drivers/efi-store-migration.c \
 efi-store-migration-test-cflags += -I src/vendorcode/intel/edk2/UDK2017/MdePkg/Include \
 	-I src/vendorcode/intel/edk2/UDK2017/MdePkg/Include/Ia32 \
 	-I src/vendorcode/intel/edk2/UDK2017/MdeModulePkg/Include
+
+tests-y += ass-finalize-test
+ass-finalize-test-srcs += tests/drivers/ass-finalize.c tests/stubs/console.c
+ass-finalize-test-stage := ramstage
+ass-finalize-test-config += CONFIG_ASS=1 CONFIG_HAVE_SMI_HANDLER=1 \
+	CONFIG_SOC_INTEL_COMMON_BLOCK_SMM=1
