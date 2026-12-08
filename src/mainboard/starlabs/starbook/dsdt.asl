@@ -51,4 +51,8 @@ DefinitionBlock(
 	#include <southbridge/intel/common/acpi/sleepstates.asl>
 
 	#include <mainboard/starlabs/common/acpi/mainboard.asl>
+
+#if CONFIG(BOARD_STARLABS_STARBOOK_RPL_U)
+	#include <mainboard/starlabs/common/acpi/touchpad.asl>
+#endif
 }
