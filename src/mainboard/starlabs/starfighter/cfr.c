@@ -143,14 +143,20 @@ static struct sm_obj_form trackpad_group = {
 	},
 };
 
+#if CONFIG(EC_STARLABS_POWER_LED) || CONFIG(EC_STARLABS_CHARGE_LED)
 static struct sm_obj_form leds_group = {
 	.ui_name = "LEDs",
 	.obj_list = (const struct sm_object *[]) {
+		#if CONFIG(EC_STARLABS_CHARGE_LED)
 		&charge_led,
+		#endif
+		#if CONFIG(EC_STARLABS_POWER_LED)
 		&power_led,
+		#endif
 		NULL
 	},
 };
+#endif
 
 static struct sm_obj_form pcie_power_management_group = {
 	.ui_name = "PCIe Power Management",
@@ -235,7 +241,9 @@ static struct sm_obj_form *sm_root[] = {
 	#endif
 	&keyboard_group,
 	&trackpad_group,
+	#if CONFIG(EC_STARLABS_POWER_LED) || CONFIG(EC_STARLABS_CHARGE_LED)
 	&leds_group,
+	#endif
 	&pcie_power_management_group,
 	&performance_group,
 	&security_group,
