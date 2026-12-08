@@ -1,0 +1,59 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+
+#define TP_CST_LEN		28	/* 8 header bytes and 20 payload bytes */
+
+Field (TPOR, BufferAcc, NoLock, Preserve)
+{
+	Connection (TPCN),
+	AccessAs (BufferAcc, AttribBytes (TP_CST_LEN)),
+	Offset (STARLABS_TOUCHPAD_FALLBACK_CMD_REG),
+	TCWR, 8
+}
+
+Method (TPHV, 1, NotSerialized)
+{
+	Local0 = Buffer (2 + TP_CST_LEN)
+	{
+		0, TP_CST_LEN,
+		TP_HI (STARLABS_TOUCHPAD_FALLBACK_CMD_REG),
+		TP_FEATURE (STARLABS_TOUCHPAD_CST_REPORT_ID),
+		I2C_HID_OPCODE_SET_REPORT,
+		TP_LO (STARLABS_TOUCHPAD_FALLBACK_DATA_REG),
+		TP_HI (STARLABS_TOUCHPAD_FALLBACK_DATA_REG),
+		3 + STARLABS_TOUCHPAD_CST_REPORT_LEN, 0,
+		STARLABS_TOUCHPAD_CST_REPORT_ID,
+		STARLABS_TOUCHPAD_CST_WRITE_HAPTICS
+	}
+	CreateByteField (Local0, 11, HAP1)
+	CreateByteField (Local0, 12, HAP2)
+
+	HAP1 = Arg0
+	HAP2 = Arg0
+
+	Return (TCWR = Local0)
+}
+
+Method (TPFR, 2, NotSerialized)
+{
+	Local0 = Buffer (2 + TP_CST_LEN)
+	{
+		0, TP_CST_LEN,
+		TP_HI (STARLABS_TOUCHPAD_FALLBACK_CMD_REG),
+		TP_FEATURE (STARLABS_TOUCHPAD_CST_REPORT_ID),
+		I2C_HID_OPCODE_SET_REPORT,
+		TP_LO (STARLABS_TOUCHPAD_FALLBACK_DATA_REG),
+		TP_HI (STARLABS_TOUCHPAD_FALLBACK_DATA_REG),
+		3 + STARLABS_TOUCHPAD_CST_REPORT_LEN, 0,
+		STARLABS_TOUCHPAD_CST_REPORT_ID,
+		STARLABS_TOUCHPAD_CST_WRITE_FORCE
+	}
+	CreateWordField (Local0, 11, PRES)
+	CreateWordField (Local0, 13, RELS)
+	CreateByteField (Local0, 15, CHKS)
+
+	PRES = Arg0
+	RELS = Arg1
+	CHKS = TP_LO (PRES) ^ TP_HI (PRES) ^ TP_LO (RELS) ^ TP_HI (RELS)
+
+	Return (TCWR = Local0)
+}

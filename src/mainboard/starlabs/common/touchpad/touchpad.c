@@ -1,6 +1,10 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 
+#include <acpi/acpi.h>
+#include <acpi/acpi_gnvs.h>
+#include <acpi/acpigen.h>
 #include <bootstate.h>
+#include <common/gnvs.h>
 #include <console/console.h>
 #include <delay.h>
 #include <device/i2c_simple.h>
@@ -11,6 +15,8 @@
 
 static struct starlabs_touchpad_op_ctx starlabs_touchpad_cached_ctx;
 static int starlabs_touchpad_cached_ctx_valid;
+
+static struct starlabs_touchpad_force_nvs *starlabs_force_nvs;
 
 static void buf_set_le16(uint8_t *buf, size_t offset, uint16_t value)
 {
@@ -500,11 +506,35 @@ static int starlabs_touchpad_ensure_force(const struct starlabs_touchpad_op_ctx 
 	return starlabs_touchpad_verify_force(ctx);
 }
 
+/* The device can change both thresholds when it is reset or restored. */
+static void starlabs_touchpad_refresh_force(const struct starlabs_touchpad_op_ctx *ctx)
+{
+	uint16_t press, release;
+
+	if (starlabs_touchpad_get_force(ctx->bus, ctx->cmd_reg, ctx->data_reg,
+				       &press, &release) == 0) {
+		starlabs_force_nvs->press = press;
+		starlabs_force_nvs->release = release;
+		starlabs_force_nvs->valid = 1;
+	}
+}
+
 static void starlabs_touchpad_prepare_settings(void *arg)
 {
+	bool resume = false;
 	int ret;
 
 	(void)arg;
+
+	if (CONFIG(DRIVERS_OPTION_CFR_RUNTIME)) {
+		struct starlabs_device_nvs *dnvs = acpi_get_device_nvs();
+
+		resume = acpi_is_wakeup_s3();
+		if (dnvs) {
+			starlabs_force_nvs = &dnvs->touchpad;
+			starlabs_force_nvs->valid = 0;
+		}
+	}
 
 	starlabs_touchpad_cache_ctx();
 	starlabs_touchpad_wake(&starlabs_touchpad_cached_ctx);
@@ -527,12 +557,15 @@ static void starlabs_touchpad_prepare_settings(void *arg)
 		       starlabs_touchpad_cached_ctx.press,
 		       starlabs_touchpad_cached_ctx.release, ret);
 	}
+
+	if (resume && starlabs_force_nvs)
+		starlabs_touchpad_refresh_force(&starlabs_touchpad_cached_ctx);
 }
 
 static void starlabs_touchpad_apply_settings(void *arg)
 {
-	int ret;
 	const struct starlabs_touchpad_op_ctx *ctx;
+	int ret;
 
 	(void)arg;
 
@@ -546,6 +579,8 @@ static void starlabs_touchpad_apply_settings(void *arg)
 	if (ret != 0) {
 		printk(BIOS_ERR, "Touchpad settings: failed to verify report rate %u: %d\n",
 		       ctx->value, ret);
+		if (starlabs_force_nvs)
+			starlabs_touchpad_refresh_force(ctx);
 		return;
 	}
 #endif
@@ -558,6 +593,12 @@ static void starlabs_touchpad_apply_settings(void *arg)
 		return;
 	}
 
+	if (starlabs_force_nvs) {
+		starlabs_force_nvs->press = ctx->press;
+		starlabs_force_nvs->release = ctx->release;
+		starlabs_force_nvs->valid = 1;
+	}
+
 	ret = starlabs_touchpad_retry(starlabs_touchpad_set_haptics_op, (void *)ctx);
 	if (ret == 0)
 		ret = starlabs_touchpad_verify_haptics(ctx);
@@ -565,6 +606,8 @@ static void starlabs_touchpad_apply_settings(void *arg)
 		printk(BIOS_WARNING,
 		       "Touchpad settings: direct haptics write failed, retrying after reset: %d\n",
 		       ret);
+		if (starlabs_force_nvs)
+			starlabs_force_nvs->valid = 0;
 		ret = starlabs_touchpad_retry(starlabs_touchpad_reset_op, (void *)ctx);
 		if (ret != 0) {
 			printk(BIOS_ERR,
@@ -580,6 +623,9 @@ static void starlabs_touchpad_apply_settings(void *arg)
 			       ret);
 			return;
 		}
+
+		if (starlabs_force_nvs)
+			starlabs_touchpad_refresh_force(ctx);
 
 		ret = starlabs_touchpad_retry(starlabs_touchpad_set_haptics_op, (void *)ctx);
 		if (ret == 0)
@@ -610,3 +656,21 @@ BOOT_STATE_INIT_ENTRY(BS_POST_DEVICE, BS_ON_ENTRY, starlabs_touchpad_prepare_set
 		      NULL);
 BOOT_STATE_INIT_ENTRY(BS_PAYLOAD_BOOT, BS_ON_ENTRY, starlabs_touchpad_apply_settings,
 		      NULL);
+
+void starlabs_touchpad_fill_ssdt(void)
+{
+	const struct fieldlist fields[] = {
+		FIELDLIST_OFFSET(offsetof(struct starlabs_device_nvs, touchpad)),
+		FIELDLIST_NAMESTR("TPPR", 16),
+		FIELDLIST_NAMESTR("TPRL", 16),
+		FIELDLIST_NAMESTR("TPFV", 8),
+	};
+
+	if (!starlabs_force_nvs)
+		return;
+
+	acpigen_write_scope("\\_SB.PCI0.I2C0");
+	acpigen_write_field("DNVS", fields, ARRAY_SIZE(fields),
+			    FIELD_BYTEACC | FIELD_NOLOCK | FIELD_PRESERVE);
+	acpigen_write_scope_end();
+}
