@@ -14,6 +14,7 @@
 
 /* Intel ME State */
 static const struct sm_object me_state = SM_DECLARE_ENUM({
+	.flags		= CONFIG(VENDOR_STARLABS) ? CFR_OPTFLAG_LOCK_AT_BOOT : 0,
 	.opt_name	= "me_state",
 	.ui_name	= "Intel Management Engine",
 	.ui_helptext	= "Enable or disable the Intel Management Engine",
@@ -28,7 +29,8 @@ static const struct sm_object me_state = SM_DECLARE_ENUM({
 static const struct sm_object me_state_counter = SM_DECLARE_NUMBER({
 	.opt_name	= "me_state_counter",
 	.ui_name	= "ME State Counter",
-	.flags		= CFR_OPTFLAG_SUPPRESS,
+	.flags		= CFR_OPTFLAG_SUPPRESS |
+			  (CONFIG(VENDOR_STARLABS) ? CFR_OPTFLAG_LOCK_AT_BOOT : 0),
 	.default_value	= 0,
 });
 
@@ -174,6 +176,7 @@ static void update_intel_tme(struct sm_object *new)
 }
 
 static const struct sm_object intel_tme = SM_DECLARE_BOOL({
+	.flags		= CONFIG(VENDOR_STARLABS) ? CFR_OPTFLAG_LOCK_AT_BOOT : 0,
 	.opt_name	= "intel_tme",
 	.ui_name	= "Total Memory Encryption",
 	.ui_helptext	= "Enable TME (Total Memory Encryption). When enabled, all data stored in"
@@ -190,6 +193,7 @@ static void update_smm_bwp(struct sm_object *new)
 }
 
 static const struct sm_object bios_lock = SM_DECLARE_BOOL({
+	.flags		= CONFIG(VENDOR_STARLABS) ? CFR_OPTFLAG_LOCK_AT_BOOT : 0,
 	.opt_name	= "bios_lock",
 	.ui_name	= "BIOS Lock",
 	.ui_helptext	= "Enable BIOS write protection in SMM. When enabled, the boot media"
