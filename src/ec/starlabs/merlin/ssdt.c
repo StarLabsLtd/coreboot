@@ -408,6 +408,38 @@ static void write_ec_write_integer(uint64_t value, const char *field)
 	acpigen_emit_namestring(field);
 }
 
+static void write_automatic_start_method(void)
+{
+/*
+ *	Method (ASTW, 2, Serialized)
+ *	{
+ *		If (Arg1 == AUTOMATIC_START_ALWAYS)
+ *		{
+ *			ECWR (One, RefOf (PWAC))
+ *		}
+ *		Else
+ *		{
+ *			ECWR (Zero, RefOf (PWAC))
+ *		}
+ *		Return (Zero)
+ *	}
+ */
+	acpigen_write_method_serialized("ASTW", 2);
+	{
+		acpigen_write_if_lequal_op_int(ARG1_OP, AUTOMATIC_START_ALWAYS);
+		{
+			write_ec_write_integer(1, EC_ACPI_FIELD("PWAC"));
+		}
+		acpigen_write_else();
+		{
+			write_ec_write_integer(0, EC_ACPI_FIELD("PWAC"));
+		}
+		acpigen_write_if_end();
+		acpigen_write_return_integer(0);
+	}
+	acpigen_write_method_end();
+}
+
 static void write_hid_dsm_index(unsigned int index)
 {
 	acpigen_write_if();
@@ -1563,6 +1595,8 @@ void merlin_fill_ssdt(const struct device *dev)
 		acpigen_write_device("EC");
 		{
 			write_ec_base();
+			if (CONFIG(STARLABS_AUTOMATIC_START))
+				write_automatic_start_method();
 			write_ac_adapter();
 			if (CONFIG(EC_STARLABS_MERLIN))
 				write_shutdown_event();
