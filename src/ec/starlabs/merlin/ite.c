@@ -279,15 +279,27 @@ static void merlin_restore_options(void *unused)
 	/*
 	 * Power on when adapter is connected
 	 *
-	 * Setting:	power_on_ac
+	 * Setting:	automatic_start, or power_on_ac without the PMC policy
 	 *
-	 * Values:	Enabled, Disabled
+	 * Values:	On AC Connect, After Power Loss, Never; or Enabled, Disabled
 	 * Default:	Enabled on Mini PC systems, disabled otherwise
 	 *
 	 */
+	const uint8_t automatic_start[] = {
+		AUTOMATIC_START_ALWAYS,
+		AUTOMATIC_START_AFTER_FAILURE,
+		AUTOMATIC_START_NEVER,
+	};
 	const uint8_t power_on_ac[] = {0, 1};
 
-	if (CONFIG(EC_STARLABS_ADAPTER_AUTO_POWER_ON))
+	/* Only "On AC Connect" powers on for an ordinary adapter connection. */
+	if (CONFIG(STARLABS_AUTOMATIC_START))
+		ec_write(ECRAM_POWER_ON_AC,
+			 get_ec_value_from_option("automatic_start", AUTOMATIC_START_DEFAULT,
+						  automatic_start,
+						  ARRAY_SIZE(automatic_start)) ==
+				 AUTOMATIC_START_ALWAYS);
+	else if (CONFIG(EC_STARLABS_ADAPTER_AUTO_POWER_ON))
 		ec_write(ECRAM_POWER_ON_AC,
 			 get_ec_value_from_option("power_on_ac",
 						  ADAPTER_AUTO_POWER_ON_DEFAULT,
