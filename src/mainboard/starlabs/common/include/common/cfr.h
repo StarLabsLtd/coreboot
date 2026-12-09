@@ -31,6 +31,7 @@ static const struct sm_object bluetooth = SM_DECLARE_BOOL({
 });
 
 static const struct sm_object card_reader = SM_DECLARE_BOOL({
+	.flags		= CFR_OPTFLAG_RUNTIME,
 	.opt_name	= "card_reader",
 	.ui_name	= "Card Reader",
 	.ui_helptext	= "Enable or disable the built-in card reader",
@@ -46,6 +47,7 @@ static const struct sm_object fingerprint_reader = SM_DECLARE_BOOL({
 });
 
 static const struct sm_object gna = SM_DECLARE_BOOL({
+	.flags		= CFR_OPTFLAG_RUNTIME,
 	.opt_name	= "gna",
 	.ui_name	= "Gaussian & Neural Accelerator",
 	.ui_helptext	= "Enable or Disable the Gaussian & Neural Accelerator",
@@ -53,6 +55,7 @@ static const struct sm_object gna = SM_DECLARE_BOOL({
 });
 
 static const struct sm_object memory_speed = SM_DECLARE_ENUM({
+	.flags		= CFR_OPTFLAG_RUNTIME,
 	.opt_name	= "memory_speed",
 	.ui_name	= "Memory Speed",
 	.ui_helptext	= "Configure the speed that the memory will run at. "
@@ -76,6 +79,7 @@ static const struct sm_object microphone = SM_DECLARE_BOOL({
 });
 
 static const struct sm_object hda_subsystem_id = SM_DECLARE_ENUM({
+	.flags		= CFR_OPTFLAG_RUNTIME,
 	.opt_name	= "hda_subsystem_id",
 	.ui_name	= "Audio Device ID",
 	.ui_helptext	= "Select the current Star Labs audio profile identifier or "
@@ -101,6 +105,7 @@ static const struct sm_object ibecc = SM_DECLARE_BOOL({
 #endif
 
 static const struct sm_object power_profile = SM_DECLARE_ENUM({
+	.flags		= CFR_OPTFLAG_RUNTIME,
 	.opt_name	= "power_profile",
 	.ui_name	= "Power Profile",
 	.ui_helptext	= "Choose maximum battery life, balanced behaviour, "
@@ -222,6 +227,7 @@ STARLABS_DECLARE_PCIE_PM_OBJECTS(lan2, "LAN 2");
 #undef STARLABS_DECLARE_PCIE_PM_OBJECTS
 
 static const struct sm_object s0ix_enable = SM_DECLARE_BOOL({
+	.flags		= CFR_OPTFLAG_RUNTIME,
 	.opt_name	= "s0ix_enable",
 	.ui_name	= "Modern Standby (S0ix)",
 	.ui_helptext	= "Enabled: Use S0ix for device sleep.\n"
@@ -303,6 +309,7 @@ static const struct sm_object touchpad_report_rate = SM_DECLARE_ENUM({
 });
 
 static const struct sm_object touchscreen = SM_DECLARE_BOOL({
+	.flags		= CFR_OPTFLAG_RUNTIME,
 	.opt_name	= "touchscreen",
 	.ui_name	= "Touchscreen",
 	.ui_helptext	= "Enable or disable the built-in touch-screen",
@@ -310,6 +317,7 @@ static const struct sm_object touchscreen = SM_DECLARE_BOOL({
 }, WITH_CALLBACK(cfr_touchscreen_update));
 
 static const struct sm_object vpu = SM_DECLARE_BOOL({
+	.flags		= CFR_OPTFLAG_RUNTIME,
 	.opt_name	= "vpu",
 	.ui_name	= "VPU",
 	.ui_helptext	= "Enable or disable VPU",
