@@ -7,6 +7,7 @@
 #include <boot/payload_mm_authvar_service.h>
 #include <commonlib/endian.h>
 #include <console/console.h>
+#include <drivers/efi/efivars.h>
 #include <efi_variable_service.h>
 #include <mbedtls/constant_time.h>
 #include <Uefi/UefiBaseType.h>
@@ -534,9 +535,6 @@ static uint64_t write_variable(struct authvar_owner *owner, const struct authvar
 enum cb_err ass_native_option(struct authvar_owner *owner, const struct authvar_policy *policy,
 	const char *name, uint32_t *value, bool write)
 {
-	static const EFI_GUID guid = {
-		0xceae4c1d, 0x335b, 0x4685, { 0xa4, 0xa0, 0xfc, 0x4a, 0x94, 0xee, 0xa0, 0x85 },
-	};
 	/* Keep the name limit of the former 256-byte private option message. */
 	uint16_t wide[108];
 	const size_t length = strnlen(name, ARRAY_SIZE(wide));
@@ -549,16 +547,16 @@ enum cb_err ass_native_option(struct authvar_owner *owner, const struct authvar_
 		wide[i] = (uint8_t)name[i];
 
 	if (write)
-		return write_variable(owner, policy, &guid, wide, (length + 1) * sizeof(*wide),
-			PAYLOAD_MM_AUTHVAR_ATTR_NON_VOLATILE |
+		return write_variable(owner, policy, &efi_coreboot_nv_data_guid, wide,
+			(length + 1) * sizeof(*wide), PAYLOAD_MM_AUTHVAR_ATTR_NON_VOLATILE |
 			PAYLOAD_MM_AUTHVAR_ATTR_BOOTSERVICE_ACCESS |
 			PAYLOAD_MM_AUTHVAR_ATTR_RUNTIME_ACCESS, value, sizeof(*value)) ?
 			CB_EFI_ACCESS_ERROR : CB_SUCCESS;
 
 	uint32_t attributes, data;
 	size_t size = sizeof(data);
-	const uint64_t status = authvar_owner_get(owner, wide, &guid, &attributes, &size,
-		&data);
+	const uint64_t status = authvar_owner_get(owner, wide, &efi_coreboot_nv_data_guid,
+		&attributes, &size, &data);
 
 	if (status == PAYLOAD_MM_AUTHVAR_STATUS_NOT_FOUND)
 		return CB_EFI_OPTION_NOT_FOUND;
