@@ -109,6 +109,7 @@ fields plus the size of the struct itself equals the size field.
      - `CFR_TAG_VARCHAR_UI_NAME`
      - `CFR_TAG_ENUM_VALUE`
      - `CFR_TAG_VARCHAR_UI_HELPTEXT`
+     - `CFR_TAG_VARCHAR_RUNTIME_METHOD`
 
    Required sub nodes:
      - `CFR_TAG_VARCHAR_OPT_NAME`
@@ -124,6 +125,7 @@ fields plus the size of the struct itself equals the size field.
      - `CFR_TAG_VARCHAR_OPT_NAME`
      - `CFR_TAG_VARCHAR_UI_NAME`
      - `CFR_TAG_VARCHAR_UI_HELPTEXT`
+     - `CFR_TAG_VARCHAR_RUNTIME_METHOD`
 
    Required sub nodes:
      - `CFR_TAG_VARCHAR_OPT_NAME`
@@ -138,6 +140,7 @@ fields plus the size of the struct itself equals the size field.
      - `CFR_TAG_VARCHAR_OPT_NAME`
      - `CFR_TAG_VARCHAR_UI_NAME`
      - `CFR_TAG_VARCHAR_UI_HELPTEXT`
+     - `CFR_TAG_VARCHAR_RUNTIME_METHOD`
 
    Required sub nodes:
      - `CFR_TAG_VARCHAR_OPT_NAME`
@@ -198,6 +201,28 @@ fields plus the size of the struct itself equals the size field.
    Used in `struct lb_cfr_varbinary`
 
    Default value in case the variable is not present.
+
+* CFR_TAG_VARCHAR_RUNTIME_METHOD
+
+   Used in `struct lb_cfr_varbinary` on numeric options with
+   `CFR_OPTFLAG_RUNTIME`. The NUL-terminated string names an absolute ACPI
+   method and declares its two arguments. A method declaration makes
+   the backing variable accessible to the OS when runtime CFR is enabled.
+
+   - `\_SB.PCI0.I2C0.TPWR(0, x)` passes an unsigned 32-bit decimal or
+     hexadecimal literal followed by the value.
+   - `\_SB.PCI0.LPCB.EC.ECWR(x, RefOf(\_SB.PCI0.LPCB.EC.PWRP))` passes
+     the value followed by a reference to the named ACPI field. The
+     consumer resolves the absolute field path as a namespace reference.
+
+   Save the selected value before resolving the ACPI call. Pass the
+   saved value as `x`.
+
+   The integer form returns zero on success under its method's contract.
+   For the StarFighter touchpad, zero means the I²C transfer completed.
+   The field-reference form uses the existing EC method, which returns
+   no status. A successful ACPI evaluation does not verify the write.
+   The saved setting remains available for firmware to apply at boot.
 
 ### Flags
 
