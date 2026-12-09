@@ -23,6 +23,7 @@ static const struct sm_object accelerometer = SM_DECLARE_BOOL({
 });
 
 static const struct sm_object bluetooth = SM_DECLARE_BOOL({
+	.flags		= CFR_OPTFLAG_LOCK_AT_BOOT,
 	.opt_name	= "bluetooth",
 	.ui_name	= "Bluetooth",
 	.ui_helptext	= "Enable or disable the built-in Bluetooth",
@@ -37,6 +38,7 @@ static const struct sm_object card_reader = SM_DECLARE_BOOL({
 }, WITH_CALLBACK(cfr_card_reader_update));
 
 static const struct sm_object fingerprint_reader = SM_DECLARE_BOOL({
+	.flags		= CFR_OPTFLAG_LOCK_AT_BOOT,
 	.opt_name	= "fingerprint_reader",
 	.ui_name	= "Fingerprint Reader",
 	.ui_helptext	= "Enable or disable the built-in fingerprint reader",
@@ -66,6 +68,7 @@ static const struct sm_object memory_speed = SM_DECLARE_ENUM({
 });
 
 static const struct sm_object microphone = SM_DECLARE_BOOL({
+	.flags		= CFR_OPTFLAG_LOCK_AT_BOOT,
 	.opt_name	= "microphone",
 	.ui_name	= "Microphone",
 	.ui_helptext	= "Enable or disable the built-in microphone",
@@ -314,6 +317,7 @@ static const struct sm_object vpu = SM_DECLARE_BOOL({
 });
 
 static const struct sm_object webcam = SM_DECLARE_BOOL({
+	.flags		= CFR_OPTFLAG_LOCK_AT_BOOT,
 	.opt_name	= "webcam",
 	.ui_name	= "Webcam",
 	.ui_helptext	= "Enable or disable the built-in webcam",
@@ -321,6 +325,7 @@ static const struct sm_object webcam = SM_DECLARE_BOOL({
 });
 
 static const struct sm_object wifi = SM_DECLARE_BOOL({
+	.flags		= CFR_OPTFLAG_LOCK_AT_BOOT,
 	.opt_name	= "wifi",
 	.ui_name	= "Wi-Fi",
 	.ui_helptext	= "Enable or disable the built-in Wi-Fi",
