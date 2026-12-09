@@ -55,6 +55,7 @@ static const struct sm_object power_on_after_fail = SM_DECLARE_ENUM({
  * Use this option or the one above, but not both
  */
 static const struct sm_object power_on_after_fail_bool = SM_DECLARE_BOOL({
+	.flags		= CONFIG(VENDOR_STARLABS) ? CFR_OPTFLAG_RUNTIME : 0,
 	.opt_name	= "power_on_after_fail",
 	.ui_name	= "Power on after failure",
 	.ui_helptext	= "Automatically turn on after a power failure",
@@ -65,10 +66,12 @@ static const struct sm_object power_on_after_fail_bool = SM_DECLARE_BOOL({
 static void update_hyper_threading(struct sm_object *new)
 {
 	if (!intel_ht_supported())
-		new->sm_bool.flags |= CFR_OPTFLAG_SUPPRESS;
+		new->sm_bool.flags =
+			(new->sm_bool.flags & ~CFR_OPTFLAG_RUNTIME) | CFR_OPTFLAG_SUPPRESS;
 }
 
 static const struct sm_object hyper_threading = SM_DECLARE_BOOL({
+	.flags		= CONFIG(VENDOR_STARLABS) ? CFR_OPTFLAG_RUNTIME : 0,
 	.opt_name	= "hyper_threading",
 	.ui_name	= "Hyper-Threading",
 	.ui_helptext	= "Enable or disable Hyper-Threading",
@@ -79,7 +82,8 @@ static const struct sm_object hyper_threading = SM_DECLARE_BOOL({
 static void update_pcie_aspm(struct sm_object *new)
 {
 	if (!CONFIG(PCIEXP_ASPM))
-		new->sm_enum.flags |= CFR_OPTFLAG_SUPPRESS;
+		new->sm_enum.flags =
+			(new->sm_enum.flags & ~CFR_OPTFLAG_RUNTIME) | CFR_OPTFLAG_SUPPRESS;
 }
 
 static void update_pcie_aspm_cpu(struct sm_object *new)
@@ -91,11 +95,13 @@ static void update_pcie_aspm_cpu(struct sm_object *new)
 static void update_pcie_l1ss(struct sm_object *new)
 {
 	if (!CONFIG(PCIEXP_ASPM) || !CONFIG(PCIEXP_L1_SUB_STATE))
-		new->sm_enum.flags |= CFR_OPTFLAG_SUPPRESS;
+		new->sm_enum.flags =
+			(new->sm_enum.flags & ~CFR_OPTFLAG_RUNTIME) | CFR_OPTFLAG_SUPPRESS;
 }
 
 /* PCIe Clock PM */
 static const struct sm_object pciexp_clk_pm = SM_DECLARE_BOOL({
+	.flags		= CONFIG(VENDOR_STARLABS) ? CFR_OPTFLAG_RUNTIME : 0,
 	.opt_name	= "pciexp_clk_pm",
 	.ui_name	= "PCIe Clock Power Management",
 	.ui_helptext	= "Enables or disables power management for the PCIe clock. When"
@@ -106,6 +112,7 @@ static const struct sm_object pciexp_clk_pm = SM_DECLARE_BOOL({
 });
 
 static const struct sm_object pciexp_aspm = SM_DECLARE_ENUM({
+	.flags		= CONFIG(VENDOR_STARLABS) ? CFR_OPTFLAG_RUNTIME : 0,
 	.opt_name	= "pciexp_aspm",
 	.ui_name	= "PCIe PCH RP ASPM",
 	.ui_helptext	= "Controls the Active State Power Management for PCIe devices."
@@ -139,6 +146,7 @@ static const struct sm_object pciexp_aspm_cpu = SM_DECLARE_ENUM({
 
 /* PCIe L1 Substates */
 static const struct sm_object pciexp_l1ss = SM_DECLARE_ENUM({
+	.flags		= CONFIG(VENDOR_STARLABS) ? CFR_OPTFLAG_RUNTIME : 0,
 	.opt_name	= "pciexp_l1ss",
 	.ui_name	= "PCIe L1 Substates",
 	.ui_helptext	= "Controls deeper power-saving states for PCIe devices."
