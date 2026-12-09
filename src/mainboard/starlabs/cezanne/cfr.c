@@ -44,6 +44,7 @@ static const struct cfr_default_override cezanne_cfr_overrides[] = {
 };
 
 static const struct sm_object microphone = SM_DECLARE_BOOL({
+	.flags		= CFR_OPTFLAG_LOCK_AT_BOOT,
 	.opt_name	= "microphone",
 	.ui_name	= "Microphone",
 	.ui_helptext	= "Enable or disable the built-in microphone",
@@ -107,6 +108,7 @@ STARBOOK_CEZANNE_DECLARE_PCIE_L1SS_OBJECT(ssd, "SSD");
 #undef STARBOOK_CEZANNE_DECLARE_PCIE_L1SS_OBJECT
 
 static const struct sm_object wifi = SM_DECLARE_BOOL({
+	.flags		= CFR_OPTFLAG_LOCK_AT_BOOT,
 	.opt_name	= "wifi",
 	.ui_name	= "Wi-Fi",
 	.ui_helptext	= "Enable or disable the built-in Wi-Fi",
