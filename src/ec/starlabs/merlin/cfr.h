@@ -179,7 +179,24 @@ static const struct sm_object charge_led = SM_DECLARE_ENUM({
 	.values		= led_brightness,
 });
 
-#if CONFIG(EC_STARLABS_ADAPTER_AUTO_POWER_ON)
+#if CONFIG(STARLABS_AUTOMATIC_START)
+/*
+ * Automatic power-on policy
+ */
+static const struct sm_object automatic_start = SM_DECLARE_ENUM({
+	.opt_name	= "automatic_start",
+	.ui_name	= "Automatic Start",
+	.ui_helptext	= "Choose when the system starts without pressing the power button.",
+	.runtime_method	= "\\_SB.PCI0.LPCB.EC.ASTW(0, x)",
+	.default_value	= AUTOMATIC_START_DEFAULT,
+	.values		= (const struct sm_enum_value[]) {
+			{ "On AC Connect",	AUTOMATIC_START_ALWAYS		},
+			{ "After Power Loss",	AUTOMATIC_START_AFTER_FAILURE	},
+			{ "Never",		AUTOMATIC_START_NEVER		},
+			SM_ENUM_VALUE_END
+	},
+});
+#elif CONFIG(EC_STARLABS_ADAPTER_AUTO_POWER_ON)
 /*
  * Power on when adapter is connected
  */
