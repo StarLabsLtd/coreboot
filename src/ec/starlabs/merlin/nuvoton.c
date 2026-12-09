@@ -16,7 +16,7 @@ uint16_t ec_get_version(void)
 static uint8_t get_ec_value_from_option(const char *name, uint8_t fallback, const uint8_t *lut,
 					size_t lut_size)
 {
-	const uint8_t value = get_uint_option(name, fallback);
+	const unsigned int value = get_uint_option(name, fallback);
 
 	/* Check if the value exists in the LUT array */
 	for (size_t i = 0; i < lut_size; i++)
