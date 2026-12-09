@@ -55,6 +55,7 @@ static const struct sm_object power_on_after_fail = SM_DECLARE_ENUM({
  * Use this option or the one above, but not both
  */
 static const struct sm_object power_on_after_fail_bool = SM_DECLARE_BOOL({
+	.flags		= CONFIG(VENDOR_STARLABS) ? CFR_OPTFLAG_RUNTIME : 0,
 	.opt_name	= "power_on_after_fail",
 	.ui_name	= "Power on after failure",
 	.ui_helptext	= "Automatically turn on after a power failure",
