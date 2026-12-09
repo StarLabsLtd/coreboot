@@ -29,12 +29,14 @@ static const struct cfr_default_override cezanne_cfr_overrides[] = {
 	CFR_OVERRIDE_END
 };
 
+#if CONFIG(SYSTEM_TYPE_LAPTOP)
 static const struct sm_object microphone = SM_DECLARE_BOOL({
 	.opt_name	= "microphone",
 	.ui_name	= "Microphone",
 	.ui_helptext	= "Enable or disable the built-in microphone",
 	.default_value	= true,
 });
+#endif
 
 static const struct sm_object power_profile = SM_DECLARE_ENUM({
 	.opt_name	= "power_profile",
@@ -99,6 +101,7 @@ static const struct sm_object wifi = SM_DECLARE_BOOL({
 	.default_value	= true,
 });
 
+#if CONFIG(SYSTEM_TYPE_LAPTOP)
 static struct sm_obj_form audio_video_group = {
 	.ui_name = "Audio/Video",
 	.obj_list = (const struct sm_object *[]) {
@@ -106,9 +109,11 @@ static struct sm_obj_form audio_video_group = {
 		NULL
 	},
 };
+#endif
 
-static struct sm_obj_form battery_group = {
-	.ui_name = "Battery",
+#if CONFIG(EC_STARLABS_BATTERY) || CONFIG(EC_STARLABS_ADAPTER_AUTO_POWER_ON)
+static struct sm_obj_form power_group = {
+	.ui_name = "Power",
 	.obj_list = (const struct sm_object *[]) {
 		#if CONFIG(EC_STARLABS_CHARGING_SPEED)
 		&charging_speed,
@@ -128,7 +133,9 @@ static struct sm_obj_form battery_group = {
 		NULL
 	},
 };
+#endif
 
+#if CONFIG(SYSTEM_TYPE_LAPTOP)
 static struct sm_obj_form keyboard_group = {
 	.ui_name = "Keyboard",
 	.obj_list = (const struct sm_object *[]) {
@@ -137,15 +144,22 @@ static struct sm_obj_form keyboard_group = {
 		NULL
 	},
 };
+#endif
 
+#if CONFIG(EC_STARLABS_POWER_LED) || CONFIG(EC_STARLABS_CHARGE_LED)
 static struct sm_obj_form leds_group = {
 	.ui_name = "LEDs",
 	.obj_list = (const struct sm_object *[]) {
+		#if CONFIG(EC_STARLABS_CHARGE_LED)
 		&charge_led,
+		#endif
+		#if CONFIG(EC_STARLABS_POWER_LED)
 		&power_led,
+		#endif
 		NULL
 	},
 };
+#endif
 
 static struct sm_obj_form pcie_power_management_group = {
 	.ui_name = "PCIe Power Management",
@@ -175,15 +189,15 @@ static struct sm_obj_form security_group = {
 	},
 };
 
+#if CONFIG(EC_STARLABS_LID_SWITCH)
 static struct sm_obj_form suspend_lid_group = {
 	.ui_name = "Suspend & Lid",
 	.obj_list = (const struct sm_object *[]) {
-		#if CONFIG(EC_STARLABS_LID_SWITCH)
 		&lid_switch,
-		#endif
 		NULL
 	},
 };
+#endif
 
 static struct sm_obj_form wireless_group = {
 	.ui_name = "Wireless",
@@ -194,14 +208,24 @@ static struct sm_obj_form wireless_group = {
 };
 
 static struct sm_obj_form *sm_root[] = {
+#if CONFIG(SYSTEM_TYPE_LAPTOP)
 	&audio_video_group,
-	&battery_group,
+#endif
+#if CONFIG(SYSTEM_TYPE_LAPTOP)
 	&keyboard_group,
+#endif
+#if CONFIG(EC_STARLABS_POWER_LED) || CONFIG(EC_STARLABS_CHARGE_LED)
 	&leds_group,
+#endif
 	&pcie_power_management_group,
 	&performance_group,
+#if CONFIG(EC_STARLABS_BATTERY) || CONFIG(EC_STARLABS_ADAPTER_AUTO_POWER_ON)
+	&power_group,
+#endif
 	&security_group,
+#if CONFIG(EC_STARLABS_LID_SWITCH)
 	&suspend_lid_group,
+#endif
 	&wireless_group,
 	NULL
 };

@@ -10,7 +10,6 @@
 static struct sm_obj_form audio_video_group = {
 	.ui_name = "Audio/Video",
 	.obj_list = (const struct sm_object *[]) {
-		&microphone,
 	#if !CONFIG(BOARD_STARLABS_LITE_ADL)
 		&hda_subsystem_id,
 	#endif
@@ -19,8 +18,8 @@ static struct sm_obj_form audio_video_group = {
 	},
 };
 
-static struct sm_obj_form battery_group = {
-	.ui_name = "Battery",
+static struct sm_obj_form power_group = {
+	.ui_name = "Power",
 	.obj_list = (const struct sm_object *[]) {
 		&power_on_after_fail_bool,
 		NULL
@@ -50,18 +49,6 @@ static struct sm_obj_form security_group = {
 #if CONFIG(BOOTMEDIA_SMM_BWP_RUNTIME_OPTION)
 		&bios_lock,
 #endif
-		NULL
-	},
-};
-
-static struct sm_obj_form pcie_power_management_group = {
-	.ui_name = "PCIe Power Management",
-	.obj_list = (const struct sm_object *[]) {
-		#if CONFIG(SOC_INTEL_ALDERLAKE)
-		&pciexp_aspm,
-		&pciexp_clk_pm,
-		&pciexp_l1ss,
-		#endif
 		NULL
 	},
 };
@@ -97,7 +84,6 @@ static struct sm_obj_form suspend_lid_group = {
 static struct sm_obj_form wireless_group = {
 	.ui_name = "Wireless",
 	.obj_list = (const struct sm_object *[]) {
-		&bluetooth,
 		&wifi,
 		NULL
 	},
@@ -105,11 +91,10 @@ static struct sm_obj_form wireless_group = {
 
 static struct sm_obj_form *sm_root[] = {
 	&audio_video_group,
-	&battery_group,
 	&io_expansion_group,
 	&keyboard_group,
-	&pcie_power_management_group,
 	&performance_group,
+	&power_group,
 	&security_group,
 	&suspend_lid_group,
 	&wireless_group,

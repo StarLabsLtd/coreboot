@@ -17,11 +17,11 @@ void mb_devtree_update(void)
 
 	/* Enable/Disable WiFi based on CMOS settings */
 	if (get_uint_option_checked("wifi", 1, OPTION_BOOL) == 0)
-		DEV_PTR(pcie_rp5)->enabled = 0;
+		DEV_PTR(pcie_rp6)->enabled = 0;
 
 	/* Enable/Disable Bluetooth based on CMOS settings */
 	if (get_uint_option_checked("bluetooth", 1, OPTION_BOOL) == 0)
-		cfg->usb2_ports[9].enable = 0;
+		cfg->usb2_ports[5].enable = 0;
 
 	/* Enable/Disable Webcam based on CMOS settings */
 	cfg->usb2_ports[CONFIG_CCD_PORT].enable =

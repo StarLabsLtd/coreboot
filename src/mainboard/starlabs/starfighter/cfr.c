@@ -87,19 +87,21 @@ static const struct sm_object firmware_enable_amp = SM_DECLARE_BOOL({
 }, WITH_DEP_VALUES(&hda_subsystem_id, STARLABS_HDA_SUBSYSTEM_ID_LEGACY));
 #endif
 
-static struct sm_obj_form audio_group = {
-	.ui_name = "Audio",
+static struct sm_obj_form audio_video_group = {
+	.ui_name = "Audio/Video",
 	.obj_list = (const struct sm_object *[]) {
+		&microphone,
 		&hda_subsystem_id,
 		#if CONFIG(BOARD_STARLABS_STARFIGHTER_MTL)
 		&firmware_enable_amp,
 		#endif
+		&webcam,
 		NULL
 	},
 };
 
-static struct sm_obj_form battery_group = {
-	.ui_name = "Battery",
+static struct sm_obj_form power_group = {
+	.ui_name = "Power",
 	.obj_list = (const struct sm_object *[]) {
 		#if CONFIG(EC_STARLABS_CHARGING_SPEED)
 		&charging_speed,
@@ -119,7 +121,6 @@ static struct sm_obj_form battery_group = {
 	},
 };
 
-#if CONFIG(DRIVERS_INTEL_USB4_RETIMER)
 static struct sm_obj_form io_expansion_group = {
 	.ui_name = "I/O / Expansion",
 	.obj_list = (const struct sm_object *[]) {
@@ -127,7 +128,6 @@ static struct sm_obj_form io_expansion_group = {
 		NULL
 	},
 };
-#endif
 
 static struct sm_obj_form keyboard_group = {
 	.ui_name = "Keyboard",
@@ -149,14 +149,20 @@ static struct sm_obj_form trackpad_group = {
 	},
 };
 
+#if CONFIG(EC_STARLABS_POWER_LED) || CONFIG(EC_STARLABS_CHARGE_LED)
 static struct sm_obj_form leds_group = {
 	.ui_name = "LEDs",
 	.obj_list = (const struct sm_object *[]) {
+		#if CONFIG(EC_STARLABS_CHARGE_LED)
 		&charge_led,
+		#endif
+		#if CONFIG(EC_STARLABS_POWER_LED)
 		&power_led,
+		#endif
 		NULL
 	},
 };
+#endif
 
 static struct sm_obj_form pcie_power_management_group = {
 	.ui_name = "PCIe Power Management",
@@ -180,9 +186,7 @@ static struct sm_obj_form performance_group = {
 	.ui_name = "Performance",
 	.obj_list = (const struct sm_object *[]) {
 		&fan_mode,
-		#if CONFIG(SOC_INTEL_TIGERLAKE) || CONFIG(SOC_INTEL_ALDERLAKE) || CONFIG(SOC_INTEL_RAPTORLAKE)
 		&gna,
-		#endif
 		&hyper_threading,
 		&memory_speed,
 		&power_profile,
@@ -234,16 +238,16 @@ static struct sm_obj_form wireless_group = {
 };
 
 static struct sm_obj_form *sm_root[] = {
-	&audio_group,
-	&battery_group,
-	#if CONFIG(DRIVERS_INTEL_USB4_RETIMER)
+	&audio_video_group,
 	&io_expansion_group,
-	#endif
 	&keyboard_group,
 	&trackpad_group,
+	#if CONFIG(EC_STARLABS_POWER_LED) || CONFIG(EC_STARLABS_CHARGE_LED)
 	&leds_group,
+	#endif
 	&pcie_power_management_group,
 	&performance_group,
+	&power_group,
 	&security_group,
 	&suspend_lid_group,
 	&wireless_group,
