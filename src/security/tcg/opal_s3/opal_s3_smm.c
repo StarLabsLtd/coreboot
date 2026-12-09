@@ -289,18 +289,22 @@ static void opal_s3_arm_for_s3(void)
 static void opal_s3_restore_nvme_bar0_if_needed(pci_devfn_t nvme_dev, u32 saved_bar0_low,
 						u32 saved_bar0_high)
 {
+	const u32 type_mask = PCI_BASE_ADDRESS_SPACE | PCI_BASE_ADDRESS_MEM_LIMIT_MASK;
 	const u32 cur_low = pci_read_config32(nvme_dev, PCI_BASE_ADDRESS_0);
-	const u32 cur_base = cur_low & ~PCI_BASE_ADDRESS_MEM_ATTR_MASK;
 	const u32 saved_base = saved_bar0_low & ~PCI_BASE_ADDRESS_MEM_ATTR_MASK;
 	const bool is_saved_mem =
 		((saved_bar0_low & PCI_BASE_ADDRESS_SPACE) == PCI_BASE_ADDRESS_SPACE_MEMORY);
 	const bool is_saved_64 =
 		((saved_bar0_low & PCI_BASE_ADDRESS_MEM_LIMIT_MASK) == PCI_BASE_ADDRESS_MEM_LIMIT_64);
 
-	if (cur_low != 0xffffffff && cur_base != 0)
+	if (!saved_bar0_low || saved_base == 0 || !is_saved_mem)
 		return;
 
-	if (!saved_bar0_low || saved_base == 0 || !is_saved_mem)
+	/* Only a readable BAR of the saved type with a zero address is empty. */
+	if ((cur_low & type_mask) != (saved_bar0_low & type_mask) ||
+	    (cur_low & ~PCI_BASE_ADDRESS_MEM_ATTR_MASK))
+		return;
+	if (is_saved_64 && pci_read_config32(nvme_dev, PCI_BASE_ADDRESS_0 + 4))
 		return;
 
 	pci_write_config32(nvme_dev, PCI_BASE_ADDRESS_0, saved_bar0_low);
