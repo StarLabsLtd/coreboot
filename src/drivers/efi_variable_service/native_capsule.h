@@ -1,0 +1,94 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+
+#ifndef EFI_VARIABLE_SERVICE_NATIVE_CAPSULE_H
+#define EFI_VARIABLE_SERVICE_NATIVE_CAPSULE_H
+
+#include <types.h>
+#include "capsule_store.h"
+
+struct authvar_owner;
+struct ass_capsule_source;
+
+uint64_t ass_native_capsule_boot_floor(struct authvar_owner *owner,
+	const uint8_t image_guid[16], uint32_t compiled_floor, uint32_t *floor,
+	bool repair_metadata);
+uint64_t ass_native_capsule_floor(struct authvar_owner *owner,
+	const uint8_t image_guid[16], uint32_t compiled_floor, uint32_t *floor);
+
+struct ass_capsule_geometry {
+	uint8_t image_guid[16];
+	uint32_t flash_size;
+	uint32_t block_size;
+	uint32_t compiled_floor;
+	const uint8_t *installed_fmap;
+};
+
+struct ass_capsule_range {
+	uint32_t offset;
+	uint32_t size;
+};
+
+/* Shared ASS capsule communication GUID, encoded as the IA32 wire bytes. */
+#define ASS_CAPSULE_GUID_BYTES \
+	{ 0xc8, 0x76, 0x1d, 0x3e, 0xfd, 0xea, 0x19, 0x46, \
+	  0xb5, 0x0b, 0xe7, 0x7b, 0xd1, 0x83, 0x9d, 0x9d }
+
+enum ass_capsule_command {
+	ASS_CAPSULE_INFO = 1,
+	ASS_CAPSULE_BEGIN = 2,
+	ASS_CAPSULE_PROGRAM = 3,
+	ASS_CAPSULE_CLOSE = 5,
+};
+
+/* The platform callback owns write protection and immutable block handling. */
+typedef uint32_t ass_capsule_program_fn(uint32_t, const struct efi_capsule_range *,
+	uint32_t, uint8_t *, uint32_t);
+
+#define ASS_CAPSULE_MAX_RANGES 32
+
+struct ass_capsule_plan {
+	struct efi_capsule_range ranges[ASS_CAPSULE_MAX_RANGES];
+	uint32_t count, blocks, next;
+};
+
+struct ass_capsule_transaction {
+	struct ass_capsule_plan plan;
+	uint32_t active;
+	uint32_t last;
+	uint32_t floor;
+};
+
+uint64_t ass_native_capsule_begin(struct ass_capsule_plan *plan,
+	struct ass_capsule_source *source,
+	const struct ass_capsule_geometry *geometry, size_t installed_size,
+	struct ass_capsule_range store, struct ass_capsule_range bios, uint32_t floor,
+	uint8_t *image, ass_capsule_program_fn *program);
+uint64_t ass_native_capsule_program(struct ass_capsule_plan *plan,
+	struct ass_capsule_source *source, uint32_t block, uint8_t *image,
+	ass_capsule_program_fn *program);
+uint32_t ass_native_capsule_activate(struct ass_capsule_transaction *transaction);
+void ass_native_capsule_close(struct ass_capsule_transaction *transaction,
+	struct ass_capsule_source *source);
+uint32_t ass_native_capsule_continue(struct ass_capsule_transaction *transaction,
+	struct ass_capsule_source *source, void *message, size_t size, uint8_t *image,
+	ass_capsule_program_fn *program);
+
+struct ass_capsule_platform {
+	struct ass_capsule_geometry geometry;
+	struct ass_capsule_range store, bios;
+	size_t installed_fmap_size;
+	/* Validate the entire request range as usable, non-protected RAM. */
+	const void *(*map_source)(uint64_t address, size_t size);
+	ass_capsule_program_fn *program;
+};
+
+/* All bounds are exclusive at the upper end; the mailbox is never image RAM. */
+bool ass_capsule_source_in_ram(uint64_t address, size_t size, uintptr_t ram_start,
+	uintptr_t ram_end, uintptr_t mailbox, size_t mailbox_size);
+
+uint32_t ass_native_capsule_dispatch(struct ass_capsule_transaction *transaction,
+	struct ass_capsule_source *source, struct authvar_owner *owner,
+	const struct ass_capsule_platform *platform,
+	void *message, size_t size, uint8_t *image, size_t *response_size);
+
+#endif
