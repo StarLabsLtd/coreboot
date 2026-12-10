@@ -85,7 +85,7 @@ config MAINBOARD_SMBIOS_PRODUCT_NAME
 	default "StarFighter"
 
 config TME_KEY_REGENERATION_ON_WARM_BOOT
-	default n
+	default n if HAVE_ACPI_RESUME
 
 config MB_STARLABS_PL4_WATTS
 	int

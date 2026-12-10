@@ -203,7 +203,7 @@ config MB_STARLABS_PL4_WATTS
 	default 65
 
 config TME_KEY_REGENERATION_ON_WARM_BOOT
-	default n
+	default n if HAVE_ACPI_RESUME
 
 config TPM_PIRQ
 	depends on MAINBOARD_HAS_TPM2
