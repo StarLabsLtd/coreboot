@@ -7,8 +7,13 @@
 /* clang-format off */
 const struct pad_config early_gpio_table[] = {
 	/* Debug Connector */
+#if CONFIG(DAVE_MODE) && !CONFIG(EDK2_DEBUG)
+	PAD_NC(GPP_H10, NONE),
+	PAD_NC(GPP_H11, NONE),
+#else
 	PAD_CFG_NF(GPP_H10, NONE, DEEP, NF2),				/* RXD */
 	PAD_CFG_NF(GPP_H11, NONE, DEEP, NF2),				/* TXD */
+#endif
 
 	/* SMBus */
 	PAD_CFG_NF(GPP_C0, NONE, DEEP, NF1),				/* Clock */

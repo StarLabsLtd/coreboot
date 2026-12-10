@@ -6,8 +6,13 @@
 /* Early pad configuration in bootblock */
 const struct pad_config early_gpio_table[] = {
 	/* Debug Connector */
+#if CONFIG(DAVE_MODE) && !CONFIG(EDK2_DEBUG)
+	PAD_NC(GPP_H10, NONE),
+	PAD_NC(GPP_H11, NONE),
+#else
 	PAD_CFG_NF(GPP_H10, NONE, DEEP, NF2),				/* RXD */
 	PAD_CFG_NF(GPP_H11, NONE, DEEP, NF2),				/* TXD */
+#endif
 
 	/* SSD */
 	PAD_CFG_NF(GPP_D5, NONE, PLTRST, NF1),				/* Clock Request 0 */
