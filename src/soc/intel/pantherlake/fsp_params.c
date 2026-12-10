@@ -302,7 +302,7 @@ static void fill_fsps_igd_params(FSP_S_CONFIG *s_cfg,
 	/* Basic Graphics & VBT Configuration */
 	s_cfg->GraphicsConfigPtr = (uintptr_t)vbt_get();
 	s_cfg->PeiGraphicsPeimInit = CONFIG(RUN_FSP_GOP) && is_devfn_enabled(PCI_DEVFN_IGD);
-	s_cfg->PavpEnable = CONFIG(PAVP);
+	s_cfg->PavpEnable = CONFIG(PAVP) && cse_is_me_enabled();
 
 	/* Determine LID Status */
 	lid_is_open = CONFIG(VBOOT_LID_SWITCH) ? !!get_lid_switch() : !!CONFIG(RUN_FSP_GOP);

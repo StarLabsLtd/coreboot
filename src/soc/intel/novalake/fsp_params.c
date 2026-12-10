@@ -12,6 +12,7 @@
 #include <fsp/fsp_gop_blt.h>
 #include <fsp/ppi/mp_service_ppi.h>
 #include <intelblocks/aspm.h>
+#include <intelblocks/cse.h>
 #include <intelblocks/irq.h>
 #include <intelblocks/mp_init.h>
 #include <intelblocks/tcss.h>
@@ -295,7 +296,7 @@ static void fill_fsps_igd_params(FSP_S_CONFIG *s_cfg, const config_t *config)
 	/* Check if IGD is present and fill Graphics init param accordingly */
 	s_cfg->PeiGraphicsPeimInit = CONFIG(RUN_FSP_GOP) && is_devfn_enabled(PCI_DEVFN_IGD);
 	s_cfg->LidStatus = CONFIG(VBOOT_LID_SWITCH) ? get_lid_switch() : CONFIG(RUN_FSP_GOP);
-	s_cfg->PavpEnable = CONFIG(PAVP);
+	s_cfg->PavpEnable = CONFIG(PAVP) && cse_is_me_enabled();
 }
 
 static void fill_fsps_tcss_params(FSP_S_CONFIG *s_cfg, const config_t *config)
