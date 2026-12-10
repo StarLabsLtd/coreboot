@@ -43,6 +43,8 @@ static void merlin_restore_options(void *unused)
 
 	if (chip_id != ITE_IT5570 && chip_id != ITE_IT8987) {
 		printk(BIOS_ERR, "ITE: Unsupported chip ID 0x%04x.\n", chip_id);
+		if (CONFIG(SECURITY_FAIL_CLOSED))
+			die("ITE: Shit has hit the fan\n");
 		return;
 	}
 
