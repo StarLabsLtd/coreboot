@@ -497,3 +497,10 @@ config CSE_DEFAULT_CFR_OPTION_STATE_DISABLED
 	  Mainboards can select this if using the CFR option backend to configure
 	  the ME operational state and want the default state to be disabled.
 	  If not selected, the default state will be enabled.
+
+config CSE_ALWAYS_DISABLED
+	bool
+	select CSE_DEFAULT_CFR_OPTION_STATE_DISABLED
+	help
+	  Mainboards can select this to always disable the ME. The me_state
+	  option is then ignored and is not offered in the setup menu.

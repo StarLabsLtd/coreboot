@@ -299,6 +299,9 @@ bool cse_is_me_operational(void)
 
 bool cse_is_me_state_requested_enabled(void)
 {
+	if (CONFIG(CSE_ALWAYS_DISABLED))
+		return false;
+
 	const unsigned int me_state_default = CONFIG(CSE_DEFAULT_CFR_OPTION_STATE_DISABLED);
 	const unsigned int me_state =
 		get_uint_option_checked("me_state", me_state_default, OPTION_BOOL);
@@ -1453,9 +1456,10 @@ static void cse_set_state(struct device *dev)
 
 	/*
 	 * Check if the CMOS value "me_state" exists, if it doesn't, then
-	 * don't do anything.
+	 * don't do anything. A mainboard that always disables the ME does
+	 * not consult the option.
 	 */
-	const unsigned int cmos_me_state =
+	const unsigned int cmos_me_state = CONFIG(CSE_ALWAYS_DISABLED) ? 1 :
 		get_uint_option_checked("me_state", UINT_MAX, OPTION_BOOL);
 
 	if (cmos_me_state == UINT_MAX)

@@ -14,7 +14,8 @@
 
 /* Intel ME State */
 static const struct sm_object me_state = SM_DECLARE_ENUM({
-	.flags		= CFR_OPTFLAG_LOCK_AT_BOOT,
+	.flags		= CFR_OPTFLAG_LOCK_AT_BOOT |
+			  (CONFIG(CSE_ALWAYS_DISABLED) ? CFR_OPTFLAG_SUPPRESS : 0),
 	.opt_name	= "me_state",
 	.ui_name	= "Intel Management Engine",
 	.ui_helptext	= "Enable or disable the Intel Management Engine",
