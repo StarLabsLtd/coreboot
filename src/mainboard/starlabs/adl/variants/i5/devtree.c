@@ -33,8 +33,10 @@ void mb_devtree_update(void)
 		DEV_PTR(i2c2)->enabled = 0;
 
 	/* Enable/Disable Accelerometer based on CMOS settings */
-	if (get_uint_option_checked("accelerometer", 1, OPTION_BOOL) == 0)
-		DEV_PTR(i2c0)->enabled = 0;
+	if (get_uint_option_checked("accelerometer", 1, OPTION_BOOL) == 0) {
+		DEV_PTR(kiox000a)->enabled = 0;
+		DEV_PTR(mxc6655)->enabled = 0;
+	}
 
 	/* Enable/Disable GNA based on CMOS settings */
 	if (get_uint_option_checked("gna", 0, OPTION_BOOL) == 0)
