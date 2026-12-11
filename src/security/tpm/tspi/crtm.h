@@ -47,6 +47,12 @@ tpm_result_t tspi_ensure_event_log_initialized(void);
 tpm_result_t tspi_ensure_crtm_initialized(void);
 
 /**
+ * Return true on an S3 resume that keeps the PCRs and the event log of the
+ * boot it resumes, so nothing new is extended or logged.
+ */
+bool tspi_resume_retains_measurements(void);
+
+/**
  * Measure digests cached in TPM log entries into PCRs
  */
 tpm_result_t tspi_measure_cache_to_pcr(void);

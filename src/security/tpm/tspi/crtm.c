@@ -4,7 +4,6 @@
 #include <fmap.h>
 #include <bootstate.h>
 #include <cbfs.h>
-#include <security/vboot/misc.h>
 #include <symbols.h>
 #include "crtm.h"
 #include <stdio.h>
@@ -258,9 +257,11 @@ static void recover_tpm_log(int is_recovery)
 	const void *preram_log = _tpm_log;
 	void *ram_log;
 
-	/* The retained log already describes the PCRs restored on S3 resume. */
-	if (CONFIG(VBOOT) && vboot_logic_executed() &&
-	    (vboot_get_context()->flags & VB2_CONTEXT_S3_RESUME))
+	/*
+	 * Keep the retained log on S3. The recovery flag is available before
+	 * the current ACPI wake state is copied into CBMEM.
+	 */
+	if (CONFIG(VBOOT) ? tspi_resume_retains_measurements() : is_recovery)
 		return;
 
 	ram_log = tpm_log_cbmem_init();

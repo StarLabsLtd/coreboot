@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 
+#include <acpi/acpi.h>
 #include <console/console.h>
 #include <security/tpm/tspi/crtm.h>
 #include <security/tpm/tspi/logs.h>
@@ -219,6 +220,15 @@ tpm_result_t tpm_clear_and_reenable(void)
 	return TPM_SUCCESS;
 }
 
+bool tspi_resume_retains_measurements(void)
+{
+	if (CONFIG(VBOOT))
+		return vboot_logic_executed() &&
+		       (vboot_get_context()->flags & VB2_CONTEXT_S3_RESUME);
+
+	return acpi_is_wakeup_s3();
+}
+
 tpm_result_t tpm_extend_pcr(int pcr, enum vb2_hash_algorithm digest_algo,
 			const uint8_t *digest, size_t digest_len, const char *name)
 {
@@ -228,8 +238,7 @@ tpm_result_t tpm_extend_pcr(int pcr, enum vb2_hash_algorithm digest_algo,
 		return TPM_IOERROR;
 
 	/* Resume retains the original PCRs and event log; verification still runs. */
-	if (CONFIG(VBOOT) && vboot_logic_executed() &&
-	    (vboot_get_context()->flags & VB2_CONTEXT_S3_RESUME))
+	if (tspi_resume_retains_measurements())
 		return TPM_SUCCESS;
 
 	if (CONFIG(TPM_MEASURED_BOOT)) {
