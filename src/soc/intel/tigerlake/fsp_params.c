@@ -499,6 +499,9 @@ void platform_fsp_silicon_init_params_cb(FSPS_UPD *supd)
 	/* Enable TCPU for processor thermal control */
 	params->Device4Enable = is_devfn_enabled(SA_DEVFN_DPTF);
 
+	/* GNA */
+	params->GnaEnable = is_devfn_enabled(SA_DEVFN_GNA);
+
 	/* Set TccActivationOffset */
 	params->TccActivationOffset = config->tcc_offset;
 
