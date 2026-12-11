@@ -18,6 +18,9 @@
 #if CONFIG(SOC_INTEL_COMMON_BLOCK_FAST_SPI)
 static void set_insmm_sts(const bool enable_writes)
 {
+	if (!CONFIG(HAVE_INSMM_STS))
+		return;
+
 	msr_t msr = {
 		.lo = read32p(0xfed30880),
 		.hi = 0,

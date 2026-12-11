@@ -27,10 +27,10 @@ chip soc/intel/skylake
 	}"
 
 	# Power
-	register "PmConfigSlpS3MinAssert"	= "2"				# 1ms
-	register "PmConfigSlpS4MinAssert"	= "3"				# 3s
-	register "PmConfigSlpSusMinAssert"	= "3"				# 1s
-	register "PmConfigSlpAMinAssert"	= "3"				# 98ms
+	register "PmConfigSlpS3MinAssert"	= "SLP_S3_MIN_ASSERT_1MS"
+	register "PmConfigSlpS4MinAssert"	= "SLP_S4_MIN_ASSERT_3S"
+	register "PmConfigSlpSusMinAssert"	= "SLP_SUS_MIN_ASSERT_1S"
+	register "PmConfigSlpAMinAssert"	= "SLP_A_MIN_ASSERT_98MS"
 
 	# GPE configuration
 	register "gpe0_dw0"			= "GPP_B"
@@ -82,9 +82,9 @@ chip soc/intel/skylake
 		device ref heci1	on  end
 		device ref sata		on
 			register "SataSalpSupport"		= "1"
-			# Port 1
-			register "SataPortsEnable[1]"		= "1"
-			register "SataPortsDevSlp[1]"		= "1"
+			# Port 2: M.2 SSD
+			register "SataPortsEnable[2]"		= "1"
+			register "SataPortsDevSlp[2]"		= "1"
 		end
 		device ref uart2	on  end
 		device ref pcie_rp6	on
@@ -94,8 +94,7 @@ chip soc/intel/skylake
 			register "PcieRpLtrEnable[5]"		= "true"
 			chip drivers/wifi/generic
 				register "add_acpi_dma_property"	= "true"
-				register "enable_cnvi_ddr_rfim"		= "true"
-				device generic 0 on end
+				device pci 00.0 on end
 			end
 		end
 		device ref pcie_rp9	on

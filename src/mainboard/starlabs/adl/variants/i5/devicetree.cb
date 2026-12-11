@@ -4,6 +4,7 @@ chip soc/intel/alderlake
 	register "enable_c6dram"		= "true"
 	register "energy_efficient_turbo"	= "true"
 	register "eist_enable"			= "true"
+	register "ibecc.mode"			= "IBECC_MODE_ALL"
 	register "sagv"				= "SaGv_Enabled"
 
 	# Serial I/O
@@ -208,7 +209,7 @@ chip soc/intel/alderlake
 				register "rotation_matrix"		= "{1, 0, 0, 0, -1, 0, 0, 0, -1}"
 				register "cdm_index"			= "6"
 				register "detect"			= "1"
-				device i2c 0f on end
+				device i2c 0f alias kiox000a on end
 			end
 			chip drivers/i2c/generic
 				register "hid"				= ""MXC6655""
