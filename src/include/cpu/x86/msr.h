@@ -226,7 +226,7 @@ static inline uint16_t mca_err_code(msr_t reg)
 
 static inline uint16_t mca_err_extcode(msr_t reg)
 {
-	return reg.lo & MCA_STATUS_LO_ERRCODE_EXT_MASK;
+	return (reg.lo & MCA_STATUS_LO_ERRCODE_EXT_MASK) >> MCA_STATUS_LO_ERRCODE_EXT_SH;
 }
 
 /* Machine Check errors may be categorized by type, as determined by the
