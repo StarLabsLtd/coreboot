@@ -244,7 +244,7 @@ void update_power_limits(config_t *cfg)
 		pl4 = get_entry_pl4(entry, cpu_tdp);
 		entry->tdp_pl4 = pl4;
 
-		tdp = entry->tdp_pl1_override;
+		tdp = cpu_tdp;
 		if (!tdp)
 			continue;
 
