@@ -4,6 +4,7 @@ chip soc/intel/alderlake
 	register "enable_c6dram"		= "true"
 	register "energy_efficient_turbo"	= "true"
 	register "eist_enable"			= "true"
+	register "ibecc.mode"			= "IBECC_MODE_ALL"
 	register "sagv"				= "SaGv_Enabled"
 
 	# Serial I/O
