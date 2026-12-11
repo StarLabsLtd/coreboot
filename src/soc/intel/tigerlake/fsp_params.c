@@ -309,6 +309,9 @@ void platform_fsp_silicon_init_params_cb(FSPS_UPD *supd)
 	config = config_of_soc();
 	mainboard_update_soc_chip_config(config);
 
+	/* Runtime configuration of S0ix */
+	config->s0ix_enable = cse_get_s0ix_enable_state(config->s0ix_enable);
+
 	/* Parse device tree and enable/disable Serial I/O devices */
 	parse_devicetree(params);
 
@@ -691,9 +694,6 @@ void platform_fsp_silicon_init_params_cb(FSPS_UPD *supd)
 	params->SiSkipSsidProgramming = 0;
 
 	mainboard_silicon_init_params(params);
-
-	/* Runtime configuration of S0ix */
-	config->s0ix_enable = cse_get_s0ix_enable_state(config->s0ix_enable);
 }
 
 /*
