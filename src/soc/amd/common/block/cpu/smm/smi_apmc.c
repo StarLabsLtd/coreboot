@@ -13,6 +13,7 @@
 #include <delay.h>
 #include <efi_variable_service.h>
 #include <elog.h>
+#include <security/tcg/opal_s3_smm.h>
 #include <soc/smi.h>
 #include <smmstore.h>
 #include <types.h>
@@ -203,6 +204,9 @@ void fch_apmc_smi_handler(void)
 		psp_notify_smm();
 		break;
 	}
+
+	if (opal_s3_smi_apmc(cmd))
+		return;
 
 	mainboard_smi_apmc(cmd);
 }
