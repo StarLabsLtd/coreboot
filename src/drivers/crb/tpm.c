@@ -289,9 +289,11 @@ size_t crb_tpm_process_command(const void *tpm2_command, size_t command_size,
 	// Get Response Length
 	uint32_t length = be32_to_cpu(read32(control_area.response_bfr + 2));
 
-	/* Response has to have at least 6 bytes */
-	if (length < 6)
-		return 1;
+	/* A TPM2 response has a 10-byte header. */
+	if (length < 10 || length > max_response) {
+		printk(BIOS_ERR, "TPM: Invalid response length %u.\n", length);
+		return -1;
+	}
 
 	// Copy Response
 	memcpy(tpm2_response, control_area.response_bfr, length);
