@@ -168,6 +168,9 @@ static uint32_t get_max_boost_frequency(void)
 	uint16_t nominal_perf = (msr.lo >> SHIFT_CPPC_CAPABILITY_1_NOMINAL_PERF) & 0xff;
 	uint16_t max_perf = (msr.lo >> SHIFT_CPPC_CAPABILITY_1_HIGHEST_PERF) & 0xff;
 
+	if (!nominal_perf)
+		return 0;
+
 	return (smbios_cpu_get_current_speed_mhz() * max_perf)/nominal_perf;
 }
 
@@ -182,8 +185,6 @@ static void ap_stash_core_info(void)
 	struct core_info *core_info = &core_info_list[cpu_index()];
 	core_info->l3_cache_uid = cpuid_cpu_id >> log2(info.num_cores_shared);
 	core_info->l3_cache_size = info.size;
-
-	core_info->max_frequency = get_max_boost_frequency();
 }
 
 static void clear_unsupported_hle_rtm(void)
@@ -208,4 +209,7 @@ void amd_cpu_init(struct device *dev)
 
 	if (CONFIG(SOC_FILL_CPU_CACHE_INFO))
 		ap_stash_core_info();
+
+	if (CONFIG(SOC_AMD_COMMON_BLOCK_ACPI_CPPC))
+		core_info_list[cpu_index()].max_frequency = get_max_boost_frequency();
 }
