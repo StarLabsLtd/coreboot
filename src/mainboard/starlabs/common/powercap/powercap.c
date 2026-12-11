@@ -9,6 +9,8 @@
 #include <types.h>
 #include <common/powercap.h>
 
+static uint32_t stock_pl4_limit;
+
 static enum cmos_power_profile get_power_profile(enum cmos_power_profile fallback)
 {
 	return get_uint_option_checked("power_profile", fallback,
@@ -136,7 +138,9 @@ bool starlabs_get_power_profile_bounds(const config_t *cfg,
 	stock_pl1 = get_cpu_tdp();
 	if (!stock_pl1)
 		return false;
-	stock_pl4 = get_power_profile_pl4(cfg, stock_pl1);
+	stock_pl4 = stock_pl4_limit;
+	if (!stock_pl4)
+		stock_pl4 = get_power_profile_pl4(cfg, stock_pl1);
 	stock_tcc_offset = CONFIG(EC_STARLABS_FAN) ? 10 : 20;
 	tj_max = get_tj_max();
 	min_pl1 = get_power_saver_pl1(stock_pl1);
@@ -176,6 +180,10 @@ void update_power_limits(config_t *cfg)
 	bool have_bounds = starlabs_get_power_profile_bounds(cfg, &bounds);
 	uint16_t custom_pl1 = 0, custom_pl2 = 0, custom_pl4 = 0;
 	uint32_t custom_tcc_temp = 0;
+
+	/* Preserve the setup ceiling before rewriting the SoC limits. */
+	if (have_bounds)
+		stock_pl4_limit = bounds.max_pl4;
 
 	/* Scale PL1 & PL2 based on CMOS settings */
 	switch (profile) {
