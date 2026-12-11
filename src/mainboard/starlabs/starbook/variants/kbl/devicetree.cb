@@ -82,9 +82,9 @@ chip soc/intel/skylake
 		device ref heci1	on  end
 		device ref sata		on
 			register "SataSalpSupport"		= "1"
-			# Port 1
-			register "SataPortsEnable[1]"		= "1"
-			register "SataPortsDevSlp[1]"		= "1"
+			# Port 2: M.2 SSD
+			register "SataPortsEnable[2]"		= "1"
+			register "SataPortsDevSlp[2]"		= "1"
 		end
 		device ref uart2	on  end
 		device ref pcie_rp6	on
