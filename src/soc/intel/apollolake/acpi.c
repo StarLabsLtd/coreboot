@@ -222,7 +222,11 @@ static int acpigen_soc_get_gpio_val(unsigned int gpio_num, uint32_t mask)
 	acpigen_soc_get_dw0_in_local5(addr);
 
 	/* If (And (Local5, mask)) */
-	acpigen_write_if_and(LOCAL5_OP, mask);
+	acpigen_write_if();
+	acpigen_emit_byte(AND_OP);
+	acpigen_emit_byte(LOCAL5_OP);
+	acpigen_write_integer(mask);
+	acpigen_emit_byte(ZERO_OP);
 
 	/* Store (One, Local0) */
 	acpigen_write_store_ops(ONE_OP, LOCAL0_OP);
