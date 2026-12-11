@@ -113,12 +113,15 @@ extern struct region_device rom_armor_smm_rw;
  * Calls into SMM to set up the ROM Armor command buffer and to prepare the
  * PSP mailbox communication. Enables the ROM Armor feature on the PSP and
  * disables the SPIBAR.
- * After this call access to the SPI flash must use PSP mailbox communication
- * in SMM. PSP will only grant access to regions marked as writable.
+ * When enforced, access to the SPI flash must then use PSP mailbox
+ * communication in SMM. PSP will only grant access to regions marked as
+ * writable. When not enforced, SMM uses the FCH SPI controller instead.
  *
+ * @param enforce Whether to enforce ROM Armor
  * @param allow_capsule_update Whether to allow capsule updates
  */
-void psp_rom_armor_init(bool allow_capsule_update);
+void psp_rom_armor_init(bool enforce, bool allow_capsule_update);
+bool psp_rom_armor_smm_direct_access(void);
 
 /* SMM handler for ROM Armor operations - called from APMC handler */
 uint32_t rom_armor_exec(uint8_t command, void *param);
@@ -137,5 +140,17 @@ int psp_ab_recovery_toggle_bootpartition(void);
  * override the default SPI read mode and speed settings in Kconfig.
  */
 bool read_efs_spi_settings(uint8_t *mode, uint8_t *speed);
+
+#if ENV_RAMSTAGE && CONFIG(SOC_AMD_COMMON_BLOCK_PSP_GEN2)
+#define PSP_HMAC_SIZE 32
+
+/*
+ * Sign or validate data followed by a PSP_HMAC_SIZE-byte HMAC, before BOOT_DONE.
+ * If the command times out, the PSP may still write to data, so it must stay
+ * allocated, and later calls fail.
+ */
+int psp_validate_hmac_data(void *data, uint32_t size, uint32_t *status);
+int psp_sign_hmac_data(void *data, uint32_t size, uint32_t *status);
+#endif
 
 #endif /* AMD_BLOCK_PSP_H */

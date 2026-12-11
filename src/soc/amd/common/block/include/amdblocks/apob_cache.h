@@ -20,9 +20,12 @@ struct apob_base_header {
 /* Start loading the APOB as soon as possible so it is ready by the time we need it. */
 void start_apob_cache_read(void);
 void *soc_fill_apob_cache(void);
+/* Make the PSP train memory on the next boot instead of restoring it. */
+void apob_request_memory_retrain(void);
 #else /* CONFIG(SOC_AMD_COMMON_BLOCK_APOB) && !CONFIG(SOC_AMD_COMMON_BLOCK_APOB_NV_DISABLE) */
 static inline void start_apob_cache_read(void) {}
 static inline void *soc_fill_apob_cache(void) { return NULL; }
+static inline void apob_request_memory_retrain(void) {}
 #endif /* CONFIG(SOC_AMD_COMMON_BLOCK_APOB) && !CONFIG(SOC_AMD_COMMON_BLOCK_APOB_NV_DISABLE) */
 
 #endif /* AMD_BLOCK_APOB_CACHE_H */

@@ -102,12 +102,22 @@ config SOC_AMD_PHOENIX_FSP
 
 config SOC_AMD_PHOENIX_OPENSIL
 	bool
+	select HAVE_X86_64_SUPPORT
+	select USE_X86_64_SUPPORT
 	select SOC_AMD_PHOENIX_BASE
 	select SOC_AMD_OPENSIL
 	select SOC_AMD_COMMON_BLOCK_PSP_DF_LOCK
+	select SOC_AMD_COMMON_BLOCK_APOB_MEM_RESTORE_SIGNOFF
 	select OPENSIL_DRIVER
+	select SOC_AMD_OPENSIL_PHOENIX_POC
+	select UDK_2017_BINDING
+	help
+	  AMD Phoenix support using openSIL (Proof of Concept)
 
 if SOC_AMD_PHOENIX_BASE
+
+config CPU_PT_ROM_MAP_GB
+	default 1024 if SOC_AMD_COMMON_BLOCK_SPI_MMAP_USE_ROM3
 
 config CHIPSET_DEVICETREE
 	string
@@ -379,11 +389,3 @@ config FSP_TEMP_RAM_SIZE
 	  The amount of coreboot-allocated heap and stack usage by the FSP.
 
 endif # SOC_AMD_PHOENIX_FSP
-
-if SOC_AMD_PHOENIX_OPENSIL
-
-config SOC_AMD_OPENSIL_STUB
-	prompt "Build with openSIL stub"
-	default y
-
-endif # SOC_AMD_PHOENIX_OPENSIL

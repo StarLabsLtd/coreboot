@@ -159,13 +159,22 @@ void *vbt_get(void)
 	return (void *)(uintptr_t)PCI_VGA_RAM_IMAGE_START;
 }
 
+void graphics_update_vbios_checksum(struct rom_header *vbios)
+{
+	uint8_t *data = (uint8_t *)vbios;
+
+	/* Clear existing checksum before recalculating */
+	data[VFCT_VBIOS_CHECKSUM_OFFSET] = 0;
+	data[VFCT_VBIOS_CHECKSUM_OFFSET] = acpi_checksum(data, vbios->size * 512);
+}
+
 static void graphics_set_resources(struct device *const dev)
 {
 	struct rom_header *rom, *ram;
 
 	pci_dev_set_resources(dev);
 
-	if (!CONFIG(RUN_FSP_GOP))
+	if (!CONFIG(RUN_FSP_GOP) && !CONFIG(RUN_AMD_PEI_GOP))
 		return;
 
 	/* Load the VBIOS before FSP AFTER_PCI_ENUM notify is called. */
@@ -204,6 +213,9 @@ static void graphics_dev_init(struct device *const dev)
 {
 	if (CONFIG(RUN_FSP_GOP))
 		fsp_graphics_init(dev);
+
+	if (CONFIG(RUN_AMD_PEI_GOP))
+		amd_pei_gop_init(dev);
 
 	/* Initialize PCI device, load/execute BIOS Option ROM */
 	pci_dev_init(dev);

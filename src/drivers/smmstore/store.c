@@ -26,13 +26,26 @@ _Static_assert(FMAP_SECTION_SMMSTORE_SIZE >= SMM_BLOCK_SIZE,
 static int smmstore_use_full_flash;
 static int has_capsules = -1;
 
+static const struct region_device *full_flash_device(void)
+{
+	const struct region_device *flash = boot_device_rw();
+
+	if (!flash || region_device_offset(flash) != 0 ||
+	    region_device_sz(flash) != CONFIG_ROM_SIZE) {
+		printk(BIOS_ERR, "smm store: Writable device does not cover the whole flash\n");
+		return NULL;
+	}
+
+	return flash;
+}
+
 int smmstore_preprocess_cmd(uint8_t *cmd, void *param)
 {
 	if (CONFIG(DRIVERS_EFI_UPDATE_CAPSULES)) {
 		if (*cmd == SMMSTORE_CMD_USE_FULL_FLASH && (!param || has_capsules == -1)) {
-			has_capsules = param != NULL;
+			has_capsules = param != NULL && full_flash_device() != NULL;
 			smmstore_use_full_flash = 0;
-			return 1;
+			return !param || has_capsules;
 		}
 
 		if (has_capsules == 1 && *cmd & SMMSTORE_CMD_USE_FULL_FLASH) {
@@ -49,7 +62,7 @@ int smmstore_preprocess_cmd(uint8_t *cmd, void *param)
 static enum cb_err lookup_store_region(struct region *region)
 {
 	if (CONFIG(DRIVERS_EFI_UPDATE_CAPSULES) && smmstore_use_full_flash) {
-		const struct region_device *rdev = boot_device_rw();
+		const struct region_device *rdev = full_flash_device();
 
 		if (rdev == NULL)
 			return CB_ERR;

@@ -15,8 +15,26 @@ Method (_OSC, 4, NotSerialized) {
 	If (Arg0 == ToUUID (OSC_SB_UUID)) {
 		/* Don't mask any capability bits off. */
 		Return (Arg3)
-	} Else {
-		CDW1 |= OSC_CDW1_UNRECOGNIZED_UUID
+	}
+#ifdef ACPI_OSC_USB4
+	If (Arg0 == ToUUID (OSC_USB_UUID)) {
+		If (Arg1 != One) {
+			CDW1 |= OSC_CDW1_UNRECOGNIZED_REVISION
+			Return (Arg3)
+		}
+		If (Arg2 != 3 || SizeOf (Arg3) < 12) {
+			CDW1 |= OSC_CDW1_UNKNOWN_FAILURE
+			Return (Arg3)
+		}
+		CreateDWordField (Arg3, 8, CDW3)
+		Local0 = CDW3 & OSC_USB_CONTROL_MASK
+		If (Local0 != CDW3) {
+			CDW1 |= OSC_CDW1_CAPABILITIES_MASKED
+			CDW3 = Local0
+		}
 		Return (Arg3)
 	}
+#endif
+	CDW1 |= OSC_CDW1_UNRECOGNIZED_UUID
+	Return (Arg3)
 }

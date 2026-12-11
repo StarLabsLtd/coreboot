@@ -7,15 +7,18 @@
 #include <FCH/Common/FchCommon.h>
 
 #include "../opensil.h"
+#include "context.h"
 
 void opensil_fill_fadt(acpi_fadt_t *fadt)
 {
-	FCHHWACPI_INPUT_BLK *blk = SilFindStructure(SilId_FchHwAcpiP,  0);
+	SIL_CONTEXT SilContext = opensil_context();
 
-	fadt->pm1a_evt_blk = blk->AcpiPm1EvtBlkAddr;
-	fadt->pm1a_cnt_blk = blk->AcpiPm1CntBlkAddr;
-	fadt->pm_tmr_blk = blk->AcpiPmTmrBlkAddr;
-	fadt->gpe0_blk = blk->AcpiGpe0BlkAddr;
+	FCHCLASS_INPUT_BLK *blk = SilFindStructure(&SilContext, SilId_FchClass, 0);
+
+	fadt->pm1a_evt_blk = blk->FchBldCfg.CfgAcpiPm1EvtBlkAddr;
+	fadt->pm1a_cnt_blk = blk->FchBldCfg.CfgAcpiPm1CntBlkAddr;
+	fadt->pm_tmr_blk = blk->FchBldCfg.CfgAcpiPmTmrBlkAddr;
+	fadt->gpe0_blk = blk->FchBldCfg.CfgAcpiGpe0BlkAddr;
 }
 
 unsigned long add_opensil_acpi_table(unsigned long current, acpi_rsdp_t *rsdp)

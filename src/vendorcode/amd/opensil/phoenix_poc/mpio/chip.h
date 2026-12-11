@@ -7,16 +7,8 @@
 
 /*
  * PHOENIX MPIO mapping
- * P0 -> [0-15]
- * G0 -> [16-31]
- * P1 -> [32-47]
- * G1 -> [48-63]
- * P2 -> [64-79]
- * G2 -> [80-95]
- * P3 -> [96-111]
- * G3 -> [112-127]
- * P4 -> [128-131]
- * P5 -> [132-136]
+ * PCIE0 -> [0-19] bridges 1.1-1.5
+ * PCIE1 -> [20-27] bridges 2.1-2.6
  */
 
 enum mpio_type {
@@ -54,6 +46,18 @@ enum pcie_aspm {
 	L0sL1,
 };
 
+enum pcie_clk_req {
+	CLK_REQ_DEFAULT,
+	CLK_DISABLE,
+	CLK_REQ0,
+	CLK_REQ1,
+	CLK_REQ2,
+	CLK_REQ3,
+	CLK_REQ4,
+	CLK_REQ5,
+	CLK_REQ6,
+};
+
 struct drivers_amd_opensil_mpio_config {
 	enum mpio_type type;
 	uint8_t start_lane;
@@ -65,7 +69,8 @@ struct drivers_amd_opensil_mpio_config {
 	uint8_t aspm_l1_1 : 1;
 	uint8_t aspm_l1_2 : 1;
 	uint8_t clock_pm : 1;
-	uint8_t bmc : 1;
+	uint8_t sb_link : 1;
+	enum pcie_clk_req clk_req;
 };
 
 #endif /* OPENSIL_PHOENIX_POC_MPIO_CHIP_H */
