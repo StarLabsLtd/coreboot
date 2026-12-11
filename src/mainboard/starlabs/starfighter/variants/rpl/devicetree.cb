@@ -230,8 +230,8 @@ chip soc/intel/alderlake
 						device ref usb2_port4 on end
 					end
 					chip drivers/usb/acpi
-						register "desc"			= ""Internal Webcam""
-						register "group"		= "ACPI_PLD_GROUP(0, 4)"
+						register "desc"			= ""Removable Webcam""
+						register "group"		= "ACPI_PLD_GROUP(0, 7)"
 						device ref usb2_port5 on end
 					end
 					chip drivers/usb/acpi
