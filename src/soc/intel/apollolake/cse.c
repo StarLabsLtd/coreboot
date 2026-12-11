@@ -13,6 +13,7 @@
 #include <soc/iomap.h>
 #include <soc/pcr_ids.h>
 #include <soc/pci_devs.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #define MKHI_GROUP_ID_MCA			0x0a
@@ -52,13 +53,14 @@ static int read_cse_file(const char *path, void *buff, size_t *size,
 		uint32_t offset;
 		uint32_t data_size;
 		uint8_t flags;
-	} __packed msg;
+	} __packed msg = { 0 };
 
 	struct mca_response {
 		struct mkhi_hdr hdr;
 		uint32_t data_size;
 		uint8_t buffer[128];
-	} __packed rmsg;
+	} __packed rmsg = { 0 };
+	const size_t reply_hdr_size = offsetof(struct mca_response, buffer);
 
 	if (sizeof(rmsg.buffer) < *size) {
 		printk(BIOS_ERR, "internal buffer is too small\n");
@@ -83,7 +85,12 @@ static int read_cse_file(const char *path, void *buff, size_t *size,
 		return 0;
 	}
 
-	if (rmsg.data_size > *size) {
+	if (reply_size < reply_hdr_size || !rmsg.hdr.is_resp || rmsg.hdr.result) {
+		printk(BIOS_ERR, "HECI: Read file failed\n");
+		return 0;
+	}
+
+	if (rmsg.data_size > *size || rmsg.data_size > reply_size - reply_hdr_size) {
 		printk(BIOS_ERR, "reply is too large\n");
 		return 0;
 	}
@@ -134,7 +141,8 @@ static void fpf_blown(void *unused)
 			return;
 	}
 
-	if (!read_cse_file(FUSE_LOCK_FILE, &fuse, &sz, 0, READ_FILE_FLAG_HW))
+	if (!read_cse_file(FUSE_LOCK_FILE, &fuse, &sz, 0, READ_FILE_FLAG_HW) ||
+	    sz != sizeof(fuse))
 		return;
 
 	g_fuse_state = fuse == 1 ? FUSE_FLASH_FUSED : FUSE_FLASH_UNFUSED;
@@ -222,5 +230,6 @@ void heci_cse_lockdown(void)
 		heci1_disable();
 }
 
-BOOT_STATE_INIT_ENTRY(BS_DEV_INIT, BS_ON_ENTRY, fpf_blown, NULL);
+/* Runs before platform_lockdown_config() write-protects the BIOS region */
+BOOT_STATE_INIT_ENTRY(BS_DEV_RESOURCES, BS_ON_ENTRY, fpf_blown, NULL);
 BOOT_STATE_INIT_ENTRY(BS_DEV_INIT, BS_ON_EXIT, print_me_fw_version, NULL);

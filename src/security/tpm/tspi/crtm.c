@@ -4,7 +4,6 @@
 #include <fmap.h>
 #include <bootstate.h>
 #include <cbfs.h>
-#include <security/vboot/misc.h>
 #include <symbols.h>
 #include "crtm.h"
 #include <stdio.h>
@@ -259,8 +258,7 @@ static void recover_tpm_log(int is_recovery)
 	void *ram_log;
 
 	/* The retained log already describes the PCRs restored on S3 resume. */
-	if (CONFIG(VBOOT) && vboot_logic_executed() &&
-	    (vboot_get_context()->flags & VB2_CONTEXT_S3_RESUME))
+	if (tspi_resume_retains_measurements())
 		return;
 
 	ram_log = tpm_log_cbmem_init();

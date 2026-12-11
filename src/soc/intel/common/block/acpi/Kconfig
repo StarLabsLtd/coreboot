@@ -124,6 +124,16 @@ config SOC_INTEL_COMMON_ACPI_TIME_ALARM
 	  Preserve an OS-armed Intel WADT wake source across S3/S4 sleep
 	  entry for ACPI Time and Alarm users.
 
+config SOC_INTEL_COMMON_ACPI_TIME_ALARM_WADT_OFFSET
+	hex
+	depends on SOC_INTEL_COMMON_ACPI_TIME_ALARM
+	default 0x0 if SOC_INTEL_COMMON_SKYLAKE_BASE
+	default 0x1800
+	help
+	  Offset of the WADT_AC register from the PMC PWRM base. The DC timer
+	  and the AC and DC expired timer policies follow it. Sunrise Point
+	  places it at 0x0, Cannon Lake and later PCHs at 0x1800.
+
 config SOC_INTEL_COMMON_ACPI_TIME_ALARM_S5
 	bool
 	depends on SOC_INTEL_COMMON_ACPI_TIME_ALARM
