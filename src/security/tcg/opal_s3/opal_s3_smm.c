@@ -295,6 +295,11 @@ static void opal_s3_restore_nvme_bar0_if_needed(pci_devfn_t nvme_dev, u32 saved_
 	if (cur_low != 0xffffffff && cur_base != 0)
 		return;
 
+	/* A 64-bit BAR on a 4 GiB boundary has a zero low dword. */
+	if (cur_low != 0xffffffff && is_saved_64 &&
+	    pci_read_config32(nvme_dev, PCI_BASE_ADDRESS_0 + 4) != 0)
+		return;
+
 	if (!saved_bar0_low || saved_base == 0 || !is_saved_mem)
 		return;
 
