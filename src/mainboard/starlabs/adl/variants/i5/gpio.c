@@ -51,7 +51,7 @@ const struct pad_config gpio_table[] = {
 	PAD_CFG_NF(GPP_H5, NONE, DEEP, NF1), /* Clock */
 
 	/* Keyboard */
-	PAD_CFG_GPI_SMI_LOW(GPP_F15, NONE, DEEP, EDGE_BOTH), /* Detect */
+	PAD_CFG_GPI_SCI_LOW(GPP_F15, NONE, DEEP, EDGE_BOTH), /* Detect */
 
 	/* SSD */
 	PAD_CFG_NF(GPP_D5, NONE, PLTRST, NF1), /* Clock Request 0 */
