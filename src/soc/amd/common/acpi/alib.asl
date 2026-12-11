@@ -8,6 +8,10 @@ External(\_SB.ALIB, MethodObj)
 /* Wrapper method that calls ALIB function 1 to report current AC/DC state. */
 Method (WAL1)
 {
+	If (!CondRefOf (\_SB.ALIB)) {
+		Return
+	}
+
 	/* Send ALIB Function 1 the AC/DC state */
 	Local0 = Buffer (0x03) {}
 	CreateWordField (Local0, 0, F1SZ)
