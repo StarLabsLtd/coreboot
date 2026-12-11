@@ -45,6 +45,9 @@ static void pm_fill_gnvs(struct global_nvs *gnvs, const struct chipset_power_sta
 				break;
 			gpe >>= 1;
 		}
+
+		if (index < end)
+			break;
 	}
 
 	if (index < gpe_reg_count * reg_size)
