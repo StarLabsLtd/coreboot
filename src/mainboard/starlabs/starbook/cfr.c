@@ -9,6 +9,16 @@
 #include <intelblocks/cfr.h>
 #include <common/cfr.h>
 
+void cfr_card_reader_update(struct sm_object *new_obj)
+{
+	/* The card reader shares a hub with the right USB 2.0 port */
+	if (CONFIG(BOARD_STARLABS_STARBOOK_TGL) || CONFIG(BOARD_STARLABS_STARBOOK_ADL) ||
+	    CONFIG(BOARD_STARLABS_STARBOOK_ADL_N) || CONFIG(BOARD_STARLABS_STARBOOK_RPL) ||
+	    CONFIG(BOARD_STARLABS_STARBOOK_MTL))
+		new_obj->sm_bool.ui_helptext =
+			"Enable or disable the built-in card reader and the right USB 2.0 port";
+}
+
 #if CONFIG(SOC_INTEL_COMMON_BLOCK_ASPM)
 #if !CONFIG(BOARD_STARLABS_STARBOOK_RPL_U)
 static const struct pcie_pm_option_names pciexp_wifi_names = {
