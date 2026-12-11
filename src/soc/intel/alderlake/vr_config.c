@@ -572,9 +572,9 @@ void fill_vr_domain_config(FSP_S_CONFIG *s_cfg,
 		/* Exception: following ADL-N SKUs may have different GT TDC based on GT ID */
 		if (mch_id == PCI_DID_INTEL_ADL_N_ID_2 || mch_id == PCI_DID_INTEL_ADL_N_ID_3) {
 			if (gt_id == PCI_DID_INTEL_ADL_N_GT1)
-				s_cfg->TdcCurrentLimit[VR_DOMAIN_GT] = VR_CFG_AMP(20);
+				s_cfg->TdcCurrentLimit[VR_DOMAIN_GT] = VR_CFG_TDC_AMP(20);
 			else if (gt_id == PCI_DID_INTEL_ADL_N_GT2)
-				s_cfg->TdcCurrentLimit[VR_DOMAIN_GT] = VR_CFG_AMP(19);
+				s_cfg->TdcCurrentLimit[VR_DOMAIN_GT] = VR_CFG_TDC_AMP(19);
 		}
 	}
 
