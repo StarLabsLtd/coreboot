@@ -262,9 +262,10 @@ static void opal_s3_arm_for_s3(void)
 	    st->size != sizeof(*st))
 		return;
 
-	if (st->armed_state == OPAL_S3_ARMED_S3)
-		return;
-
+	/*
+	 * Start a new cycle even if the last resume left the state armed: every
+	 * drive lost power again and must be unlocked on the next resume.
+	 */
 	for (size_t i = 0; i < ARRAY_SIZE(st->secret); i++) {
 		if (!st->secret[i].valid)
 			continue;
