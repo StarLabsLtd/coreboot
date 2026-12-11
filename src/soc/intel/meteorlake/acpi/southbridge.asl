@@ -42,6 +42,9 @@
 /* Telemetry 0:0a.0 */
 #include "telemetry.asl"
 
+/* VPU 0:0b.0 */
+#include "vpu.asl"
+
 /* IOE Shared SRAM 0:13.3 */
 #include "ioe_sram.asl"
 
