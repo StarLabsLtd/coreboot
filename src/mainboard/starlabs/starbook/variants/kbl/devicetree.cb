@@ -27,10 +27,10 @@ chip soc/intel/skylake
 	}"
 
 	# Power
-	register "PmConfigSlpS3MinAssert"	= "2"				# 1ms
-	register "PmConfigSlpS4MinAssert"	= "3"				# 3s
-	register "PmConfigSlpSusMinAssert"	= "3"				# 1s
-	register "PmConfigSlpAMinAssert"	= "3"				# 98ms
+	register "PmConfigSlpS3MinAssert"	= "SLP_S3_MIN_ASSERT_1MS"
+	register "PmConfigSlpS4MinAssert"	= "SLP_S4_MIN_ASSERT_3S"
+	register "PmConfigSlpSusMinAssert"	= "SLP_SUS_MIN_ASSERT_1S"
+	register "PmConfigSlpAMinAssert"	= "SLP_A_MIN_ASSERT_98MS"
 
 	# GPE configuration
 	register "gpe0_dw0"			= "GPP_B"
