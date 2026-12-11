@@ -1644,6 +1644,8 @@ void acpigen_write_if_and(uint8_t arg1, uint8_t arg2)
 	acpigen_emit_byte(AND_OP);
 	acpigen_emit_byte(arg1);
 	acpigen_emit_byte(arg2);
+	/* No target, the result is only tested */
+	acpigen_emit_byte(ZERO_OP);
 }
 
 /*
