@@ -177,7 +177,7 @@ const struct pad_config gpio_table[] = {
 	PAD_NC(GPP_E4, DN_20K),
 	PAD_NC(GPP_E5, DN_20K),
 	/* GPP_E6:	SATA2_SSD_DEVSLP	*/
-	PAD_CFG_NF(GPP_E6, NONE, PWROK, NF1),
+	PAD_CFG_NF(GPP_E6, NONE, DEEP, NF1),
 	PAD_NC(GPP_E7, DN_20K),
 	PAD_NC(GPP_E8, DN_20K),
 	/* GPP_E9:	USB2_P1_WP1_OC_N	*/
