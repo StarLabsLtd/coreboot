@@ -4,6 +4,7 @@ chip soc/intel/tigerlake
 	register "enable_c6dram"			= "true"
 	register "CnviBtCore"				= "true"
 	register "CnviBtAudioOffload"			= "true"
+	register "ibecc.mode"				= "IBECC_ALL"
 	register "SaGv"					= "SaGv_Enabled"
 
 	# Serial I/O
