@@ -2,6 +2,7 @@ chip soc/intel/meteorlake
 	# FSP UPDs
 	register "eist_enable"				= "true"
 	register "pch_pm_energy_report_enable"		= "true"
+	register "ibecc.mode"				= "IBECC_MODE_ALL"
 	register "sagv"					= "SAGV_ENABLED"
 
 	# Serial I/O
