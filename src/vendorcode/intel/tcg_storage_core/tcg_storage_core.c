@@ -894,6 +894,11 @@ TcgInitTcgParseStruct (
 
     PacketLength = SwapBytes32 (ParseStruct->CurPacket->LengthBE);
 
+    if (PacketLength > ComPacketLength - sizeof (TCG_PACKET)) {
+      DEBUG ((DEBUG_INFO, "ComPacket %u too small for Packet %u\n", ComPacketLength, PacketLength));
+      return (TcgResultFailureBufferTooSmall);
+    }
+
     if (PacketLength > 0) {
       if (PacketLength < sizeof (TCG_SUB_PACKET)) {
         DEBUG ((DEBUG_INFO, "Packet too small for SubPacket\n"));
@@ -901,6 +906,11 @@ TcgInitTcgParseStruct (
       }
 
       ParseStruct->CurSubPacket = (TCG_SUB_PACKET *)ParseStruct->CurPacket->Payload;
+
+      if (SwapBytes32 (ParseStruct->CurSubPacket->LengthBE) > PacketLength - sizeof (TCG_SUB_PACKET)) {
+        DEBUG ((DEBUG_INFO, "Packet %u too small for SubPacket\n", PacketLength));
+        return (TcgResultFailureBufferTooSmall);
+      }
     }
   }
 
