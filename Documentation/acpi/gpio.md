@@ -137,9 +137,9 @@ for the GPIO.
 	uint64_t gpio_reg_offset = gpio_get_reg_offset(gpio_num);
 
 
-	/* Store (\_SB.GPC0(gpio_reg_offset, Local5) */
+	/* Store (\_SB.GPC0(gpio_reg_offset), Local5) */
 	acpigen_write_store();
-	acpigen_emit_namestring(“\\_SB.GPC0”);
+	acpigen_emit_namestring("\\_SB.GPC0");
 	acpigen_write_integer(gpio_reg_offset);
 	acpigen_emit_byte(LOCAL5_OP);
 
@@ -148,10 +148,14 @@ for the GPIO.
 	 * If (And (Local5, TX_BIT)) Store (One, Local0) Else Store (Zero,
 	 * Local0)
 	 */
-	acpigen_write_if_and(Local5, TX_BIT);
-	acpigen_write_store_args(ONE_OP, LOCAL0_OP);
+	acpigen_write_if();
+	acpigen_emit_byte(AND_OP);
+	acpigen_emit_byte(LOCAL5_OP);
+	acpigen_write_integer(TX_BIT);
+	acpigen_emit_byte(ZERO_OP);
+	acpigen_write_store_ops(ONE_OP, LOCAL0_OP);
 	acpigen_write_else();
-	acpigen_write_store_args(ZERO_OP, LOCAL0_OP);
+	acpigen_write_store_ops(ZERO_OP, LOCAL0_OP);
 	acpigen_pop_len();
 
 	return 0;
