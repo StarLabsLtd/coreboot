@@ -17,8 +17,8 @@
  * @param channel_info: Channel info from FSP HOB.
  * @param meminfo_hob: Overall memory info HOB.
  * @param node: Memory controller node index.
- * @param dram_part_num_ptr: Pointer to the current DRAM part number string.
- * @param dram_part_num_len_ptr: Pointer to the current DRAM part number length.
+ * @param dram_part_num: DRAM part number overridden by the mainboard, or NULL.
+ * @param dram_part_num_len: Length of the overridden DRAM part number.
  * @return 1 if a DIMM was processed (index incremented), 0 otherwise.
  */
 static int fsp_process_dimm_slot(const DIMM_INFO *src_dimm,
@@ -26,11 +26,9 @@ static int fsp_process_dimm_slot(const DIMM_INFO *src_dimm,
 				 const CHANNEL_INFO *channel_info,
 				 const MEMORY_INFO_DATA_HOB *meminfo_hob,
 				 int node,
-				 const char **dram_part_num_ptr,
-				 size_t *dram_part_num_len_ptr)
+				 const char *dram_part_num,
+				 size_t dram_part_num_len)
 {
-	const char *dram_part_num = *dram_part_num_ptr;
-	size_t dram_part_num_len = *dram_part_num_len_ptr;
 	const uint8_t *serial_num;
 	uint8_t mem_profile_number;
 	struct dimm_fill_args fill_args;
@@ -68,10 +66,6 @@ static int fsp_process_dimm_slot(const DIMM_INFO *src_dimm,
 		src_dimm->SpdModuleType,
 		node,
 		meminfo_hob->MaximumMemoryClockSpeed);
-
-	/* Update the pointers in case the DRAM part number was set here */
-	*dram_part_num_ptr = dram_part_num;
-	*dram_part_num_len_ptr = dram_part_num_len;
 
 	return 1;
 }
@@ -126,8 +120,8 @@ void fsp_save_dimm_info(void)
 				dimm += fsp_process_dimm_slot(&channel_info->DimmInfo[index],
 							&mem_info->dimm[dimm],
 							channel_info, meminfo_hob,
-							node, &dram_part_num,
-							&dram_part_num_len);
+							node, dram_part_num,
+							dram_part_num_len);
 		}
 	}
 

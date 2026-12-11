@@ -336,6 +336,9 @@ static void soc_init(void *data)
 	soc_config = &config->power_limits_config;
 	set_power_limits(MOBILE_SKU_PL1_TIME_SEC, soc_config);
 
+	/* Apply the TCC offset again, in case the devicetree was updated */
+	configure_tcc_thermal_target();
+
 	/*
 	* FSP-S routes SCI to IRQ 9. With the help of this function you can
 	* select another IRQ for SCI.

@@ -494,10 +494,12 @@ config IFWI_VERIFIED_BOOT
 config IFWI_MEASURED_BOOT
 	bool
 	default y if BOOT_PROFILE_2
-	depends on TPM && IFWI_IBBM_LOAD
+	depends on TPM_MEASURED_BOOT && IFWI_IBBM_LOAD
 	help
 	  Measuring the IBBL, IBB and TXE using either PTT or a TPM. The IBB is measured
-	  only after it has been loaded into the CSE.
+	  only after it has been loaded into the CSE. The TPM is not set up in the
+	  bootblock, so the measurements are logged and extended into PCR 0 once the
+	  TPM is set up.
 
 config IFWI_STITCH_IMAGE
 	bool "Stitch of complete IFWI image"

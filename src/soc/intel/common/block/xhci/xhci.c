@@ -2,6 +2,7 @@
 
 #include <acpi/acpi_device.h>
 #include <console/console.h>
+#include <cpu/x86/smm.h>
 #include <device/device.h>
 #include <device/mmio.h>
 #include <device/pci.h>
@@ -23,12 +24,19 @@
 static uint8_t *xhci_mem_base(void)
 {
 	uint32_t mem_base = pci_read_config32(PCH_DEV_XHCI, PCI_BASE_ADDRESS_0);
+	uint8_t *ptr;
 
 	/* Check if the controller is disabled or not present */
 	if (mem_base == 0 || mem_base == 0xffffffff)
 		return 0;
 
-	return (uint8_t *)(uintptr_t)(mem_base & ~PCI_BASE_ADDRESS_MEM_ATTR_MASK);
+	ptr = (uint8_t *)(uintptr_t)(mem_base & ~PCI_BASE_ADDRESS_MEM_ATTR_MASK);
+
+	/* Don't let SMM write to SMRAM through a BAR the OS has moved there */
+	if (ENV_SMM && smm_points_to_smram(ptr, XHCI_USBCMD + sizeof(uint32_t)))
+		return 0;
+
+	return ptr;
 }
 
 void xhci_host_reset(void)

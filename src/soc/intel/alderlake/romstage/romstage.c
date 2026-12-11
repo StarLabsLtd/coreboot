@@ -133,10 +133,11 @@ static void save_dimm_info(void)
 
 				/* If there is no DRAM part number overridden by
 				 * mainboard then use original one. */
-				if (!dram_part_num) {
-					dram_part_num_len = sizeof(src_dimm->ModulePartNum);
-					dram_part_num = (const char *)
-								&src_dimm->ModulePartNum[0];
+				const char *part_num = dram_part_num;
+				size_t part_num_len = dram_part_num_len;
+				if (!part_num) {
+					part_num_len = sizeof(src_dimm->ModulePartNum);
+					part_num = (const char *)&src_dimm->ModulePartNum[0];
 				}
 
 				uint8_t memProfNum = meminfo_hob->MemoryProfile;
@@ -150,8 +151,8 @@ static void save_dimm_info(void)
 					src_dimm->RankInDimm,
 					channel_info->ChannelId,
 					src_dimm->DimmId,
-					dram_part_num,
-					dram_part_num_len,
+					part_num,
+					part_num_len,
 					serial_num,
 					meminfo_hob->DataWidth,
 					meminfo_hob->VddVoltage[memProfNum],

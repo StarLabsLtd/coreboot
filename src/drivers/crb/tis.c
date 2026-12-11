@@ -36,9 +36,13 @@ static const char *tis_get_dev_name(struct crb_tpm_info *info)
 static tpm_result_t crb_tpm_sendrecv(const uint8_t *sendbuf, size_t sbuf_size, uint8_t *recvbuf,
 				     size_t *rbuf_len)
 {
-	int len = crb_tpm_process_command(sendbuf, sbuf_size, recvbuf, *rbuf_len);
+	size_t len = crb_tpm_process_command(sendbuf, sbuf_size, recvbuf, *rbuf_len);
 
-	if (len == 0)
+	/*
+	 * crb_tpm_process_command() returns -1 on error, and 1 when the
+	 * response is shorter than 6 bytes. Neither is a response.
+	 */
+	if (len < 6 || len > *rbuf_len)
 		return TPM_CB_FAIL;
 
 	*rbuf_len = len;

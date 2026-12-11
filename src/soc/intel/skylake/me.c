@@ -180,6 +180,15 @@ static const char *const me_progress_bup_values[] = {
 	"M0 kernel load",
 };
 
+static void print_me_value(const char *name, const char *const values[], size_t count,
+			   unsigned int value)
+{
+	if (value < count && values[value])
+		printk(BIOS_DEBUG, "ME: %-24s: %s\n", name, values[value]);
+	else
+		printk(BIOS_DEBUG, "ME: %-24s: Unknown (%u)\n", name, value);
+}
+
 void intel_me_status(void)
 {
 	union me_hfsts1 hfs1;
@@ -234,12 +243,12 @@ void intel_me_status(void)
 	       me_cws_values[hfs1.fields.working_state]);
 	printk(BIOS_DEBUG, "ME: Current Operation State : %s\n",
 	       me_opstate_values[hfs1.fields.operation_state]);
-	printk(BIOS_DEBUG, "ME: Current Operation Mode  : %s\n",
-	       me_opmode_values[hfs1.fields.operation_mode]);
-	printk(BIOS_DEBUG, "ME: Error Code              : %s\n",
-	       me_error_values[hfs1.fields.error_code]);
-	printk(BIOS_DEBUG, "ME: Progress Phase          : %s\n",
-	       me_progress_values[hfs2.fields.progress_code]);
+	print_me_value("Current Operation Mode", me_opmode_values,
+		       ARRAY_SIZE(me_opmode_values), hfs1.fields.operation_mode);
+	print_me_value("Error Code", me_error_values,
+		       ARRAY_SIZE(me_error_values), hfs1.fields.error_code);
+	print_me_value("Progress Phase", me_progress_values,
+		       ARRAY_SIZE(me_progress_values), hfs2.fields.progress_code);
 	printk(BIOS_DEBUG, "ME: Power Management Event  : %s\n",
 	       me_pmevent_values[hfs2.fields.current_pmevent]);
 
