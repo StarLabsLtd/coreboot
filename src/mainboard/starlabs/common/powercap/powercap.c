@@ -225,7 +225,7 @@ void update_power_limits(config_t *cfg)
 
 	for (size_t i = 0; i < limit_count; i++) {
 		struct soc_power_limits_config *entry = &limits[i];
-		uint16_t tdp, pl1, pl2, pl4;
+		uint16_t pl1, pl2, pl4;
 
 		if (profile == PP_CUSTOM && have_bounds) {
 			pl4 = CONFIG(STARLABS_LEGACY_PL4) ? custom_pl4 :
@@ -239,23 +239,22 @@ void update_power_limits(config_t *cfg)
 		pl4 = get_entry_pl4(entry, cpu_tdp);
 		entry->tdp_pl4 = pl4;
 
-		tdp = entry->tdp_pl1_override;
-		if (!tdp)
+		if (!cpu_tdp)
 			continue;
 
 		switch (profile) {
 		case PP_POWER_SAVER:
-			pl1 = get_power_saver_pl1(tdp);
+			pl1 = get_power_saver_pl1(cpu_tdp);
 			break;
 		case PP_BALANCED:
-			pl1 = tdp;
+			pl1 = cpu_tdp;
 			break;
 		case PP_PERFORMANCE:
-			pl1 = get_performance_pl1(tdp);
+			pl1 = get_performance_pl1(cpu_tdp);
 			break;
 		case PP_CUSTOM:
 		default:
-			pl1 = tdp;
+			pl1 = cpu_tdp;
 			break;
 		}
 
