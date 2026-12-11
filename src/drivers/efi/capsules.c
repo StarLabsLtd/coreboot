@@ -389,6 +389,16 @@ static struct block_descr check_capsule_block(struct block_descr first_block,
 		}
 		data_size += capsule_size;
 
+		/*
+		 * Coalesced capsules have to fit in a single buffer below
+		 * 4 GiB. This also bounds the walk if the descriptors form a
+		 * loop, as every capsule adds to the size.
+		 */
+		if (*total_data_size + data_size > 4ULL * GiB) {
+			printk(BIOS_ERR, "capsules: capsules don't fit below 4 GiB.\n");
+			goto error;
+		}
+
 		uint32_t size_left = capsule_hdr->CapsuleImageSize;
 		while (size_left != 0) {
 			/* is_good_block() holds here whether it's the first iteration or
