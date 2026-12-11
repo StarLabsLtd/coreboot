@@ -4,6 +4,7 @@
 #include <console/console.h>
 #include <arch/cpu.h>
 #include <cpu/x86/name.h>
+#include <device/device.h>
 #include <stdio.h>
 
 static int smbios_cpu_vendor(u8 *start)
@@ -104,6 +105,32 @@ static size_t get_number_of_caches(size_t max_logical_cpus_sharing_cache)
 
 #define MAX_CPUS_ENABLED (CONFIG_MAX_CPUS > 0xff ? 0xff : CONFIG_MAX_CPUS)
 
+static bool cpu_is_hybrid(void)
+{
+	return cpuid_get_max_func() >= 7 && (cpuid_ext(7, 0).edx & BIT(15));
+}
+
+/*
+ * On a hybrid CPU only some cores have SMT, so the core count can't be
+ * worked out from the SMT width of the boot CPU. Count the enabled CPUs
+ * that are the first thread of their core instead. Return 0 if not every
+ * logical CPU of the package was brought up.
+ */
+static unsigned int hybrid_core_count(unsigned int threads)
+{
+	unsigned int cpus = 0, cores = 0;
+
+	for (struct device *cpu = all_devices; cpu; cpu = cpu->next) {
+		if (!is_enabled_cpu(cpu))
+			continue;
+		cpus++;
+		if (cpu->path.apic.thread_id == 0)
+			cores++;
+	}
+
+	return cpus == threads ? cores : 0;
+}
+
 int smbios_write_type4(unsigned long *current, int handle)
 {
 	unsigned int cpu_voltage;
@@ -156,6 +183,11 @@ int smbios_write_type4(unsigned long *current, int handle)
 			leaf_b_threads = 1;
 
 		t->core_count2 = leaf_b_cores / leaf_b_threads;
+		if (cpu_is_hybrid()) {
+			unsigned int cores = hybrid_core_count(leaf_b_cores);
+			if (cores)
+				t->core_count2 = cores;
+		}
 		t->core_count = t->core_count2 > 0xff ? 0xff : t->core_count2;
 		t->thread_count2 = leaf_b_cores;
 		t->thread_count = t->thread_count2 > 0xff ? 0xff : t->thread_count2;
