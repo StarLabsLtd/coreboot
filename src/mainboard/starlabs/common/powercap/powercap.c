@@ -2,6 +2,8 @@
 
 #include <commonlib/bsd/clamp.h>
 #include <commonlib/helpers.h>
+#include <cpu/x86/msr.h>
+#include <intelblocks/msr.h>
 #include <intelblocks/power_limit.h>
 #include <option.h>
 #include <types.h>
@@ -107,15 +109,8 @@ static uint32_t get_power_profile_pl4(const config_t *cfg, uint32_t tdp)
 
 static uint32_t get_tj_max(void)
 {
-#if CONFIG(BOARD_STARLABS_LITE_GLK) || CONFIG(BOARD_STARLABS_LITE_GLKR)
-	return 100;
-#elif CONFIG(BOARD_STARLABS_BYTE_ADL) || CONFIG(BOARD_STARLABS_BYTE_TWL) || \
-	CONFIG(BOARD_STARLABS_LITE_ADL) || CONFIG(BOARD_STARLABS_STARBOOK_ADL_N) || \
-	CONFIG(BOARD_STARLABS_ADL_HORIZON)
-	return 105;
-#else
-	return 110;
-#endif
+	/* MSR_TEMPERATURE_TARGET[23:16] holds the CPU's TjMax in degrees C. */
+	return (rdmsr(MSR_TEMPERATURE_TARGET).lo >> 16) & 0xff;
 }
 
 static uint32_t tcc_temp_to_offset(uint32_t tj_max, uint32_t temp)
