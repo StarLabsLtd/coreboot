@@ -49,7 +49,7 @@ bool load_ibb(uint32_t ibb_dest, uint32_t ibb_size)
 		((PCI_DID_INTEL_APL_CSE0 << 16) | PCI_VID_INTEL)) &&
 	    (pci_read_config32(PCH_DEV_CSE, 0) !=
 		((PCI_DID_INTEL_GLK_CSE0 << 16) | PCI_VID_INTEL)))
-		return -1;
+		return false;
 
 	/* Request data from CSE */
 	pci_write_config32(PCH_DEV_CSE, HOST2CSE, host_to_cse);
@@ -134,5 +134,5 @@ bool load_ibb(uint32_t ibb_dest, uint32_t ibb_size)
 	/* Clear MCA in BANK4 caused by the Clflush */
 	clear_mca_bank4();
 
-	return 0;
+	return true;
 }
