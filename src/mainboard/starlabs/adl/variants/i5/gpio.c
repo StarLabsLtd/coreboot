@@ -64,7 +64,7 @@ const struct pad_config gpio_table[] = {
 	PAD_CFG_NF(GPP_F2, NONE, PLTRST, NF1),   /* RGI Data */
 	PAD_CFG_NF(GPP_F3, UP_20K, PLTRST, NF1), /* RGI Response */
 	PAD_CFG_NF(GPP_F4, NONE, PLTRST, NF1),   /* RF Reset */
-	PAD_CFG_NF(GPP_F5, NONE, PLTRST, NF2),   /* Modem Clock Request */
+	PAD_CFG_NF(GPP_F5, NONE, PLTRST, NF3),   /* CNVi Clock Request */
 	PAD_CFG_GPO(GPP_E3, 1, PLTRST),          /* WiFi RF Kill */
 	PAD_CFG_GPO(GPP_A13, 1, PLTRST),         /* Bluetooth RF Kill */
 

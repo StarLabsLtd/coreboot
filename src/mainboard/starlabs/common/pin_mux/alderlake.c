@@ -20,5 +20,5 @@ void configure_pin_mux(FSP_S_CONFIG *supd)
 	supd->IshGpGpioPinMuxing[6] = 0x4907ac0c;
 	supd->IshGpGpioPinMuxing[7] = 0x5900ae0f;
 	supd->CnviRfResetPinMux = 0x194ce404;
-	supd->CnviClkreqPinMux = 0x294ce605;
+	supd->CnviClkreqPinMux = 0x394ce605;
 }
