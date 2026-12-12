@@ -24,6 +24,8 @@
 
 #define OPAL_S3_UNLOCK_RETRY_DELAY_MS   50
 #define OPAL_S3_UNLOCK_RETRIES          10
+/* Unlock requests accepted per sleep cycle before the state is disarmed. */
+#define OPAL_S3_MAX_UNLOCK_CALLS        4
 
 #define OPAL_S3_STATE_SIGNATURE 0x33534c4f /* "OLS3" */
 #define OPAL_S3_STATE_VERSION   0x0001
@@ -60,7 +62,7 @@ struct __packed opal_s3_state {
 	u16 size;
 
 	u8 armed_state;
-	u8 reserved0;
+	u8 unlock_calls;
 	u16 reserved1;
 
 	u32 sleep_cycle;
@@ -277,6 +279,7 @@ static void opal_s3_arm_for_s3(void)
 
 	st->sleep_cycle++;
 	st->armed_cycle = st->sleep_cycle;
+	st->unlock_calls = 0;
 	st->armed_state = OPAL_S3_ARMED_S3;
 }
 
@@ -328,6 +331,13 @@ static u32 opal_s3_unlock_if_armed(void)
 		printk(BIOS_ERR, "OPAL: unlock rejected (invalid sequence)\n");
 		opal_s3_clear_secret();
 		return 0x12;
+	}
+
+	if (++st->unlock_calls > OPAL_S3_MAX_UNLOCK_CALLS) {
+		printk(BIOS_ERR, "OPAL: unlock rejected (too many requests)\n");
+		st->armed_state = OPAL_S3_ARMED_NONE;
+		st->armed_cycle = 0;
+		return 0x13;
 	}
 
 	smm_get_opal_s3_scratch_buffer(&scratch_base, &scratch_size);

@@ -57,14 +57,19 @@ enum cb_err efi_option_set_uint(const char *name, uint32_t value)
 	return efi_fv_set_option(&rdev, &EficorebootNvDataGuid, name, &var, sizeof(var));
 }
 
+unsigned int __weak efi_option_board_value(const char *name, unsigned int value)
+{
+	return value;
+}
+
 unsigned int get_uint_option(const char *name, const unsigned int fallback)
 {
 	uint32_t value;
 
 	if (efi_option_get_uint(name, &value) != CB_SUCCESS)
-		return fallback;
+		value = fallback;
 
-	return value;
+	return efi_option_board_value(name, value);
 }
 
 enum cb_err set_uint_option(const char *name, unsigned int value)

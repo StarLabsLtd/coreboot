@@ -106,8 +106,8 @@ const struct pad_config gpio_table[] = {
 	PAD_CFG_NF(GPP_C7, NONE, DEEP, NF1),				/* SML Data */
 
 	/* Retimer */
-	PAD_CFG_NF(GPP_E18, NONE, DEEP, NF2),				/* TBT0 TXD */
-	PAD_CFG_NF(GPP_E19, NONE, DEEP, NF2),				/* TBT0 RXD */
+	PAD_CFG_NF(GPP_E18, NONE, DEEP, NF4),				/* TBT0 TXD */
+	PAD_CFG_NF(GPP_E19, NONE, DEEP, NF4),				/* TBT0 RXD */
 	PAD_CFG_NF(GPP_E20, NONE, DEEP, NF4),				/* TBT1 TXD */
 	PAD_CFG_NF(GPP_E21, NONE, DEEP, NF4),				/* TBT1 RXD */
 	PAD_CFG_GPO(GPP_E4, 0, DEEP),					/* Force Power */

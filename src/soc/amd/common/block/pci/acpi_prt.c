@@ -7,6 +7,8 @@
 #include <arch/ioapic.h>
 #include <device/device.h>
 #include <device/pci_def.h>
+#include <device/pci_ops.h>
+#include <types.h>
 
 /* GNB IO-APIC is located after the FCH IO-APIC */
 #define FCH_IOAPIC_INTERRUPTS	24
@@ -164,14 +166,48 @@ void acpigen_write_pci_GNB_PRT(const struct device *dev)
 	acpigen_pop_len(); /* Method */
 }
 
-/* Counts table rows with a valid bridge_irq; used only for Package() element count. */
+static u8 root_port_int_pin(const struct pci_routing_info *entry)
+{
+	if (entry->bridge_irq == UINT8_MAX)
+		return 0;
+
+	return pci_s_read_config8(PCI_DEV(0, PCI_SLOT(entry->devfn), PCI_FUNC(entry->devfn)),
+				  PCI_INTERRUPT_PIN);
+}
+
+/*
+ * A _PRT entry is keyed by slot and pin only, so root ports sharing a slot
+ * must not each add an INTA entry. Use the pin the root port reports, skip
+ * ports without one, and only emit the first row for each slot and pin.
+ */
+static bool root_prt_pin(const struct pci_routing_info *routing_table, size_t i,
+			 unsigned int *pin)
+{
+	const u8 int_pin = root_port_int_pin(&routing_table[i]);
+
+	if (int_pin < 1 || int_pin > 4)
+		return false;
+
+	for (size_t j = 0; j < i; ++j) {
+		if (PCI_SLOT(routing_table[j].devfn) == PCI_SLOT(routing_table[i].devfn) &&
+		    root_port_int_pin(&routing_table[j]) == int_pin)
+			return false;
+	}
+
+	*pin = int_pin - 1;
+	return true;
+}
+
+/* Counts the root _PRT entries; used only for Package() element count. */
 static size_t count_pci_root_prt_entries(const struct pci_routing_info *routing_table,
 					 size_t routing_table_entries)
 {
 	size_t entries = 0;
 
 	for (size_t i = 0; i < routing_table_entries; ++i) {
-		if (routing_table[i].bridge_irq != UINT8_MAX)
+		unsigned int pin;
+
+		if (root_prt_pin(routing_table, i, &pin))
 			entries++;
 	}
 
@@ -179,8 +215,8 @@ static size_t count_pci_root_prt_entries(const struct pci_routing_info *routing_
 }
 
 /*
- * Return payload for the PICM branch: one Package per root-port devfn using GSIs:
- *     Package (0xNN)                  // NN = number of root ports
+ * Return payload for the PICM branch: one Package per root-port slot and pin using GSIs:
+ *     Package (0xNN)                  // NN = number of root-port slot and pin pairs
  *     {
  *         Package (0x04)
  *         {
@@ -197,22 +233,23 @@ static void acpigen_write_root_PRT_GSI(const struct pci_routing_info *routing_ta
 {
 	acpigen_write_package(prt_entries); /* Package - APIC Routing */
 	for (size_t i = 0; i < routing_table_entries; ++i) {
-		if (routing_table[i].bridge_irq == UINT8_MAX)
+		unsigned int pin;
+
+		if (!root_prt_pin(routing_table, i, &pin))
 			continue;
 
 		/*
 		 * The HOB's bridge_irq/map byte is not an OS-visible APIC GSI here.
 		 * Route the root port's own INTx through its GNB group/swizzle instead.
 		 */
-		acpigen_write_PRT_GSI_entry(PCI_SLOT(routing_table[i].devfn),
-					    0, /* root port interrupt pin A */
-					    GNB_GSI_BASE + pci_calculate_irq(&routing_table[i], 0));
+		acpigen_write_PRT_GSI_entry(PCI_SLOT(routing_table[i].devfn), pin,
+					    GNB_GSI_BASE + pci_calculate_irq(&routing_table[i], pin));
 	}
 	acpigen_pop_len(); /* Package - APIC Routing */
 }
 
 /*
- * Return payload for the PIC branch: one Package per root-port devfn using link objects:
+ * Return payload for the PIC branch: one Package per root-port slot and pin using link objects:
  *     Package (0xNN)
  *     {
  *         Package (0x04)
@@ -233,15 +270,15 @@ static void acpigen_write_root_PRT_PIC(const struct pci_routing_info *routing_ta
 
 	acpigen_write_package(prt_entries); /* Package - PIC Routing */
 	for (size_t i = 0; i < routing_table_entries; ++i) {
-		if (routing_table[i].bridge_irq == UINT8_MAX)
+		unsigned int pin;
+
+		if (!root_prt_pin(routing_table, i, &pin))
 			continue;
 
-		irq = pci_calculate_irq(&routing_table[i], 0);
+		irq = pci_calculate_irq(&routing_table[i], pin);
 		link_template[8] = 'A' + (irq % 8);
-		acpigen_write_PRT_source_entry(PCI_SLOT(routing_table[i].devfn),
-					       0, /* root port interrupt pin A */
-					       link_template,
-					       0);
+		acpigen_write_PRT_source_entry(PCI_SLOT(routing_table[i].devfn), pin,
+					       link_template, 0);
 	}
 	acpigen_pop_len(); /* Package - PIC Routing */
 }

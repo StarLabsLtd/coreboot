@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 
 #include <bootblock_common.h>
+#include <commonlib/helpers.h>
+#include <console/console.h>
 #include <cpu/x86/pae.h>
 #include <device/pci.h>
 #include <device/pci_ops.h>
@@ -15,6 +17,7 @@
 #include <intelblocks/pmclib.h>
 #include <intelblocks/tco.h>
 #include <intelblocks/uart.h>
+#include <program_loading.h>
 #include <soc/iomap.h>
 #include <soc/cpu.h>
 #include <soc/loader.h>
@@ -26,6 +29,7 @@
 #include <soc/pm.h>
 #include <spi-generic.h>
 #include <static.h>
+#include <string.h>
 
 static const struct pad_config tpm_spi_configs[] = {
 #if CONFIG(SOC_INTEL_GEMINILAKE)
@@ -40,6 +44,38 @@ static void tpm_enable(void)
 	/* Configure gpios */
 	gpio_configure_pads(tpm_spi_configs, ARRAY_SIZE(tpm_spi_configs));
 }
+
+/*
+ * Without vboot the IBB is romstage. The CSE loads and checks it, but the
+ * bootblock then loads romstage again from CBFS over it. Keep the CSE copy in
+ * the CAR area FSP-M is only loaded into later, and check that the romstage
+ * about to run matches it.
+ */
+#define IBB_CHECK (CONFIG(IFWI_IBBM_LOAD) && !CONFIG(VBOOT))
+#define IBB_COPY_ADDR CONFIG_FSP_M_ADDR
+
+#if IBB_CHECK
+_Static_assert(IBB_COPY_ADDR >= CONFIG_IBBM_ROM_ADDR + CONFIG_IBBM_ROM_SIZE ||
+	       IBB_COPY_ADDR + CONFIG_IBBM_ROM_SIZE <= CONFIG_IBBM_ROM_ADDR,
+	       "IBB copy overlaps romstage");
+_Static_assert(IBB_COPY_ADDR + CONFIG_IBBM_ROM_SIZE <=
+	       CONFIG_DCACHE_RAM_BASE + CONFIG_DCACHE_RAM_SIZE,
+	       "IBB copy is outside CAR");
+
+static bool ibb_loaded;
+
+void platform_prog_run(struct prog *prog)
+{
+	if (!ibb_loaded || prog_type(prog) != PROG_ROMSTAGE)
+		return;
+
+	/* The IBB is the loaded image: the stage's data, then its zeroed bss. */
+	if (prog_start(prog) != (void *)CONFIG_IBBM_ROM_ADDR ||
+	    memcmp(prog_start(prog), (void *)IBB_COPY_ADDR,
+		   MIN(prog_size(prog), CONFIG_IBBM_ROM_SIZE)))
+		die("Romstage does not match the IBB loaded by the CSE\n");
+}
+#endif
 
 asmlinkage void bootblock_c_entry(uint64_t base_timestamp)
 {
@@ -68,7 +104,11 @@ asmlinkage void bootblock_c_entry(uint64_t base_timestamp)
 	enable_rtc_upper_bank();
 
 	if (CONFIG(IFWI_IBBM_LOAD)) {
+#if IBB_CHECK
+		ibb_loaded = load_ibb(IBB_COPY_ADDR, CONFIG_IBBM_ROM_SIZE);
+#else
 		load_ibb(CONFIG_IBBM_ROM_ADDR, CONFIG_IBBM_ROM_SIZE);
+#endif
 		flush_l1d_to_l2();
 	}
 

@@ -9,4 +9,10 @@ enum cb_err efi_option_get_uint(const char *name, uint32_t *value);
 enum cb_err efi_option_set_uint(const char *name, uint32_t value);
 enum cb_err efi_option_initialize_store(void);
 
+/*
+ * Lets the mainboard replace the value get_uint_option() returns, for example
+ * to keep an option's cold boot value on S3 resume. The default returns value.
+ */
+unsigned int efi_option_board_value(const char *name, unsigned int value);
+
 #endif /* DRIVERS_EFI_OPTION_H */

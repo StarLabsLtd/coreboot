@@ -211,9 +211,10 @@ endif
 $(objcbfs)/ibbl.rom: $(objcbfs)/bootblock.bin
 	cp $(objcbfs)/bootblock.bin $@
 
+# The IBBM is the stage as it is loaded: its segment, then zeroes for the bss.
 $(objcbfs)/ibbm.rom: $(objcbfs)/$(call strip_quotes,$(CONFIG_IBBM_ROM_COMPONENT))
-	dd if=$(objcbfs)/$(call strip_quotes,$(CONFIG_IBBM_ROM_COMPONENT)) \
-		of=$@ skip=96 bs=1 count=$(call _toint,$(CONFIG_IBBM_ROM_SIZE))
+	$(OBJCOPY_romstage) -O binary $< $@
+	truncate -s $(call _toint,$(CONFIG_IBBM_ROM_SIZE)) $@
 
 obb-deps-$(CONFIG_VBOOT) := $(obj)/gbb.region $(obj)/fwid.region
 $(objcbfs)/obb.rom: $(CBFSTOOL) $(obj)/coreboot.rom $(obb-deps-y)
