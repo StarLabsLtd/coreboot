@@ -15,7 +15,7 @@ void mainboard_memory_init_params(FSPM_UPD *mupd)
 	memcpy(&mem_cfg->RcompResistor, rcomp_resistor, sizeof(rcomp_resistor));
 	memcpy(&mem_cfg->RcompTarget, rcomp_target, sizeof(rcomp_target));
 
-	mem_cfg->MemorySpdPtr00 = spd_cbfs_map(6);
+	mem_cfg->MemorySpdPtr00 = spd_cbfs_map(0);
 	mem_cfg->MemorySpdPtr10 = mem_cfg->MemorySpdPtr00;
 	mem_cfg->MemorySpdDataLen = CONFIG_DIMM_SPD_SIZE;
 
