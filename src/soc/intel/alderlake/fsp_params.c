@@ -655,9 +655,11 @@ static void fill_fsps_tcss_params(FSP_S_CONFIG *s_cfg,
 	/*
 	 * Set FSPS UPD ITbtConnectTopologyTimeoutInMs with value 0. FSP will
 	 * evaluate this UPD value and skip sending command. There will be no
-	 * delay for command completion.
+	 * delay for command completion. The firmware connection manager needs
+	 * the command, so keep the FSP default timeout for it.
 	 */
-	s_cfg->ITbtConnectTopologyTimeoutInMs = 0;
+	if (CONFIG(SOFTWARE_CONNECTION_MANAGER))
+		s_cfg->ITbtConnectTopologyTimeoutInMs = 0;
 
 	/* D3Hot and D3Cold for TCSS */
 	s_cfg->D3HotEnable = !config->tcss_d3_hot_disable;
