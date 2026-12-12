@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 
+#include <option.h>
 #include <soc/romstage.h>
 #include <spd_bin.h>
 #include <string.h>
@@ -17,4 +18,8 @@ void mainboard_memory_init_params(FSPM_UPD *mupd)
 	mem_cfg->MemorySpdPtr00 = spd_cbfs_map(6);
 	mem_cfg->MemorySpdPtr10 = mem_cfg->MemorySpdPtr00;
 	mem_cfg->MemorySpdDataLen = CONFIG_DIMM_SPD_SIZE;
+
+	/* Enable/Disable WiFi (RP06) based on CMOS settings */
+	if (get_uint_option_checked("wifi", 1, OPTION_BOOL) == 0)
+		mem_cfg->PcieRpEnableMask &= ~(1 << 5);
 }
