@@ -1460,6 +1460,12 @@ static void write_efi_option_methods(void)
 	acpigen_write_name_integer("EOKS", STARLABS_EFIOPT_ID_KBL_STATE);
 	acpigen_write_mutex("EOMX", 0);
 
+	/* EC option values held in RAM across S3, so S3 entry does not write flash. */
+	acpigen_write_name_integer("S3TP", 0);
+	acpigen_write_name_integer("S3FL", 0);
+	acpigen_write_name_integer("S3KS", 0);
+	acpigen_write_name_integer("S3KB", 0);
+
 	/* Read the requested option. Return 0xffffffff on timeout. */
 	acpigen_write_method_serialized("EOGT", 1);
 	{
@@ -1500,7 +1506,19 @@ static void write_efi_option_methods(void)
 	acpigen_write_method_end();
 }
 
-static void write_efi_option_suspend(void)
+static void write_efi_option_save_ec_read(const char *option, const char *s3_name,
+					  const char *field, bool s3)
+{
+	if (s3) {
+		acpigen_emit_byte(STORE_OP);
+		write_ec_read_path(field);
+		acpigen_emit_namestring(s3_name);
+	} else {
+		write_efi_option_set_ec_read(option, field);
+	}
+}
+
+static void write_efi_option_suspend(bool s3)
 {
 	acpigen_emit_byte(STORE_OP);
 	write_ec_read_path(EC_ACPI_FIELD("TPLE"));
@@ -1510,12 +1528,16 @@ static void write_efi_option_suspend(void)
 		acpigen_write_store_int_to_op(0, LOCAL0_OP);
 	}
 	acpigen_write_if_end();
-	write_method_call("EOSV");
-	acpigen_emit_namestring("EOTP");
-	acpigen_emit_byte(LOCAL0_OP);
-	write_efi_option_set_ec_read("EOFL", EC_ACPI_FIELD("FLKE"));
-	write_efi_option_set_ec_read("EOKS", EC_ACPI_FIELD("KLSE"));
-	write_efi_option_set_ec_read("EOKB", EC_ACPI_FIELD("KLBE"));
+	if (s3) {
+		acpigen_write_store_op_to_namestr(LOCAL0_OP, "S3TP");
+	} else {
+		write_method_call("EOSV");
+		acpigen_emit_namestring("EOTP");
+		acpigen_emit_byte(LOCAL0_OP);
+	}
+	write_efi_option_save_ec_read("EOFL", "S3FL", EC_ACPI_FIELD("FLKE"), s3);
+	write_efi_option_save_ec_read("EOKS", "S3KS", EC_ACPI_FIELD("KLSE"), s3);
+	write_efi_option_save_ec_read("EOKB", "S3KB", EC_ACPI_FIELD("KLBE"), s3);
 }
 
 static void write_efi_option_restore_integer(const char *field, uint64_t valid_value)
@@ -1531,27 +1553,35 @@ static void write_efi_option_restore_integer(const char *field, uint64_t valid_v
 	acpigen_write_if_end();
 }
 
-static void write_efi_option_resume(void)
+static void write_efi_option_value(const char *option, const char *s3_name, bool s3)
+{
+	if (s3)
+		acpigen_emit_namestring(s3_name);
+	else
+		write_efi_option_get(option);
+}
+
+static void write_efi_option_resume(bool s3)
 {
 	static const uint8_t brightness_values[] = {0xdd, 0xcc, 0xbb, 0xaa};
 
 	acpigen_emit_byte(STORE_OP);
-	write_efi_option_get("EOTP");
+	write_efi_option_value("EOTP", "S3TP", s3);
 	acpigen_emit_byte(LOCAL0_OP);
 	write_efi_option_restore_integer(EC_ACPI_FIELD("TPLE"), 0x22);
 
 	write_method_call(EC_ACPI_METHOD("ECWR"));
-	write_efi_option_get("EOFL");
+	write_efi_option_value("EOFL", "S3FL", s3);
 	acpigen_emit_byte(REF_OF_OP);
 	acpigen_emit_namestring(EC_ACPI_FIELD("FLKE"));
 
 	acpigen_emit_byte(STORE_OP);
-	write_efi_option_get("EOKS");
+	write_efi_option_value("EOKS", "S3KS", s3);
 	acpigen_emit_byte(LOCAL0_OP);
 	write_efi_option_restore_integer(EC_ACPI_FIELD("KLSE"), 0xdd);
 
 	acpigen_emit_byte(STORE_OP);
-	write_efi_option_get("EOKB");
+	write_efi_option_value("EOKB", "S3KB", s3);
 	acpigen_emit_byte(LOCAL0_OP);
 	for (size_t i = 0; i < ARRAY_SIZE(brightness_values); i++) {
 		acpigen_write_if_lequal_op_int(LOCAL0_OP, brightness_values[i]);
@@ -1569,11 +1599,22 @@ static void write_sleep_methods(void)
 	write_efi_option_methods();
 #endif
 
-/* With EFI option SMI enabled, RPTS saves EC options and RWAK restores them. */
+/*
+ * With EFI option SMI enabled, RPTS saves EC options and RWAK restores them.
+ * Across S3 they are kept in RAM; other sleep states save them to flash.
+ */
 	acpigen_write_method_serialized("RPTS", 1);
 	{
 #if CONFIG(STARLABS_ACPI_EFI_OPTION_SMI)
-		write_efi_option_suspend();
+		acpigen_write_if_lequal_op_int(ARG0_OP, 3);
+		{
+			write_efi_option_suspend(true);
+		}
+		acpigen_write_else();
+		{
+			write_efi_option_suspend(false);
+		}
+		acpigen_write_if_end();
 #endif
 		write_ec_write_integer(0, EC_ACPI_FIELD("OSFG"));
 		acpigen_write_return_op(ARG0_OP);
@@ -1584,7 +1625,15 @@ static void write_sleep_methods(void)
 	{
 		write_ec_write_integer(1, EC_ACPI_FIELD("OSFG"));
 #if CONFIG(STARLABS_ACPI_EFI_OPTION_SMI)
-		write_efi_option_resume();
+		acpigen_write_if_lequal_op_int(ARG0_OP, 3);
+		{
+			write_efi_option_resume(true);
+		}
+		acpigen_write_else();
+		{
+			write_efi_option_resume(false);
+		}
+		acpigen_write_if_end();
 #endif
 		acpigen_write_return_op(ARG0_OP);
 	}
