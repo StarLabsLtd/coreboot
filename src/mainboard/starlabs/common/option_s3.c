@@ -22,6 +22,7 @@ static const struct {
 } s3_options[] = {
 	{ "hyper_threading",	BIT(0) },
 	{ "ibecc_enable",	BIT(1) },
+	{ "hda_subsystem_id",	BIT(2) },
 };
 
 unsigned int efi_option_board_value(const char *name, unsigned int value)
