@@ -65,6 +65,7 @@ static struct sm_obj_form performance_group = {
 };
 
 static const struct sm_object lite_s0ix_enable = SM_DECLARE_BOOL({
+	.flags		= CFR_OPTFLAG_RUNTIME,
 	.opt_name	= "s0ix_enable",
 	.ui_name	= "Modern Standby (S0ix)",
 	.ui_helptext	= "Enabled: Use S0ix for device sleep.\n"
