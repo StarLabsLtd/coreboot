@@ -6,6 +6,7 @@
 #include <bootmode.h>
 #include <ec/google/chromeec/ec.h>
 #include <fmap.h>
+#include <security/lockdown/lockdown.h>
 #include <security/tpm/tspi/crtm.h>
 #include <security/tpm/tss/vendor/cr50/cr50.h>
 #include <security/tpm/tss_errors.h>
@@ -15,6 +16,7 @@
 #include <string.h>
 #include <timestamp.h>
 #include <vb2_api.h>
+#include <2misc.h>
 #include <boot_device.h>
 
 #include "antirollback.h"
@@ -355,6 +357,17 @@ void verstage_main(void)
 			goto verstage_main_exit;
 		}
 		vboot_save_and_reboot(ctx, rv);
+	}
+
+	/*
+	 * Owners who unlock the boot media may install older signed firmware.
+	 * Check this boot against version 0. After a successful boot of the
+	 * same slot, vboot's roll-forward stores the running version, which
+	 * also lowers the TPM value after a downgrade.
+	 */
+	if (CONFIG(VBOOT_ALLOW_ROLLBACK_WHEN_UNLOCKED) && !boot_media_lock_requested()) {
+		printk(BIOS_WARNING, "bios_lock is disabled, allowing firmware rollback\n");
+		vb2_get_sd(ctx)->fw_version_secdata = 0;
 	}
 
 	/* Determine which firmware slot to boot (based on NVRAM) */
