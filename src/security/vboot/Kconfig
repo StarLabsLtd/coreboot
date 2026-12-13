@@ -58,6 +58,15 @@ config VBOOT_CBFS_INTEGRATION
 	  It also requires CBFS_VERIFICATION to be enabled, so that CBFS files
 	  contents are correctly verified.
 
+config VBOOT_ALLOW_ROLLBACK_WHEN_UNLOCKED
+	bool
+	depends on BOOTMEDIA_LOCK_FOLLOW_BIOS_LOCK
+	help
+	  While the boot media is left unlocked because bios_lock is off,
+	  verify RW firmware against rollback version 0, so older signed
+	  firmware can be installed. After a successful boot, the stored
+	  version follows the running firmware, up or down.
+
 config VBOOT_PRESERVE_FALLBACK_ROLLBACK_FLOOR
 	bool
 	depends on VBOOT_SLOTS_RW_AB && !VBOOT_CBFS_INTEGRATION
