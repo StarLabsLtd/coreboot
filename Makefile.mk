@@ -16,6 +16,8 @@ CONFIG_OVERRIDE_DEVICETREE:=$(call strip_quotes, $(CONFIG_OVERRIDE_DEVICETREE))
 CONFIG_CHIPSET_DEVICETREE:=$(call strip_quotes, $(CONFIG_CHIPSET_DEVICETREE))
 CONFIG_MEMLAYOUT_LD_FILE:=$(call strip_quotes, $(CONFIG_MEMLAYOUT_LD_FILE))
 
+include $(top)/src/drivers/efi/capsule.mk
+
 #######################################################################
 # misleadingly named, this is the coreboot version
 ifeq ($(KERNELVERSION),)
@@ -1294,7 +1296,7 @@ $(obj)/fmap.fmd: $(top)/Makefile.mk $(obj)/config.h
 endif # ifeq ($(CONFIG_ARCH_X86),y)
 
 else # ifeq ($(CONFIG_FMDFILE),)
-$(obj)/fmap.fmd: $(CONFIG_FMDFILE) $(obj)/config.h
+$(obj)/fmap.fmd: $(CONFIG_FMDFILE) $(obj)/config.h $(efi-capsule-makefiles)
 	$(HOSTCC) $(PREPROCESS_ONLY) -include $(obj)/config.h $< -o $@.pre
 	mv $@.pre $@
 endif # ifeq ($(CONFIG_FMDFILE),)
