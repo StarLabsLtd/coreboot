@@ -136,6 +136,13 @@ config BOOTMEDIA_SMM_BWP_RUNTIME_OPTION
 	  via the option API. BOOTMEDIA_SMM_BWP is used only as the default for that option
 	  (so the protection can default off and still be enabled at runtime).
 
+config BOOTMEDIA_LOCK_FOLLOW_BIOS_LOCK
+	bool
+	depends on BOOTMEDIA_SMM_BWP_RUNTIME_OPTION
+	help
+	  Skip the boot-media lock when the runtime "bios_lock" option is
+	  disabled, so the owner can rewrite the protected regions.
+
 choice
 	prompt "SPI Flash write protection duration"
 	default BOOTMEDIA_SPI_LOCK_REBOOT
