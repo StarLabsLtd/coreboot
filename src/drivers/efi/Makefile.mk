@@ -18,3 +18,6 @@ ramstage-$(CONFIG_USE_UEFI_VARIABLE_STORE)	+= option.c
 smm-$(CONFIG_USE_UEFI_VARIABLE_STORE)	+= option.c
 
 ramstage-$(CONFIG_DRIVERS_EFI_FW_INFO)	+= info.c
+
+$(obj)/ramstage/drivers/efi/info.o: private CPPFLAGS_ramstage += -DEFI_MAIN_FW_GUID='"$(EFI_MAIN_FW_GUID)"'
+$(obj)/ramstage/drivers/efi/info.o: $(efi-capsule-makefiles)
