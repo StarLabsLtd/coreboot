@@ -43,9 +43,9 @@ void lb_efi_fw_info(struct lb_header *header)
 	uint32_t fw_version;
 	uint32_t lsv;
 
-	if (parse_uuid(guid, CONFIG_DRIVERS_EFI_MAIN_FW_GUID)) {
+	if (parse_uuid(guid, EFI_MAIN_FW_GUID)) {
 		printk(BIOS_ERR, "%s(): failed to parse firmware's GUID: '%s'\n", __func__,
-		       CONFIG_DRIVERS_EFI_MAIN_FW_GUID);
+		       EFI_MAIN_FW_GUID);
 		return;
 	}
 
