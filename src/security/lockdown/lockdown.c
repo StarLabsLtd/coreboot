@@ -5,6 +5,7 @@
 #include <console/console.h>
 #include <bootstate.h>
 #include <fmap.h>
+#include <security/lockdown/lockdown.h>
 
 /*
  * Enables read- /write protection of the bootmedia.
@@ -14,6 +15,11 @@ void boot_device_security_lockdown(void)
 	const struct region_device *rdev = NULL;
 	struct region_device dev;
 	enum bootdev_prot_type lock_type;
+
+	if (!boot_media_lock_requested()) {
+		printk(BIOS_WARNING, "BM-LOCKDOWN: bios_lock is disabled, leaving boot media unlocked\n");
+		return;
+	}
 
 	printk(BIOS_DEBUG, "BM-LOCKDOWN: Enabling boot media protection scheme ");
 
