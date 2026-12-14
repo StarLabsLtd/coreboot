@@ -841,6 +841,8 @@ static void lpc_tpm_fill_ssdt(const struct device *dev)
 	if (port)
 		acpigen_write_io16(port, port, 1, 2, 1);
 
+	u8 int_vec = CONFIG_TPM_PIRQ ? 0 : tpm_read_int_vector(0);
+
 	if (CONFIG_TPM_PIRQ) {
 		/*
 		 * PIRQ: Update interrupt vector with configured PIRQ
@@ -848,8 +850,7 @@ static void lpc_tpm_fill_ssdt(const struct device *dev)
 		 */
 		struct acpi_irq tpm_irq_a = ACPI_IRQ_LEVEL_LOW(CONFIG_TPM_PIRQ);
 		acpi_device_write_interrupt(&tpm_irq_a);
-	} else if (tpm_read_int_vector(0) > 0) {
-		u8 int_vec = tpm_read_int_vector(0);
+	} else if (int_vec && int_vec <= 0xf) {
 		u8 int_pol = tpm_read_int_polarity(0);
 		struct acpi_irq tpm_irq = ACPI_IRQ_LEVEL_LOW(int_vec);
 
