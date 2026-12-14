@@ -1,0 +1,62 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+
+#ifndef ASS_SERVICE_H
+#define ASS_SERVICE_H
+
+#include <limits.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#define ASS_ATTR_NON_VOLATILE        (1U << 0)
+#define ASS_ATTR_BOOTSERVICE_ACCESS  (1U << 1)
+#define ASS_ATTR_RUNTIME_ACCESS      (1U << 2)
+#define ASS_ATTR_HARDWARE_ERROR      (1U << 3)
+#define ASS_ATTR_AUTHENTICATED_WRITE (1U << 4)
+#define ASS_ATTR_TIME_AUTHENTICATED  (1U << 5)
+#define ASS_ATTR_APPEND_WRITE        (1U << 6)
+#define ASS_ATTR_BS_RT \
+	(ASS_ATTR_BOOTSERVICE_ACCESS | ASS_ATTR_RUNTIME_ACCESS)
+#define ASS_ATTR_NV_BS_RT (ASS_ATTR_NON_VOLATILE | ASS_ATTR_BS_RT)
+#define ASS_ATTR_SUPPORTED \
+	(ASS_ATTR_NON_VOLATILE | \
+	 ASS_ATTR_BOOTSERVICE_ACCESS | \
+	 ASS_ATTR_RUNTIME_ACCESS | \
+	 ASS_ATTR_HARDWARE_ERROR | \
+	 ASS_ATTR_TIME_AUTHENTICATED | \
+	 ASS_ATTR_APPEND_WRITE)
+
+static inline bool ass_range_valid(const void *data, size_t size)
+{
+	return size == 0U ||
+		(data && (uintptr_t)data <= UINTPTR_MAX - size);
+}
+
+static inline bool ass_bytes_are(const uint8_t *bytes, size_t size, uint8_t value)
+{
+	while (size--)
+		if (*bytes++ != value)
+			return false;
+	return true;
+}
+
+/* Also accepts the empty UTF-16 string on GET and enumeration input. */
+static inline bool ass_name_valid(const void *name, size_t size)
+{
+	const uint8_t *bytes = name;
+
+	if (!ass_range_valid(name, size) || size < 2 || size > UINT32_MAX ||
+	    (size & 1) || bytes[size - 2] || bytes[size - 1])
+		return false;
+	for (size_t i = 0; i < size - 2; i += 2)
+		if (!bytes[i] && !bytes[i + 1])
+			return false;
+	return true;
+}
+
+struct ass_span {
+	const uint8_t *data;
+	size_t size;
+};
+
+#endif
