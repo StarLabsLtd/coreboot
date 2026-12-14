@@ -400,6 +400,29 @@ static int fast_spi_flash_ctrlr_setup(const struct spi_slave *dev)
 	(((((limit) >> SPI_FPR_SHIFT) & SPI_FPR_MASK) << SPI_FPR_LIMIT_SHIFT) |\
 	 ((((base) >> SPI_FPR_SHIFT) & SPI_FPR_MASK) << SPI_FPR_BASE_SHIFT))
 
+bool fast_spi_range_write_protected(const struct region *range)
+{
+	void *bar = fast_spi_get_bar();
+
+	for (unsigned int i = 0; i < SPIBAR_FPR_MAX; i++) {
+		uint32_t reg = read32(bar + SPIBAR_FPR(i));
+		if (!(reg & SPI_FPR_WPE))
+			continue;
+
+		size_t base = (reg >> SPI_FPR_BASE_SHIFT) & SPI_FPR_MASK;
+		size_t limit = (reg >> SPI_FPR_LIMIT_SHIFT) & SPI_FPR_MASK;
+		if (base > limit)
+			continue;
+
+		const struct region protected = region_create(base << SPI_FPR_SHIFT,
+			(limit - base + 1) << SPI_FPR_SHIFT);
+		if (region_overlap(range, &protected))
+			return true;
+	}
+
+	return false;
+}
+
 /*
  * Protect range of SPI flash defined by [start, start+size-1] using Flash
  * Protected Range (FPR) register if available.
