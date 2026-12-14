@@ -46,9 +46,7 @@ bool ass_modes_read(const struct ass_store_index *index,
 
 	if (enable == ASS_MODE_INVALID)
 		return false;
-	/* Enable supplies the cold-boot preference. PK transitions own the
-	 * published SecureBoot bit after the owner has opened.
-	 */
+	/* Before ReadyToBoot, publish the preference from the current store. */
 	if (sealed)
 		return (*modes & ~ASS_MODE_SECURE_BOOT) == projected;
 	if (!(projected & ASS_MODE_SETUP) &&

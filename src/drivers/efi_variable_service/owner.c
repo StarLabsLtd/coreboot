@@ -442,10 +442,7 @@ uint64_t ass_owner_set_languages(struct ass_owner *local, const void *guid,
 	return publish_candidate(local, banks[1], NULL);
 }
 
-/* Serve what flash holds after a failed commit, as EDK2 does. The write may
- * have become durable, so publish the modes of the recovered records. Once
- * the owner is open, only a change of Setup Mode moves the SecureBoot bit.
- */
+/* Publish what flash holds after a commit that may have become durable. */
 static bool reload_store(struct ass_owner *local)
 {
 	uint8_t *active = local_buffer(local, LOCAL_NV_FIRST + local->active);
@@ -456,7 +453,8 @@ static bool reload_store(struct ass_owner *local)
 	if (scan_bank(local, LOCAL_NV_FIRST + local->active, &local->index) != CB_SUCCESS ||
 	    !ass_modes_read(&local->index, false, &modes))
 		return false;
-	if (local->runtime || !((modes ^ local->modes) & ASS_MODE_SETUP))
+	/* After ReadyToBoot, only a pre-runtime PK transition changes SecureBoot. */
+	if (local->runtime || (local->ready && !((modes ^ local->modes) & ASS_MODE_SETUP)))
 		modes = (modes & ~ASS_MODE_SECURE_BOOT) |
 			(local->modes & ASS_MODE_SECURE_BOOT);
 	local->modes = modes;
