@@ -11,3 +11,13 @@ config ASS
 		   SOC_INTEL_COMMON_SKYLAKE_BASE || SOC_INTEL_TIGERLAKE
 	depends on SMMSTORE && DRIVERS_EFI_VARIABLE_STORE
 	select SPI_FLASH_SMM if BOOT_DEVICE_SPI_FLASH_RW_NOMMAP
+
+config ASS_UEFI_VERIFIER
+	bool "Check signed UEFI variable updates"
+	depends on ASS
+	default y
+	help
+	  Build the UEFI signed-variable verifier into ASS, so it accepts
+	  time-based authenticated writes whose signature checks out. Without
+	  it, ASS refuses every authenticated write and leaves out the
+	  certificate and signature code.

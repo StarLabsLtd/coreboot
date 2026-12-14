@@ -29,6 +29,22 @@
  * phase      How far boot has gone: boot, ReadyToBoot or runtime.
  */
 
+/* EFI_STATUS values as the mailbox returns them: 32 bits, bit 31 marks an error. */
+#define ASS_STATUS_ERROR_BIT (1U << 31)
+#define ASS_STATUS_SUCCESS 0U
+#define ASS_STATUS_INVALID_PARAMETER (ASS_STATUS_ERROR_BIT | 2U)
+#define ASS_STATUS_UNSUPPORTED (ASS_STATUS_ERROR_BIT | 3U)
+#define ASS_STATUS_BUFFER_TOO_SMALL (ASS_STATUS_ERROR_BIT | 5U)
+#define ASS_STATUS_DEVICE_ERROR (ASS_STATUS_ERROR_BIT | 7U)
+#define ASS_STATUS_WRITE_PROTECTED (ASS_STATUS_ERROR_BIT | 8U)
+#define ASS_STATUS_OUT_OF_RESOURCES (ASS_STATUS_ERROR_BIT | 9U)
+#define ASS_STATUS_VOLUME_CORRUPTED (ASS_STATUS_ERROR_BIT | 10U)
+#define ASS_STATUS_NOT_FOUND (ASS_STATUS_ERROR_BIT | 14U)
+#define ASS_STATUS_ACCESS_DENIED (ASS_STATUS_ERROR_BIT | 15U)
+#define ASS_STATUS_ALREADY_STARTED (ASS_STATUS_ERROR_BIT | 20U)
+#define ASS_STATUS_SECURITY_VIOLATION (ASS_STATUS_ERROR_BIT | 26U)
+#define ASS_STATUS_COMPROMISED_DATA (ASS_STATUS_ERROR_BIT | 33U)
+
 /* The attributes a variable may be stored with. */
 #define ASS_ATTR_SUPPORTED \
 	(EFI_VARIABLE_NON_VOLATILE | \
@@ -37,6 +53,7 @@
 	 EFI_VARIABLE_HARDWARE_ERROR_RECORD | \
 	 EFI_VARIABLE_TIME_BASED_AUTHENTICATED_WRITE_ACCESS | \
 	 EFI_VARIABLE_APPEND_WRITE)
+
 static inline bool ass_range_valid(const void *data, size_t size)
 {
 	return size == 0U ||
@@ -193,7 +210,107 @@ enum ass_format_result ass_signature_list_next(
 	struct ass_signature_list_cursor *cursor,
 	struct ass_signature_list_view *view);
 
+struct ass_policy_request {
+	uint32_t attributes;
+	uint8_t vendor_guid[16];
+	const void *name;
+	size_t name_size;
+	const void *data;
+	size_t data_size;
+};
+
+/* Bind an internal request to one of the existing fixed mode-key identities. */
+bool ass_mode_request(uint32_t key,
+	struct ass_policy_request *request);
+
+extern const uint8_t ass_global_guid[16];
+extern const uint8_t ass_image_guid[16];
+
+/* The variables ASS knows by name. Both enums index the one table in names.c. */
+enum ass_target {
+	ASS_TARGET_PRIVATE,
+	ASS_TARGET_PK,
+	ASS_TARGET_KEK,
+	ASS_TARGET_DB,
+	ASS_TARGET_DBX,
+	ASS_TARGET_DBT,
+};
+
+enum ass_mode_key {
+	ASS_MODE_KEY_PK = ASS_TARGET_PK,
+	ASS_MODE_KEY_SECURE_BOOT_ENABLE = ASS_TARGET_DBT + 1,
+	ASS_MODE_KEY_VENDOR_KEYS_NV,
+	ASS_MODE_KEY_CUSTOM_MODE,
+};
+
+enum ass_target ass_route_key_target(
+	const uint8_t vendor_guid[16], const void *name, size_t name_size);
+const struct ass_store_entry *ass_key_find(
+	const struct ass_store_index *index, uint32_t key);
+
+/* Initialized from an immutable scanner index for the lifetime of one owner call. */
+struct ass_view {
+	const struct ass_store_index *persistent, *ram;
+	uint8_t volatile_modes;
+	bool at_runtime;
+};
+
+/* A borrowed immutable variable value. */
+struct ass_view_value {
+	const uint8_t *vendor_guid;
+	const void *name;
+	const void *data;
+	uint32_t name_size;
+	uint32_t data_size;
+	uint32_t attributes;
+};
+
+struct ass_query_result {
+	uint64_t maximum_storage;
+	uint64_t remaining_storage;
+	uint64_t maximum_variable;
+};
+
+enum cb_err ass_view_init(struct ass_view *view,
+	const struct ass_store_index *persistent,
+	uint8_t volatile_modes, bool at_runtime);
+/* Owner supplies checked keys and private result storage. */
+bool ass_view_get(const struct ass_view *view,
+	const uint8_t vendor_guid[16], const void *name, size_t name_size,
+	struct ass_view_value *value);
+uint32_t ass_view_get_next(const struct ass_view *view,
+	const uint8_t vendor_guid[16], const void *name, size_t name_size,
+	struct ass_view_value *value);
+uint32_t ass_view_query(const struct ass_view *view,
+	uint32_t attributes,
+	struct ass_query_result *result);
+
+/* Shared with SET policy so the synthetic identities cannot drift. */
+bool ass_view_key_reserved(const uint8_t vendor_guid[16],
+	const void *name, size_t name_size);
+
+extern const uint8_t ass_certdb_guid[16];
+extern const uint16_t ass_certdb_name[sizeof(u"certdb") / sizeof(uint16_t)];
+
 uint32_t ass_find_stale(const struct ass_store_index *index,
 	const struct ass_store_entry *winner, uint8_t *candidate);
+
+/* Offsets in the scanner index include the format's checked record bounds. */
+static inline size_t ass_entry_record_size(
+	const struct ass_store_entry *entry)
+{
+	return ALIGN_UP((size_t)entry->data_offset + entry->data_size, 4) -
+		entry->record_offset;
+}
+
+bool ass_mode_key_matches(const uint8_t vendor_guid[16],
+	const void *name, size_t name_size, enum ass_mode_key key);
+
+#define ASS_MODE_SETUP		(1U << 0)
+#define ASS_MODE_SECURE_BOOT	(1U << 1)
+#define ASS_MODE_VENDOR_KEYS	(1U << 2)
+
+bool ass_bundle_key_reserved(const uint8_t vendor_guid[16],
+	const void *name, size_t name_size, bool permit_factory_defaults);
 
 #endif
