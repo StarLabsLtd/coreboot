@@ -7,6 +7,8 @@
 
 #include <commonlib/bsd/helpers.h>
 #include <drivers/efi/efivars.h>
+#include <efi_variable_service.h>
+#include <smmstore.h>
 #include <string.h>
 #include <Pi/PiFirmwareVolume.h>
 #include <Guid/VariableFormat.h>
@@ -536,4 +538,23 @@ enum cb_err ass_ftw_plan(const void *region, size_t region_size,
 	if (candidate.action != ASS_FTW_FAIL_CLOSED || active_valid)
 		*plan = candidate;
 	return candidate.action == ASS_FTW_FAIL_CLOSED ? CB_ERR : CB_SUCCESS;
+}
+
+bool ass_store_settled(const struct region_device *rdev)
+{
+	struct ass_ftw_plan plan;
+	size_t block_size;
+
+	if (efi_fv_store_block_size(rdev, SMM_BLOCK_SIZE, &block_size) != CB_SUCCESS)
+		return false;
+
+	const void *image = rdev_mmap_full(rdev);
+
+	if (!image)
+		return false;
+	const bool clean = ass_ftw_plan(image, region_device_sz(rdev), block_size, &plan) ==
+		CB_SUCCESS && plan.action == ASS_FTW_CLEAN;
+
+	rdev_munmap(rdev, (void *)image);
+	return clean;
 }

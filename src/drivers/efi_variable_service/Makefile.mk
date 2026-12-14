@@ -1,6 +1,10 @@
 ## SPDX-License-Identifier: GPL-2.0-only
 
 ifeq ($(CONFIG_ASS),y)
+bootblock-$(CONFIG_USE_UEFI_VARIABLE_STORE) += ftw.c
+romstage-$(CONFIG_USE_UEFI_VARIABLE_STORE) += ftw.c
+ramstage-$(CONFIG_USE_UEFI_VARIABLE_STORE) += ftw.c
+
 smm-y += certdb.c
 smm-y += crypto/arena.c
 smm-y += ftw.c

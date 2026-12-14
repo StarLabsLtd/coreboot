@@ -3,13 +3,22 @@
 #ifndef EFI_VARIABLE_SERVICE_H
 #define EFI_VARIABLE_SERVICE_H
 
+#include <commonlib/bsd/cb_err.h>
 #include <types.h>
+
+struct region_device;
 
 /* Serve the request in the mailbox and return its EFI status for the caller's EAX. */
 uint32_t ass_communicate(void);
 /* Finalization may request a cold reboot after store recovery. */
 #define ASS_REBOOT_REQUIRED 1
 int ass_finalize(void);
+
+enum cb_err ass_set_uint(const char *name, uint32_t value);
+/* CB_ERR_NOT_IMPLEMENTED means the boot-time owner cannot serve this read. */
+enum cb_err ass_get_uint(const char *name, uint32_t *value);
+/* True if no interrupted write waits for recovery in the store. */
+bool ass_store_settled(const struct region_device *rdev);
 
 /*
  * SoC hooks. ASS reads no SoC register itself.
