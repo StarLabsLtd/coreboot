@@ -17,6 +17,7 @@
 #include "ass_service.h"
 #include "ass_owner.h"
 #include "state.h"
+#include "ass_capsule.h"
 #include "wire.h"
 #include "ass_media.h"
 
@@ -40,20 +41,64 @@ struct ass_state {
 	struct ass_flash store;
 	struct ass_policy policy;
 	enum ass_mm_phase phase;
+	struct ass_capsule_transaction capsule;
 	_Alignas(16) uint8_t message[EFI_VARIABLE_SERVICE_MESSAGE_CAPACITY];
 	_Alignas(16) uint8_t image[FMAP_SECTION_SMMSTORE_SIZE];
 	_Alignas(16) uint8_t candidate[FMAP_SECTION_SMMSTORE_SIZE];
 	_Alignas(16) uint8_t verify[ASS_BLOCK_SIZE];
 	_Alignas(16) uint8_t journal[ASS_BLOCK_SIZE];
 	_Alignas(16) uint8_t scratch[ASS_BLOCK_SIZE];
-	/* Store migration copies through this block. */
-	_Alignas(16) uint8_t block[CONFIG_SMMSTORE_BLOCK_SIZE];
+	/* Store migration and capsule images share this block. */
+	_Alignas(16) uint8_t block[MAX_UNSAFE(CONFIG_SMMSTORE_BLOCK_SIZE,
+		ASS_CAPSULE_BLOCK_SIZE)];
+#if CONFIG(DRIVERS_EFI_UPDATE_CAPSULES)
+	uint8_t readback[ASS_CAPSULE_BLOCK_SIZE];
+	struct ass_capsule_source source;
+#endif
 };
 
 static_assert(EFI_VARIABLE_SERVICE_STATE_AREA_SIZE + sizeof(struct ass_state) <=
 	       EFI_VARIABLE_SERVICE_SMRAM_SIZE, "ASS state does not fit in its SMRAM");
 
 static struct ass_state *ass;
+static struct ass_mm_capsule capsule_service;
+
+#if CONFIG(DRIVERS_EFI_UPDATE_CAPSULES)
+uint32_t ass_capsule_write(uint32_t offset, const struct ass_capsule_range *ranges,
+	uint32_t count, uint8_t *image, uint32_t check_only)
+{
+	static_assert(FMAP_SECTION_SMMSTORE_START % ASS_CAPSULE_BLOCK_SIZE == 0 &&
+		       FMAP_SECTION_SMMSTORE_SIZE % ASS_CAPSULE_BLOCK_SIZE == 0,
+		       "Authenticated variable store must occupy whole capsule erase blocks");
+	/* Neither a signed BIOS fallback nor a public command may replace live keys/FTW. */
+	if (offset >= FMAP_SECTION_SMMSTORE_START &&
+	    offset < FMAP_SECTION_SMMSTORE_START + FMAP_SECTION_SMMSTORE_SIZE)
+		return EFI_VARIABLE_SERVICE_RET_SUCCESS;
+	if (!efi_variable_service_flash_allowed())
+		return EFI_VARIABLE_SERVICE_RET_FAILURE;
+	const struct region block = region_create(offset, ASS_CAPSULE_BLOCK_SIZE);
+	const bool protected = fast_spi_range_write_protected(&block);
+	const struct region_device *flash = boot_device_rw();
+
+	if (protected)
+		return efi_capsule_program_block(flash, offset, ASS_CAPSULE_BLOCK_SIZE, ranges,
+				count, image, ass->readback, false) ?
+			EFI_VARIABLE_SERVICE_RET_FAILURE : EFI_VARIABLE_SERVICE_RET_SUCCESS;
+	if (check_only)
+		return EFI_VARIABLE_SERVICE_RET_SUCCESS;
+	struct efi_variable_service_spi_window window;
+
+	if (!efi_variable_service_spi_begin(&window))
+		return EFI_VARIABLE_SERVICE_RET_FAILURE;
+	int ret = efi_capsule_program_block(flash, offset, ASS_CAPSULE_BLOCK_SIZE,
+					   ranges, count, image, ass->readback, true);
+	/* Programming has not succeeded if write protection stayed open. */
+	if (!efi_variable_service_spi_end(&window))
+		return EFI_VARIABLE_SERVICE_RET_FAILURE;
+	return ret ?
+		EFI_VARIABLE_SERVICE_RET_FAILURE : EFI_VARIABLE_SERVICE_RET_SUCCESS;
+}
+#endif
 
 static int prepare_store(void)
 {
@@ -202,7 +247,8 @@ static uint32_t communicate(struct efi_variable_service_buffer *buffer)
 	if (request_pending(buffer, id)) {
 		const size_t length = wire->message_length;
 		const uint32_t status = ass_mm_dispatch(&ass->owner, &ass->policy,
-			&ass->phase, wire, size - sizeof(*wire));
+			&ass->phase, capsule_service.platform ? &capsule_service : NULL, wire,
+			size - sizeof(*wire));
 
 		if (request_pending(buffer, id)) {
 			const size_t response = !status && wire->message_length < length ?
@@ -267,6 +313,15 @@ int efi_variable_service_finalize(void)
 	if (status)
 		return -1;
 
+#if CONFIG(DRIVERS_EFI_UPDATE_CAPSULES)
+	const struct ass_capsule_platform *platform = ass_smm_capsule_platform(service);
+
+	if (platform && !(resume && ass->capsule.active))
+		capsule_service = (struct ass_mm_capsule) {
+			.transaction = &ass->capsule, .source = &ass->source,
+			.platform = platform, .image = ass->block,
+		};
+#endif
 	if (!resume && CONFIG_SMMSTORE_BLOCK_SIZE == EFI_STORE_NEW_BLOCK &&
 	    service->store_block_size == EFI_STORE_OLD_BLOCK &&
 	    efi_fv_migration_supported(&variable_store_device)) {
@@ -280,6 +335,11 @@ int efi_variable_service_finalize(void)
 			return EFI_VARIABLE_SERVICE_REBOOT_REQUIRED;
 	}
 	current_state = SERVICE_READY;
+	if (CONFIG(DRIVERS_EFI_UPDATE_CAPSULES) && !capsule_service.platform) {
+		/* A resume must not activate a capsule owner that failed cold admission. */
+		service->capsule_ram_end = 0;
+		printk(BIOS_WARNING, "ASS: capsule service unavailable\n");
+	}
 	return 0;
 }
 

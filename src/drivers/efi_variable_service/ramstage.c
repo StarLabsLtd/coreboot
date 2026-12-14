@@ -12,6 +12,7 @@
 #include <fmap.h>
 #include <smmstore.h>
 #include <string.h>
+#include <uuid.h>
 
 #include "state.h"
 
@@ -22,10 +23,12 @@ static bool prepare_service(struct efi_variable_service_state *state, uintptr_t 
 	size_t block_size = SMM_BLOCK_SIZE;
 	uintptr_t smram_base;
 	size_t smram_size;
+	const uintptr_t ram_end = (uintptr_t)cbmem_top();
 
 	smm_region(&smram_base, &smram_size);
 	/* SMRR can only cover a naturally aligned power-of-two range. */
 	if (!smram_size || !IS_POWER_OF_2(smram_size) || !IS_ALIGNED(smram_base, smram_size) ||
+	    ram_end <= 1 * MiB || ram_end > smram_base || ram_end > UINT32_MAX ||
 	    fmap_locate_area("SMMSTORE", &store) ||
 	    boot_device_rw_subregion(&store, &store_rdev) ||
 	    region_offset(&store) > UINT32_MAX || region_sz(&store) > UINT32_MAX ||
@@ -41,7 +44,11 @@ static bool prepare_service(struct efi_variable_service_state *state, uintptr_t 
 		.store_offset = region_offset(&store),
 		.store_size = region_sz(&store),
 		.store_block_size = block_size,
+		.capsule_ram_end = ram_end,
 	};
+	if (CONFIG(DRIVERS_EFI_UPDATE_CAPSULES) &&
+	    parse_uuid(state->capsule_guid, CONFIG_DRIVERS_EFI_MAIN_FW_GUID))
+		state->capsule_ram_end = 0;
 	return true;
 }
 
@@ -70,6 +77,8 @@ void efi_variable_service_load(struct smm_runtime *runtime)
 	}
 	if (acpi_is_wakeup_s3()) {
 		if (state->signature != EFI_VARIABLE_SERVICE_STATE_SIGNATURE ||
+		    (state->capsule_ram_end &&
+		     state->capsule_ram_end != (uintptr_t)cbmem_top()) ||
 		    state->buffer != (uintptr_t)buffer) {
 			printk(BIOS_ERR, "EFI variable service state is invalid after S3\n");
 			return;

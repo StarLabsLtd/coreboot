@@ -168,6 +168,13 @@ struct ass_capsule_source;
 struct ass_capsule_transaction;
 struct mm_communication_header32;
 
+struct ass_mm_capsule {
+	struct ass_capsule_transaction *transaction;
+	struct ass_capsule_source *source;
+	const struct ass_capsule_platform *platform;
+	uint8_t *image;
+};
+
 enum ass_mm_phase {
 	ASS_MM_WAIT_END_OF_DXE,
 	ASS_MM_WAIT_READY_TO_LOCK,
@@ -181,6 +188,7 @@ enum cb_err ass_option(struct ass_owner *owner, const struct ass_policy *policy,
 
 /* Dispatch an aligned private snapshot with a validated header and payload capacity. */
 uint32_t ass_mm_dispatch(struct ass_owner *owner, struct ass_policy *policy,
-	enum ass_mm_phase *phase, struct mm_communication_header32 *wire, size_t capacity);
+	enum ass_mm_phase *phase, const struct ass_mm_capsule *capsule,
+	struct mm_communication_header32 *wire, size_t capacity);
 
 #endif

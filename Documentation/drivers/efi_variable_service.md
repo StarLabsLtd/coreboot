@@ -23,17 +23,33 @@ and the service does not start, because the spare may hold the only
 complete copy. The service survives S3 resume. Time-authenticated
 variables must be non-volatile; ASS refuses a volatile one.
 
+With `DRIVERS_EFI_UPDATE_CAPSULES`, ASS programs capsules but does not
+check their signatures, so the code that hands a capsule to ASS must
+authenticate it first. ASS refuses capsule programming once ReadyToBoot
+has been delivered and abandons an open capsule at that point. It hashes
+every source block when it accepts a capsule and checks each block again
+when it reads it, so the payload cannot change the capsule afterwards.
+The write ranges come from the running flash map, and coreboot applies
+the platform flash protections. The capsule must lie in RAM between 1 MiB
+and the top of CBMEM, outside the mailbox and SMRAM. With capsules enabled,
+ASS selects `DRIVERS_EFI_CAPSULE_ON_DISK_SUPPORT` and does not scan RAM
+for capsule pointers.
+
 ASS always checks that it can protect itself. If a check fails, coreboot
 logs the failure and the service does not start. The exception is a CPU
 without SMM code access checking, where ASS logs a warning and still
-starts. With `SECURITY_FAIL_CLOSED`, a failed check stops boot. ASS does
-not change the BIOS Lock policy of the platform.
+starts. If only the capsule service cannot be set up, ASS refuses capsule
+requests and still serves variables. With `SECURITY_FAIL_CLOSED`, a failed
+check stops boot. ASS does not change the BIOS Lock policy of the
+platform.
 
 ## Payload build
 
 With `ASS`, `payloads/external/edk2/Makefile` builds the EDK2 payload with
 `-D VARIABLE_SUPPORT=SPI -D ASS=TRUE` instead of the SMMSTORE client, which
-ASS refuses.
+ASS refuses. With `DRIVERS_EFI_UPDATE_CAPSULES` it also sets
+`PcdCapsuleInRamSupport` to `FALSE`, so EDK2 reports an unsupported in-RAM
+capsule instead of storing a pointer that coreboot ignores.
 
 ## Payload interface
 
@@ -62,9 +78,11 @@ ASS accepts these messages:
   EndOfDxe, ReadyToLock, ReadyToBoot and ExitBootServices. The last
   four must arrive in this order, but ExitBootServices may follow ReadyToLock
   directly. A notification that comes again is ignored.
+- `3e1d76c8-eafd-4619-b50b-e77bd1839d9d` for capsules, when
+  `DRIVERS_EFI_UPDATE_CAPSULES` is enabled.
 
-The message layouts are in `src/drivers/efi_variable_service/wire.h`.
-The service-ready notification uses the ASS GUID
+The message layouts are in `src/drivers/efi_variable_service/wire.h` and
+`ass_capsule.h`. The service-ready notification uses the ASS GUID
 `f4fc98d5-f719-4e49-88f4-77cdcdb9fb55`; the other notifications use the
 EDK2 event GUIDs. A notification out of order returns
 `EFI_ACCESS_DENIED`, but still applies the locks of the phase it

@@ -54,6 +54,11 @@ struct ass_capsule_geometry {
 	const uint8_t *installed_fmap;
 };
 
+/* Shared ASS capsule communication GUID, encoded as the IA32 wire bytes. */
+#define ASS_CAPSULE_GUID_BYTES \
+	{ 0xc8, 0x76, 0x1d, 0x3e, 0xfd, 0xea, 0x19, 0x46, \
+	  0xb5, 0x0b, 0xe7, 0x7b, 0xd1, 0x83, 0x9d, 0x9d }
+
 enum ass_capsule_command {
 	ASS_CAPSULE_INFO = 1,
 	ASS_CAPSULE_BEGIN = 2,
@@ -99,5 +104,9 @@ uint32_t ass_capsule_dispatch(struct ass_capsule_transaction *transaction,
 	void *message, size_t size, uint8_t *image, size_t *response_size);
 
 struct efi_variable_service_state;
+
+/* Prepare capsule policy from producer-owned state and the flash layout. */
+const struct ass_capsule_platform *ass_smm_capsule_platform(
+	const struct efi_variable_service_state *state);
 
 #endif

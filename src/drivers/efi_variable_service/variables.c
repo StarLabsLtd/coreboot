@@ -15,6 +15,7 @@
 #include "ass_owner.h"
 #include "ass_store.h"
 #include "ass_service.h"
+#include "ass_capsule.h"
 #include "wire.h"
 
 static bool terminated_name(const void *name, size_t size)
@@ -881,7 +882,8 @@ static uint64_t dispatch_event(struct ass_owner *owner, struct ass_policy *polic
 }
 
 uint32_t ass_mm_dispatch(struct ass_owner *owner, struct ass_policy *policy,
-	enum ass_mm_phase *phase, struct mm_communication_header32 *wire, size_t capacity)
+	enum ass_mm_phase *phase, const struct ass_mm_capsule *capsule,
+	struct mm_communication_header32 *wire, size_t capacity)
 {
 	enum { READY = ASS_MM_RUNTIME, VARIABLE, POLICY };
 	static const EFI_GUID guids[] = {
@@ -893,11 +895,24 @@ uint32_t ass_mm_dispatch(struct ass_owner *owner, struct ass_policy *policy,
 		[VARIABLE] = ASS_VARIABLE_GUID,
 		[POLICY] = ASS_VARIABLE_POLICY_GUID,
 	};
+	static const uint8_t capsule_guid[] = ASS_CAPSULE_GUID_BYTES;
 	const size_t size = wire->message_length;
 	void *data = wire->data;
 
+	if (!CONFIG(DRIVERS_EFI_UPDATE_CAPSULES))
+		capsule = NULL;
 	if (size > capacity)
 		return ass_wire_status(ASS_STATUS_INVALID_PARAMETER);
+	if (!memcmp(&wire->guid, capsule_guid, sizeof(capsule_guid))) {
+		if (!capsule)
+			return ass_wire_status(ASS_STATUS_UNSUPPORTED);
+		size_t response_size = size;
+		uint32_t status = ass_capsule_dispatch(capsule->transaction,
+			capsule->source, owner, capsule->platform, data, size, capsule->image,
+			&response_size);
+		wire->message_length = response_size;
+		return status;
+	}
 	size_t route = 0;
 
 	while (route < ARRAY_SIZE(guids) &&
@@ -908,6 +923,10 @@ uint32_t ass_mm_dispatch(struct ass_owner *owner, struct ass_policy *policy,
 
 		if (size < sizeof(*variable))
 			return ass_wire_status(ASS_STATUS_INVALID_PARAMETER);
+		/* Either route ends capsule programming before anything can fail. */
+		if (capsule && (variable->function == SMM_VARIABLE_FUNCTION_READY_TO_BOOT ||
+		    variable->function == SMM_VARIABLE_FUNCTION_EXIT_BOOT_SERVICE))
+			ass_capsule_close(capsule->transaction, capsule->source);
 		variable->return_status = ass_wire_status(variable_command(owner, policy,
 			*phase, variable, size - sizeof(*variable)));
 		return 0;
@@ -924,5 +943,7 @@ uint32_t ass_mm_dispatch(struct ass_owner *owner, struct ass_policy *policy,
 
 		return ass_wire_status(ass_owner_view(owner, &view));
 	}
+	if (capsule && route >= ASS_MM_WAIT_READY_TO_BOOT)
+		ass_capsule_close(capsule->transaction, capsule->source);
 	return ass_wire_status(dispatch_event(owner, policy, phase, route));
 }

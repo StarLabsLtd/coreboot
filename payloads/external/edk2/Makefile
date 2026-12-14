@@ -93,6 +93,10 @@ endif
 ifeq ($(CONFIG_ASS),y)
 BUILD_STR += -D VARIABLE_SUPPORT=SPI
 BUILD_STR += -D ASS=TRUE
+ifeq ($(CONFIG_DRIVERS_EFI_UPDATE_CAPSULES),y)
+# Coreboot ignores capsules left in RAM, so do not let EDK2 accept them.
+BUILD_STR += --pcd gEfiMdeModulePkgTokenSpaceGuid.PcdCapsuleInRamSupport=FALSE
+endif
 else ifeq ($(CONFIG_SMMSTORE),y)
 BUILD_STR += -D VARIABLE_SUPPORT=SMMSTORE
 BUILD_STR += --pcd gEfiMdeModulePkgTokenSpaceGuid.PcdMaxVariableSize=0x8000

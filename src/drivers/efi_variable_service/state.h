@@ -14,6 +14,8 @@ struct efi_variable_service_state {
 	uint32_t store_offset;
 	uint32_t store_size;
 	uint32_t store_block_size;
+	uint32_t capsule_ram_end;
+	uint8_t capsule_guid[16];
 };
 
 #endif
