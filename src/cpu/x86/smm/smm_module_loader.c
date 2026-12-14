@@ -353,6 +353,9 @@ static void setup_smihandler_params(struct smm_runtime *mod_params,
 	if (CONFIG(SMM_PCI_RESOURCE_STORE))
 		smm_pci_resource_store_init(mod_params);
 
+	if (CONFIG(ASS))
+		efi_variable_service_load(mod_params);
+
 	if (CONFIG(SMMSTORE)) {
 		struct smmstore_params_info info;
 		if (smmstore_get_info(&info) < 0) {
@@ -368,9 +371,6 @@ static void setup_smihandler_params(struct smm_runtime *mod_params,
 		mod_params->smmstore_com_buffer_base = (uintptr_t)ptr;
 		mod_params->smmstore_com_buffer_size = info.block_size;
 	}
-
-	if (CONFIG(ASS))
-		efi_variable_service_load(mod_params);
 
 #if CONFIG(SMM_OPAL_S3_SCRATCH_CBMEM)
 	/*

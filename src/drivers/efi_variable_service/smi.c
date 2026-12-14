@@ -130,9 +130,10 @@ static int get_service(void)
 	size_t size, mailbox_size;
 
 	smm_get_efi_variable_service_buffer(&mailbox, &mailbox_size);
-	if (!mailbox ||
+	if (!mailbox || mailbox_size != EFI_VARIABLE_SERVICE_BUFFER_SIZE ||
 	    smm_subregion(SMM_SUBREGION_EFI_VARIABLE_SERVICE, &base, &size) ||
-	    size < EFI_VARIABLE_SERVICE_STATE_AREA_SIZE + sizeof(*ass))
+	    !base || size < EFI_VARIABLE_SERVICE_STATE_AREA_SIZE + sizeof(*ass) ||
+	    size - 1 > UINT32_MAX - base)
 		return -1;
 	service = (void *)base;
 	ass = (void *)(base + EFI_VARIABLE_SERVICE_STATE_AREA_SIZE);
