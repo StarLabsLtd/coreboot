@@ -33,7 +33,7 @@ static struct {
 static struct region_device root, device;
 static struct ass_flash store;
 static size_t fail_offset = SIZE_MAX;
-static bool persistent, tripped, fail_before_erase;
+static bool persistent, tripped, fail_before_erase, fail_readback;
 static const uint16_t name[] = u"Fixture";
 static const uint8_t guid[16] = { 1, 2, 3, 4 };
 /* Signatures are refused unless a test accepts every one of them. */
@@ -151,6 +151,11 @@ static bool fault(size_t offset)
 static ssize_t read_flash(const struct region_device *rdev, void *data, size_t offset,
 	size_t size)
 {
+	/* The append's final readback starts at the variable store header. */
+	if (fail_readback && offset == EFI_FV_HEADER_SIZE) {
+		fail_readback = false;
+		return -1;
+	}
 	memcpy(data, flash + offset, size);
 	return size;
 }
@@ -629,6 +634,23 @@ static void assert_default_keys(uint8_t secure_boot_default)
 	assert_int_equal(READ_BYTE(secure_boot_enable_guid, enable_name), secure_boot_default);
 }
 
+static void recover_enable_after_readback_failure(void **unused)
+{
+	assert_int_equal(open_store(!CONFIG(SECURITY_FAIL_CLOSED)), 0);
+	enrol_default_keys(1);
+	fail_readback = true;
+	assert_int_equal(WRITE_BYTE(secure_boot_enable_guid, enable_name, NV_BS, 0),
+		ass_wire_status(ASS_STATUS_DEVICE_ERROR));
+	assert_false(fail_readback);
+	if (CONFIG(SECURITY_FAIL_CLOSED))
+		assert_true(memory.owner.failed);
+	else
+		assert_default_keys(0);
+
+	assert_int_equal(open_store(false), 0);
+	assert_default_keys(0);
+}
+
 static void first_boot_enrols_default_keys(void **state)
 {
 	const uint8_t secure_boot_default = (uintptr_t)*state;
@@ -840,6 +862,7 @@ int main(void)
 		cmocka_unit_test_prestate_setup_teardown(first_boot_enrols_default_keys,
 							 setup_blank, NULL, (void *)1),
 		cmocka_unit_test_setup(oversized_preference_is_not_corruption, setup_blank),
+		cmocka_unit_test_setup(recover_enable_after_readback_failure, setup_blank),
 		cmocka_unit_test_setup(ready_to_boot_ends_presence, setup_blank),
 		cmocka_unit_test_setup(notifications_abandon_capsule, setup_blank),
 		cmocka_unit_test_setup(strict_first_boot, setup_blank),
