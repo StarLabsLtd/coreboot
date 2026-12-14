@@ -54,4 +54,27 @@ enum ass_verify_status ass_trust_store_verify(
 	const struct ass_store_index *index,
 	enum ass_target target);
 
+struct ass_private_binding {
+	size_t size;
+	uint8_t digest[ASS_MAX_DIGEST_SIZE];
+};
+
+enum ass_verify_status ass_private_trust_verify(
+	struct ass_crypto_owner *owner,
+	const struct ass_cms_verified_signer *signer,
+	const struct ass_policy_request *request,
+	const struct ass_store_index *index,
+	const struct ass_store_entry *certdb, bool existing, bool has_payload,
+	struct ass_private_binding *binding);
+
+/* The signer is returned by CMS verification on the owner's immutable input. */
+enum ass_verify_status ass_private_binding_derive(
+	struct ass_crypto_owner *owner,
+	const struct ass_cms_verified_signer *verified,
+	struct ass_private_binding *binding);
+enum ass_verify_status ass_private_binding_match(
+	struct ass_crypto_owner *owner,
+	const struct ass_cms_verified_signer *verified,
+	const struct ass_span *existing);
+
 #endif

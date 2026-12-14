@@ -1,6 +1,7 @@
 ## SPDX-License-Identifier: GPL-2.0-only
 
 ifeq ($(CONFIG_ASS),y)
+smm-y += certdb.c
 smm-y += crypto/arena.c
 smm-y += ftw.c
 smm-y += names.c
