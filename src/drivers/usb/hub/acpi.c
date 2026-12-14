@@ -20,8 +20,9 @@ static const char *usb_hub_acpi_name(const struct device *dev)
 	type = dev->path.usb.port_type;
 	port = dev->path.usb.port_id;
 
+	/* Linux looks for downstream ports beneath the hub's upstream port. */
 	if (type == 0)
-		return "EHUB";
+		return "";
 
 	if ((type != 2 && type != 3) || port >= ARRAY_SIZE(names[0]))
 		return NULL;
@@ -44,7 +45,7 @@ static void usb_hub_add_ports(const struct device *dev)
 			continue;
 
 		name = usb_hub_acpi_name(port);
-		if (!name)
+		if (!name || !*name)
 			continue;
 
 		if (child_count >= config->port_count) {
@@ -69,14 +70,11 @@ static void usb_hub_acpi_fill_ssdt(const struct device *dev)
 		return;
 
 	acpigen_write_scope(scope);
-	acpigen_write_device(name);
-	acpigen_write_ADR(0);
 	if (config->name)
 		acpigen_write_name_string("_DDN", config->name);
 	if (config->desc)
 		acpigen_write_name_unicode("_STR", config->desc);
 	usb_hub_add_ports(dev);
-	acpigen_write_device_end();
 	acpigen_write_scope_end();
 }
 
