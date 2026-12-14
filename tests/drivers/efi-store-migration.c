@@ -5,6 +5,7 @@
 #include <drivers/efi/efivars.h>
 #include <drivers/efi/option.h>
 #include <efi_variable_service.h>
+#include <romstage_handoff.h>
 #include <smmstore.h>
 #include <string.h>
 #include <tests/test.h>
@@ -21,6 +22,11 @@ static struct region_device root, device;
 static size_t operations, fail_at, partial;
 static bool failed;
 static const EFI_GUID guid = { 0x11223344, 0x5566, 0x7788, { 1, 2, 3, 4, 5, 6, 7, 8 } };
+
+bool romstage_handoff_is_resume(void)
+{
+	return false;
+}
 
 int smmstore_lookup_region(struct region_device *rdev)
 {

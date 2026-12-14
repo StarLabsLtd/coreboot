@@ -8,6 +8,7 @@
 #include <drivers/efi/option.h>
 #include <efi_variable_service.h>
 #include <mbedtls/constant_time.h>
+#include <romstage_handoff.h>
 #include <smmstore.h>
 #include <string.h>
 #include <tests/test.h>
@@ -38,6 +39,12 @@ static const uint16_t name[] = u"Fixture";
 static const uint8_t guid[16] = { 1, 2, 3, 4 };
 /* Signatures are refused unless a test accepts every one of them. */
 static bool accept_signatures;
+static bool resume;
+
+bool romstage_handoff_is_resume(void)
+{
+	return resume;
+}
 
 int smmstore_lookup_region(struct region_device *rdev)
 {
