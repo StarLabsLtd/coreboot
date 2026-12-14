@@ -2,7 +2,7 @@
 
 ifeq ($(CONFIG_ASS),y)
 smm-y += format.c
-smm-y += store.c
+smm-y += route.c store.c view.c
 
 # The MOR lock and capsule pinning need only constant_time and sha256.
 

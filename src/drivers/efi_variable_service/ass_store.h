@@ -135,7 +135,110 @@ enum ass_format_result ass_signature_list_next(
 	struct ass_signature_list_cursor *cursor,
 	struct ass_signature_list_view *view);
 
+struct ass_policy_request {
+	uint32_t attributes;
+	uint8_t vendor_guid[16];
+	const void *name;
+	size_t name_size;
+	const void *data;
+	size_t data_size;
+};
+
+enum ass_mode_key {
+	ASS_MODE_KEY_PK = ASS_CONFIRMED_KEY_PK,
+	ASS_MODE_KEY_SECURE_BOOT_ENABLE =
+		ASS_CONFIRMED_KEY_DBT + 1,
+	ASS_MODE_KEY_VENDOR_KEYS_NV,
+	ASS_MODE_KEY_CUSTOM_MODE,
+};
+
+/* Bind an internal request to one of the existing fixed mode-key identities. */
+bool ass_mode_request(uint32_t key,
+	struct ass_policy_request *request);
+
+extern const uint8_t ass_global_guid[16];
+extern const uint8_t ass_image_guid[16];
+
+enum ass_target {
+	ASS_TARGET_PRIVATE,
+	ASS_TARGET_PK = ASS_CONFIRMED_KEY_PK,
+	ASS_TARGET_KEK = ASS_CONFIRMED_KEY_KEK,
+	ASS_TARGET_DB = ASS_CONFIRMED_KEY_DB,
+	ASS_TARGET_DBX = ASS_CONFIRMED_KEY_DBX,
+	ASS_TARGET_DBT = ASS_CONFIRMED_KEY_DBT,
+};
+
+enum ass_target ass_route_key_target(
+	const uint8_t vendor_guid[16], const void *name, size_t name_size);
+const struct ass_store_entry *ass_key_find(
+	const struct ass_store_index *index, uint32_t key);
+
+/* Initialized from an immutable scanner index for the lifetime of one owner call. */
+struct ass_view {
+	const struct ass_store_index *persistent, *ram;
+	uint8_t volatile_modes;
+	bool at_runtime;
+};
+
+/* A borrowed immutable variable value. */
+struct ass_view_value {
+	const uint8_t *vendor_guid;
+	const void *name;
+	const void *data;
+	uint32_t name_size;
+	uint32_t data_size;
+	uint32_t attributes;
+};
+
+struct ass_query_result {
+	uint64_t maximum_storage;
+	uint64_t remaining_storage;
+	uint64_t maximum_variable;
+};
+
+enum cb_err ass_view_init(struct ass_view *view,
+	const struct ass_store_index *persistent,
+	uint8_t volatile_modes, bool at_runtime);
+/* Owner supplies checked keys and private result storage. */
+bool ass_view_get(const struct ass_view *view,
+	const uint8_t vendor_guid[16], const void *name, size_t name_size,
+	struct ass_view_value *value);
+uint64_t ass_view_get_next(const struct ass_view *view,
+	const uint8_t vendor_guid[16], const void *name, size_t name_size,
+	struct ass_view_value *value);
+uint64_t ass_view_query(const struct ass_view *view,
+	uint32_t attributes,
+	struct ass_query_result *result);
+
+/* Shared with SET policy so the synthetic identities cannot drift. */
+bool ass_view_key_reserved(const uint8_t vendor_guid[16],
+	const void *name, size_t name_size);
+
+extern const uint8_t ass_certdb_guid[16];
+extern const uint16_t ass_certdb_name[sizeof(u"certdb") / sizeof(uint16_t)];
+
 uint32_t ass_find_stale(const struct ass_store_index *index,
 	const struct ass_store_entry *winner, uint8_t *candidate);
+
+/* Offsets in the scanner index include the format's checked record bounds. */
+static inline size_t ass_entry_record_size(
+	const struct ass_store_entry *entry)
+{
+	return ALIGN_UP((size_t)entry->data_offset + entry->data_size, 4) -
+		entry->record_offset;
+}
+
+const struct ass_store_entry *ass_mode_find(
+	const struct ass_store_index *index,
+	enum ass_mode_key key);
+bool ass_mode_key_matches(const uint8_t vendor_guid[16],
+	const void *name, size_t name_size, enum ass_mode_key key);
+
+#define ASS_MODE_SETUP		(1U << 0)
+#define ASS_MODE_SECURE_BOOT	(1U << 1)
+#define ASS_MODE_VENDOR_KEYS	(1U << 2)
+
+bool ass_bundle_key_reserved(const uint8_t vendor_guid[16],
+	const void *name, size_t name_size, bool permit_factory_defaults);
 
 #endif
