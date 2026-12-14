@@ -211,11 +211,20 @@ uint64_t ass_authorize(struct ass_owner *owner,
 		return ASS_STATUS_INVALID_PARAMETER;
 	if (append && target == ASS_TARGET_PK)
 		return ASS_STATUS_SECURITY_VIOLATION;
-	const bool setup_replace = bypass && setup && auth2->payload.size;
+
+	/* EDK2 uses mMaxTimestamp for authenticated Secure Boot key deletion. */
+	static const uint8_t delete_time[16] = { 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff };
+	const bool valid_time = ass_timestamp_valid(auth2->timestamp) &&
+		(append || !ass_bytes_are(auth2->timestamp, sizeof(auth2->timestamp), 0));
+
+	if (!valid_time && !(bypass && deleting &&
+	    !memcmp(auth2->timestamp, delete_time, sizeof(delete_time))))
+		return ASS_STATUS_SECURITY_VIOLATION;
+
 	const int order = old_time ? timestamp_compare(auth2->timestamp, old_time) : 1;
 
 	retain_timestamp = order < 0 && append;
-	if (!append && !setup_replace && order <= 0)
+	if (!append && !bypass && order <= 0)
 		return ASS_STATUS_SECURITY_VIOLATION;
 	if (!key) {
 		certdb = ass_store_find(index, ass_certdb_guid, ass_certdb_name,

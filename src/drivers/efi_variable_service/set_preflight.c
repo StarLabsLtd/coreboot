@@ -1,7 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 
-#include <string.h>
-
 #include "ass_store.h"
 #include "ass_service.h"
 #include "ass_owner.h"
@@ -85,9 +83,7 @@ uint64_t ass_set_preflight(struct ass_set *set)
 		return ASS_STATUS_SECURITY_VIOLATION;
 	if (attr & AUTH)
 		return ASS_STATUS_UNSUPPORTED;
-	if (timed && (!ass_auth2_metadata_valid(&set->auth2) ||
-	    !ass_timestamp_valid(set->auth2.timestamp) ||
-	    (!append && !memcmp(set->auth2.timestamp, (uint8_t[16]) { 0 }, 16))))
+	if (timed && !ass_auth2_metadata_valid(&set->auth2))
 		return ASS_STATUS_SECURITY_VIOLATION;
 
 	const bool permit_defaults = !timed && set->allow_factory_defaults &&
