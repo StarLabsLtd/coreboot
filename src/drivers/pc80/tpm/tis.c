@@ -61,6 +61,8 @@
 #define TIS_REG_DID_VID                0xf00
 #define TIS_REG_RID                    0xf04
 
+#define TIS_INT_VECTOR_MASK            0xf
+
 /* Some registers' bit field definitions */
 #define TIS_STS_VALID                  (1 << 7) /* 0x80 */
 #define TIS_STS_COMMAND_READY          (1 << 6) /* 0x40 */
@@ -213,7 +215,7 @@ static inline u32 tpm_read_did_vid(int locality)
 static inline void tpm_write_int_vector(int vector, int locality)
 {
 	TPM_DEBUG_IO_WRITE(TIS_REG_INT_VECTOR, vector);
-	write8(TIS_REG(locality, TIS_REG_INT_VECTOR), vector & 0xf);
+	write8(TIS_REG(locality, TIS_REG_INT_VECTOR), vector & TIS_INT_VECTOR_MASK);
 }
 
 static inline u8 tpm_read_int_vector(int locality)
@@ -841,6 +843,8 @@ static void lpc_tpm_fill_ssdt(const struct device *dev)
 	if (port)
 		acpigen_write_io16(port, port, 1, 2, 1);
 
+	u8 int_vec = CONFIG_TPM_PIRQ ? 0 : tpm_read_int_vector(0);
+
 	if (CONFIG_TPM_PIRQ) {
 		/*
 		 * PIRQ: Update interrupt vector with configured PIRQ
@@ -848,8 +852,7 @@ static void lpc_tpm_fill_ssdt(const struct device *dev)
 		 */
 		struct acpi_irq tpm_irq_a = ACPI_IRQ_LEVEL_LOW(CONFIG_TPM_PIRQ);
 		acpi_device_write_interrupt(&tpm_irq_a);
-	} else if (tpm_read_int_vector(0) > 0) {
-		u8 int_vec = tpm_read_int_vector(0);
+	} else if (int_vec && int_vec <= TIS_INT_VECTOR_MASK) {
 		u8 int_pol = tpm_read_int_polarity(0);
 		struct acpi_irq tpm_irq = ACPI_IRQ_LEVEL_LOW(int_vec);
 
