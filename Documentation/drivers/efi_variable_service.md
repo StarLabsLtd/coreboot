@@ -16,9 +16,11 @@ store directly.
 
 The store uses the existing authenticated EFI store format. ASS
 recovers interrupted fault-tolerant writes (FTW) and converts legacy 64 KiB
-blocks to 4 KiB blocks on cold boot. A store that cannot be recovered is
-left untouched and the service does not start, because the spare may hold
-the only complete copy. The service survives S3 resume. Time-authenticated
+blocks to 4 KiB blocks on cold boot. A store whose primary and spare have
+no recognizable header, and whose fault-tolerant write area is erased, is
+reinitialized. Any other store that cannot be recovered is left untouched
+and the service does not start, because the spare may hold the only
+complete copy. The service survives S3 resume. Time-authenticated
 variables must be non-volatile; ASS refuses a volatile one.
 
 ASS always checks that it can protect itself. If a check fails, coreboot
@@ -68,8 +70,9 @@ EDK2 event GUIDs. A notification out of order returns
 `EFI_ACCESS_DENIED`, but still applies the locks of the phase it
 announces.
 
-When SMM finalization converts a 64 KiB store to 4 KiB blocks, coreboot
-reboots before the payload runs.
+When SMM finalization converts a 64 KiB store to 4 KiB blocks, or
+reinitializes an unrecoverable store, coreboot reboots before the payload
+runs.
 
 `ASS_UEFI_VERIFIER` builds the signature verifier. Without it, ASS refuses
 every time-authenticated write. `ASS_CHECK_SB_OBJECTS` also accepts signed

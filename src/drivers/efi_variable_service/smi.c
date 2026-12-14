@@ -9,6 +9,7 @@
 #include <device/pci_ops.h>
 #include <efi_variable_service.h>
 #include <fmap_config.h>
+#include <intelblocks/fast_spi.h>
 #include <soc/pci_devs.h>
 #include <string.h>
 #include <Uefi/UefiMultiPhase.h>
@@ -257,6 +258,12 @@ int efi_variable_service_finalize(void)
 	const bool resume = smm_efi_variable_service_is_s3_resume();
 	const uint64_t status = start_owner(resume);
 
+	if (!resume && (status == ASS_STATUS_COMPROMISED_DATA ||
+	    status == ASS_STATUS_VOLUME_CORRUPTED) &&
+	    fast_spi_wpd_status() &&
+	    efi_fv_reinitialize(&variable_store_device,
+				CONFIG_SMMSTORE_BLOCK_SIZE) == CB_SUCCESS)
+		return EFI_VARIABLE_SERVICE_REBOOT_REQUIRED;
 	if (status)
 		return -1;
 
