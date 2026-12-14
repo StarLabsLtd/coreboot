@@ -141,4 +141,14 @@ struct ass_set {
 
 uint32_t ass_set_preflight(struct ass_set *set);
 
+enum cb_err ass_option(struct ass_owner *owner, const struct ass_policy *policy,
+	const char *name, uint32_t *value, bool write);
+
+/*
+ * Serve the request in the mailbox and return its status. The copy is
+ * ASS_MAILBOX_SIZE bytes of SMRAM, aligned for uint64_t.
+ */
+uint32_t ass_dispatch(struct ass_owner *owner, struct ass_policy *policy,
+	struct ass_mailbox *mailbox, void *copy);
+
 #endif

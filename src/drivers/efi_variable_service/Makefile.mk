@@ -9,6 +9,7 @@ smm-y += names.c
 smm-y += owner.c
 smm-y += policy.c
 smm-y += store.c
+smm-y += variables.c
 smm-y += view.c
 smm-y += write.c
 smm-$(CONFIG_ASS_UEFI_VERIFIER) += authority.c

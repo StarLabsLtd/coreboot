@@ -16,6 +16,16 @@
  */
 #define ASS_MAILBOX_SIZE	0x20000
 
+/* Values of ass_mailbox.command. */
+enum ass_command {
+	ASS_CMD_GET_VARIABLE = 1,
+	ASS_CMD_GET_NEXT_VARIABLE_NAME = 2,
+	ASS_CMD_SET_VARIABLE = 3,
+	ASS_CMD_QUERY_VARIABLE_INFO = 4,
+	ASS_CMD_SET_PHASE = 5,
+	ASS_CMD_ADD_POLICY = 6,
+};
+
 /* The mailbox starts with this header. The command's parameters follow. */
 struct ass_mailbox {
 	uint32_t command;	/* In: the command to run. Out: 0 */
@@ -40,6 +50,41 @@ _Static_assert(sizeof(struct ass_params_variable) == 28,
 /* The most name and data a variable can have and still be read back. */
 #define ASS_MAX_VARIABLE (ASS_MAILBOX_SIZE - sizeof(struct ass_mailbox) - \
 	sizeof(struct ass_params_variable))
+
+/* GET_NEXT_VARIABLE_NAME. The current name follows; the next one replaces it. */
+struct ass_params_next {
+	uint8_t guid[16];	/* In: current vendor GUID. Out: the next one */
+	uint32_t name_size;	/* In: bytes the caller can take. Out: bytes of
+				   the next name */
+} __packed;
+
+_Static_assert(sizeof(struct ass_params_next) == 20,
+	       "Unexpected ASS enumeration parameters size");
+
+/* QUERY_VARIABLE_INFO. */
+struct ass_params_query {
+	uint64_t maximum_storage;	/* Out: bytes this kind of variable may use */
+	uint64_t remaining_storage;	/* Out: bytes still free for it */
+	uint64_t maximum_variable;	/* Out: largest single variable, in bytes */
+	uint32_t attributes;		/* In: the kind of variable asked about */
+} __packed;
+
+_Static_assert(sizeof(struct ass_params_query) == 28,
+	       "Unexpected ASS query parameters size");
+
+enum ass_phase {
+	ASS_PHASE_BOOT,			/* Only firmware has run */
+	ASS_PHASE_READY_TO_BOOT,	/* The boot target is about to run */
+	ASS_PHASE_RUNTIME,		/* The operating system owns the machine */
+};
+
+/* SET_PHASE. */
+struct ass_params_phase {
+	uint32_t phase;		/* In: enum ass_phase to move forward to */
+} __packed;
+
+_Static_assert(sizeof(struct ass_params_phase) == 4,
+	       "Unexpected ASS phase parameters size");
 
 enum ass_policy_lock {
 	ASS_POLICY_LOCK_NOW = 1,	/* Read-only from now on */
