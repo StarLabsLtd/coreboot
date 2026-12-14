@@ -6,6 +6,7 @@ smm-y += ftw.c
 smm-y += names.c
 smm-y += store.c
 smm-y += view.c
+smm-$(CONFIG_ASS_UEFI_VERIFIER) += crypto/cms.c
 smm-$(CONFIG_ASS_UEFI_VERIFIER) += crypto/crypto.c
 
 # The memory overwrite lock needs only constant_time.
@@ -23,4 +24,8 @@ ass-ccopts := -I$(top)/src/drivers/efi_variable_service \
 	-DMBEDTLS_CONFIG_FILE=\"ass_mbedtls_config.h\"
 $(obj)/smm/drivers/efi_variable_service/%.o: CFLAGS_smm += $(ass-ccopts)
 $(obj)/smm/mbedtls/library/%.o: CFLAGS_smm += $(ass-ccopts)
+
+# cms.c needs one declaration that Mbed TLS keeps in a private header.
+$(obj)/smm/drivers/efi_variable_service/crypto/cms.o: CFLAGS_smm += \
+	-isystem $(top)/3rdparty/mbedtls/library
 endif

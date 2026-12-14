@@ -52,6 +52,20 @@ struct ass_crypto_owner {
 	bool allocation_failed;
 };
 
+/* Certificates found while verifying, pointing into the CMS buffer. */
+struct ass_cms_verified_signer {
+	enum ass_hash_algorithm digest_algorithm;
+	struct ass_span signer_certificate;
+	struct ass_span certificates[ASS_CRYPTO_MAX_CERTIFICATES];
+	size_t certificate_count;
+};
+
+enum ass_verify_status ass_cms_verify_detached_untrusted(
+	struct ass_crypto_owner *owner,
+	const struct ass_span *signed_data,
+	const struct ass_span *content, size_t content_count,
+	struct ass_cms_verified_signer *verified);
+
 enum ass_verify_status ass_crypto_begin(
 	struct ass_crypto_owner *owner);
 enum ass_verify_status ass_crypto_end(
