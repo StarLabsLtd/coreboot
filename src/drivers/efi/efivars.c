@@ -923,6 +923,32 @@ enum cb_err efi_fv_validate_store(const struct region_device *rdev, size_t block
 	return validate_store_size(rdev, region_device_sz(rdev), block_size, auth_format);
 }
 
+const uint8_t ass_ftw_working_block_guid[16] = {
+	0x2b, 0x29, 0x58, 0x9e, 0x68, 0x7c, 0x7d, 0x49,
+	0xa0, 0xce, 0x65, 0x00, 0xfd, 0x9f, 0x1b, 0x95,
+};
+
+/* Reflected CRC-32 used for the UEFI FTW workspace header. */
+static inline uint32_t ass_ftw_crc32(const uint8_t *data, size_t size)
+{
+	uint32_t crc = UINT32_MAX;
+
+	while (size--) {
+		crc ^= *data++;
+		for (unsigned int bit = 0; bit < 8; bit++)
+			crc = (crc >> 1) ^ (0xedb88320U & (uint32_t)-(int32_t)(crc & 1U));
+	}
+	return ~crc;
+}
+
+void ass_ftw_workspace_header(uint8_t header[ASS_FTW_WORK_HEADER_SIZE], size_t workspace_size)
+{
+	memset(header, 0xff, ASS_FTW_WORK_HEADER_SIZE);
+	memcpy(header, ass_ftw_working_block_guid, sizeof(ass_ftw_working_block_guid));
+	write_le64(header + 24, workspace_size - ASS_FTW_WORK_HEADER_SIZE);
+	write_le32(header + 16, ass_ftw_crc32(header, ASS_FTW_WORK_HEADER_SIZE));
+}
+
 static uint32_t migration_crc(uint32_t crc, const void *data, size_t size)
 {
 	const uint8_t *bytes = data;
@@ -1035,6 +1061,26 @@ static bool migration_record_erased(const struct efi_store_migration *record)
 	return true;
 }
 
+/* Finish publishing the empty workspace while the migration record still exists. */
+static bool migration_workspace(const struct region_device *rdev, size_t offset)
+{
+	uint8_t header[ASS_FTW_WORK_HEADER_SIZE], current[sizeof(header)];
+	const uint8_t valid = ASS_FTW_WORK_VALID;
+
+	if (rdev_readat(rdev, current, offset, sizeof(current)) != sizeof(current) ||
+	    !region_erased(rdev, offset + sizeof(header), EFI_STORE_NEW_BLOCK - sizeof(header)))
+		return false;
+	ass_ftw_workspace_header(header, EFI_STORE_NEW_BLOCK);
+	if (current[ASS_FTW_WORK_STATE_OFFSET] == valid) {
+		header[ASS_FTW_WORK_STATE_OFFSET] = valid;
+		return !memcmp(current, header, sizeof(header));
+	}
+
+	return efi_store_erased_subset(header, current, sizeof(header)) &&
+		region_update(rdev, offset, sizeof(header), header) &&
+		region_update(rdev, offset + ASS_FTW_WORK_STATE_OFFSET, sizeof(valid), &valid);
+}
+
 enum efi_fv_migration efi_fv_migration_recover(const struct region_device *rdev, void *scratch,
 					       size_t scratch_size)
 {
@@ -1058,11 +1104,12 @@ enum efi_fv_migration efi_fv_migration_recover(const struct region_device *rdev,
 		return EFI_FV_MIGRATION_NONE;
 	/* A torn final erase can only set bits in the completed record. */
 	if (authenticated_store(rdev, EFI_STORE_NEW_BLOCK) &&
-	    region_erased(rdev, image_size, half) &&
+	    region_erased(rdev, half, image_size) &&
 	    !migration_data_crc(rdev, 0, image_size, buffer, &crc) &&
 	    migration_matches_erased_record(&record, size, crc) &&
 	    region_erased(rdev, journal + sizeof(record), EFI_STORE_NEW_BLOCK - sizeof(record)))
-		return migration_erase(rdev, journal, EFI_STORE_NEW_BLOCK) ?
+		return migration_workspace(rdev, image_size) &&
+			migration_erase(rdev, journal, EFI_STORE_NEW_BLOCK) ?
 			EFI_FV_MIGRATION_DONE : EFI_FV_MIGRATION_FAILED;
 	if (memcmp(record.magic, EFI_MIGRATION_MAGIC, sizeof(record.magic)) ||
 	    record.state == UINT8_MAX)
@@ -1083,8 +1130,8 @@ enum efi_fv_migration efi_fv_migration_recover(const struct region_device *rdev,
 	}
 	if (migration_data_crc(rdev, 0, image_size, buffer, &crc) || crc != record.data_crc ||
 	    !authenticated_store(rdev, EFI_STORE_NEW_BLOCK) ||
-	    !region_erased(rdev, image_size, EFI_STORE_NEW_BLOCK) ||
-	    !migration_write_state(rdev, journal, EFI_MIGRATION_COMPLETE))
+	    !migration_write_state(rdev, journal, EFI_MIGRATION_COMPLETE) ||
+	    !migration_workspace(rdev, image_size))
 		return EFI_FV_MIGRATION_FAILED;
 	/* Keep the committed record until all other spare blocks are erased. */
 	return migration_erase(rdev, half, image_size) &&

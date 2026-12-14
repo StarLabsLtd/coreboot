@@ -11,25 +11,9 @@
 
 #include "ass_store.h"
 
-/* Reflected CRC-32 used for the UEFI FTW workspace header. */
-static inline uint32_t ass_ftw_crc32(const uint8_t *data, size_t size)
-{
-	uint32_t crc = UINT32_MAX;
-
-	while (size--) {
-		crc ^= *data++;
-		for (unsigned int bit = 0; bit < 8; bit++)
-			crc = (crc >> 1) ^ (0xedb88320U & (uint32_t)-(int32_t)(crc & 1U));
-	}
-	return ~crc;
-}
-
-#define ASS_FTW_WORK_HEADER_SIZE 32U
 #define ASS_FTW_WRITE_HEADER_SIZE 40U
 #define ASS_FTW_WRITE_RECORD_SIZE 40U
-#define ASS_FTW_WORK_STATE_OFFSET 20U
 #define ASS_FTW_STATE_ERASED 0xffU
-#define ASS_FTW_WORK_VALID 0xfeU
 #define ASS_FTW_HEADER_ALLOCATED 0xfeU
 #define ASS_FTW_HEADER_WRITES_ALLOCATED 0xfcU
 #define ASS_FTW_HEADER_ABORTED 0xfaU
@@ -38,7 +22,6 @@ static inline uint32_t ass_ftw_crc32(const uint8_t *data, size_t size)
 #define ASS_FTW_RECORD_DESTINATION_COMPLETE 0xf9U
 
 extern const uint8_t ass_ftw_coreboot_caller_guid[16];
-extern const uint8_t ass_ftw_working_block_guid[16];
 
 enum ass_ftw_action {
 	ASS_FTW_FAIL_CLOSED = 0,
@@ -83,10 +66,6 @@ struct ass_ftw_plan {
 	 */
 	bool reinitializable;
 };
-
-/* Encode an uncommitted header. The caller clears the valid bit after readback. */
-void ass_ftw_workspace_header(uint8_t header[ASS_FTW_WORK_HEADER_SIZE],
-	size_t workspace_size);
 
 /*
  * CB_EFI_FVH_INVALID means both store headers are invalid. On other errors the

@@ -35,6 +35,16 @@ enum cb_err efi_fv_validate_store(const struct region_device *rdev, size_t block
 enum cb_err efi_fv_store_block_size(const struct region_device *rdev, size_t preferred,
 				    size_t *block_size);
 
+#define ASS_FTW_WORK_HEADER_SIZE 32U
+#define ASS_FTW_WORK_STATE_OFFSET 20U
+#define ASS_FTW_WORK_VALID 0xfeU
+
+extern const uint8_t ass_ftw_working_block_guid[16];
+
+/* Encode an uncommitted header. The caller clears the valid bit after readback. */
+void ass_ftw_workspace_header(uint8_t header[ASS_FTW_WORK_HEADER_SIZE],
+	size_t workspace_size);
+
 enum efi_fv_migration {
 	EFI_FV_MIGRATION_FAILED = -1,
 	/* There was nothing to convert or recover. */

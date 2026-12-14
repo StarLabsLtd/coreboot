@@ -29,10 +29,6 @@ static const uint8_t variable_store_guid[16] = {
 	0x16, 0x36, 0xcf, 0xdd, 0x75, 0x32, 0x64, 0x41,
 	0x98, 0xb6, 0xfe, 0x85, 0x70, 0x7f, 0xfe, 0x7d,
 };
-const uint8_t ass_ftw_working_block_guid[16] = {
-	0x2b, 0x29, 0x58, 0x9e, 0x68, 0x7c, 0x7d, 0x49,
-	0xa0, 0xce, 0x65, 0x00, 0xfd, 0x9f, 0x1b, 0x95,
-};
 const uint8_t ass_ftw_coreboot_caller_guid[16] = {
 	0xf3, 0x2e, 0xa5, 0xc4, 0x27, 0x4e, 0xe2, 0x47,
 	0x95, 0x0b, 0xfd, 0xaa, 0xb5, 0x21, 0xb8, 0x95,
@@ -101,14 +97,6 @@ static bool caller_guid_valid(const uint8_t *guid)
 			return true;
 	}
 	return false;
-}
-
-void ass_ftw_workspace_header(uint8_t header[32], size_t workspace_size)
-{
-	memset(header, 0xff, 32);
-	memcpy(header, ass_ftw_working_block_guid, 16);
-	write_le64(header + 24, workspace_size - 32);
-	write_le32(header + 16, ass_ftw_crc32(header, 32));
 }
 
 enum fv_header_status {
@@ -192,22 +180,15 @@ static bool has_other_fv(const uint8_t *region, size_t region_size, size_t block
 			&header_size, &store_size) != FV_HEADER_INVALID;
 }
 
-static bool workspace_header_valid(const uint8_t *workspace, size_t size,
-	uint8_t expected_state)
+static bool workspace_header_valid(const uint8_t *workspace, size_t size)
 {
 	uint8_t canonical[ASS_FTW_WORK_HEADER_SIZE];
 
-	if (size < ASS_FTW_WORK_HEADER_SIZE ||
-	    memcmp(workspace, ass_ftw_working_block_guid,
-		sizeof(ass_ftw_working_block_guid)) ||
-	    workspace[ASS_FTW_WORK_STATE_OFFSET] != expected_state ||
-	    !ass_bytes_are(workspace + ASS_FTW_WORK_STATE_OFFSET + 1U,
-		3, ASS_FTW_STATE_ERASED) ||
-	    read_le64(workspace + 24) != size - ASS_FTW_WORK_HEADER_SIZE)
+	if (size < sizeof(canonical))
 		return false;
-	memcpy(canonical, workspace, sizeof(canonical));
-	memset(canonical + 16, 0xff, 8);
-	return read_le32(workspace + 16) == ass_ftw_crc32(canonical, sizeof(canonical));
+	ass_ftw_workspace_header(canonical, size);
+	canonical[ASS_FTW_WORK_STATE_OFFSET] = ASS_FTW_WORK_VALID;
+	return !memcmp(workspace, canonical, sizeof(canonical));
 }
 
 static bool workspace_uncommitted(const uint8_t *workspace, size_t size)
@@ -456,9 +437,9 @@ enum cb_err ass_ftw_plan(const void *region, size_t region_size,
 	candidate.fv_header_size = header_size;
 	candidate.variable_store_size = store_size;
 	working_valid = workspace_header_valid(working,
-		candidate.geometry.working_size, ASS_FTW_WORK_VALID);
+		candidate.geometry.working_size);
 	staged_valid = active_valid && workspace_header_valid(spare,
-		candidate.geometry.working_size, ASS_FTW_WORK_VALID);
+		candidate.geometry.working_size);
 	candidate.reinitializable = !working_valid && !staged_valid &&
 		spare_status == FV_HEADER_INVALID;
 	if (working_valid && staged_valid) {
