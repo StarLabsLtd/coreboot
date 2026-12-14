@@ -6,6 +6,7 @@ smm-y += crypto/arena.c
 smm-y += ftw.c
 smm-y += media.c
 smm-y += names.c
+smm-y += owner.c
 smm-y += store.c
 smm-y += view.c
 smm-y += write.c

@@ -29,7 +29,24 @@ uint32_t ass_authorize(struct ass_owner *owner,
 	bool trusted_presence, uint32_t post_auth_status, void *scratch,
 	struct ass_update *update);
 
+/* The source index and changes remain immutable while packing an inactive bank. */
+size_t ass_pack_bank(const struct ass_store_index *source,
+	const struct ass_change *changes, size_t count, uint8_t *candidate);
+bool ass_emit_record(uint8_t *candidate, size_t capacity, size_t *used,
+	const struct ass_change *change);
+uint32_t ass_build_candidate(const struct ass_store_index *source,
+	const struct ass_update *update, uint8_t *candidate,
+	const struct ass_store_limits *limits, uint32_t maximum_data_size,
+	struct ass_store_index *next);
+
 struct ass_set;
+
+/* Build into a bank disjoint from the preflighted set and source index.
+ * If record is supplied, a clean tail append also produces its erased-state media record.
+ */
+uint32_t ass_write_candidate(const struct ass_set *set, uint32_t maximum_data_size,
+	uint8_t *candidate, uint8_t *record, size_t maximum_store_size,
+	struct ass_write_plan *plan);
 
 enum ass_signature_db_profile {
 	ASS_SIGNATURE_DB = 0,
