@@ -3,6 +3,7 @@
 #ifndef ASS_OWNER_H
 #define ASS_OWNER_H
 
+#include <commonlib/bsd/ass_mailbox.h>
 #include <commonlib/bsd/cb_err.h>
 #include <commonlib/helpers.h>
 #include <commonlib/region.h>
@@ -11,6 +12,24 @@
 #include <types.h>
 
 #include "ass_verify.h"
+
+#define ASS_POLICY_BYTES 512U
+#define ASS_POLICY_SLOTS 128U
+
+/* Each entry is a struct ass_params_policy followed by its name. */
+struct ass_policy {
+	_Alignas(uint16_t) uint8_t entries[ASS_POLICY_SLOTS][ASS_POLICY_BYTES];
+	size_t count;
+};
+
+const struct ass_params_policy *ass_policy_find(const struct ass_policy *policy,
+	const uint16_t *name, size_t name_size, const void *guid);
+/* The name follows the entry, as it does in the mailbox. */
+uint32_t ass_policy_register(struct ass_policy *policy,
+	const struct ass_params_policy *entry);
+/* Return ASS_STATUS_WRITE_PROTECTED for a variable that a policy locks. */
+uint32_t ass_policy_check(const struct ass_policy *policy, const uint16_t *name,
+	const void *guid);
 
 struct ass_owner;
 

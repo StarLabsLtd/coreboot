@@ -41,4 +41,19 @@ _Static_assert(sizeof(struct ass_params_variable) == 28,
 #define ASS_MAX_VARIABLE (ASS_MAILBOX_SIZE - sizeof(struct ass_mailbox) - \
 	sizeof(struct ass_params_variable))
 
+enum ass_policy_lock {
+	ASS_POLICY_LOCK_NOW = 1,	/* Read-only from now on */
+};
+
+/* ADD_POLICY. The name follows. */
+struct ass_params_policy {
+	uint8_t guid[16];	/* In: vendor GUID the policy covers */
+	uint16_t name_size;	/* In: bytes of the name; 0 covers every name */
+	uint8_t lock;		/* In: enum ass_policy_lock */
+	uint8_t unused;		/* Set to zero */
+} __packed;
+
+_Static_assert(sizeof(struct ass_params_policy) == 20,
+	       "Unexpected ASS policy parameters size");
+
 #endif
