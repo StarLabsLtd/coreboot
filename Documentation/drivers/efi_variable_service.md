@@ -59,11 +59,30 @@ it. With `SECURITY_FAIL_CLOSED`, ASS refuses a store that holds a damaged
 record instead. In every build, an interrupted write at the end of the
 store is erased.
 
+With `DRIVERS_EFI_UPDATE_CAPSULES`, the payload authenticates the capsule
+before sending BEGIN and checks its version policy before sending PROGRAM.
+ASS refuses capsule programming once ReadyToBoot
+has been delivered and abandons an open capsule at that point. It hashes
+every source block when it accepts a capsule and checks each block again
+when it reads it, so the payload cannot change the capsule afterwards.
+ASS checks the installed and incoming flash maps and requires both maps
+to agree with the live SMMSTORE geometry. An absent region list, or a
+listed incoming region that is missing, moved or resized in the
+installed layout, selects the installed BIOS window. A usable incoming
+descriptor must agree with that window. ASS skips SMMSTORE blocks and
+applies the platform flash protections. The capsule must lie in RAM between 1 MiB
+and the top of CBMEM, outside the mailbox and SMRAM. With capsules enabled,
+ASS selects `DRIVERS_EFI_CAPSULE_ON_DISK_SUPPORT`. The disk delivery bit
+in `OsIndications` selects flash-update boot mode. ASS skips the scan
+for capsule pointers in RAM.
+
 ASS always checks that it can protect itself. If a check fails, coreboot
 logs the failure and the service does not start. The exception is a CPU
 without SMM code access checking, where ASS logs a warning and still
-starts. With `SECURITY_FAIL_CLOSED`, a failed check stops boot. ASS does
-not change the BIOS Lock policy of the platform.
+starts. If only the capsule service cannot be set up, ASS refuses capsule
+requests and still serves variables. With `SECURITY_FAIL_CLOSED`, a failed
+check stops boot. ASS does not change the BIOS Lock policy of the
+platform.
 
 ASS logs why it did not start, why it refused a store, and when it
 erased, rewrote or converted one. It also logs a refused signature, but
@@ -79,9 +98,13 @@ never a variable's name or data. Messages from SMM need `DEBUG_SMI`.
 
 With `ASS`, the EDK2 recipe passes
 `-D VARIABLE_SUPPORT=SPI -D ASS=TRUE`. The builder selects a repository
-and revision that implement the ASS mailbox.
+and revision that implement the ASS mailbox and, for capsule updates,
+the capsule commands below and payload-side capsule authentication.
 The `LB_TAG_SMMSTOREV2` entry remains available for raw reads. ASS
 refuses its writes, clears and full-flash access.
+With `DRIVERS_EFI_UPDATE_CAPSULES` the EDK2 recipe also sets
+`PcdCapsuleInRamSupport` to `FALSE`, so EDK2 reports an unsupported in-RAM
+capsule instead of storing a pointer that coreboot ignores.
 
 ## Payload interface
 
@@ -145,9 +168,10 @@ request at a time and does nothing on S3 resume.
 | `EFI_WRITE_PROTECTED` | 0x80000008 | locked or read-only variable; verifier not built; policy after ReadyToBoot |
 | `EFI_OUT_OF_RESOURCES` | 0x80000009 | store or policy table full |
 | `EFI_NOT_FOUND` | 0x8000000e | no such variable; end of GET_NEXT |
-| `EFI_ACCESS_DENIED` | 0x8000000f | memory overwrite request lock is held |
+| `EFI_ACCESS_DENIED` | 0x8000000f | memory overwrite request lock is held; capsule command after ReadyToBoot, with the wrong token or while another capsule is open |
 | `EFI_ALREADY_STARTED` | 0x80000014 | the name already has a policy |
-| `EFI_SECURITY_VIOLATION` | 0x8000001a | signature or presence check failed |
+| `EFI_INCOMPATIBLE_VERSION` | 0x80000019 | capsule does not fit the installed flash layout |
+| `EFI_SECURITY_VIOLATION` | 0x8000001a | signature or presence check failed; capsule changed after BEGIN |
 
 ### Commands
 
@@ -213,12 +237,50 @@ each way:
 A policy makes the variables it covers read-only at once, until the next
 cold boot. A request is at most 512 bytes and ASS holds 128 policies.
 
+With `DRIVERS_EFI_UPDATE_CAPSULES`, ASS also serves the capsule commands.
+Without it, or if the capsule service could not be set up, they return
+`EFI_UNSUPPORTED`.
+
+`ASS_CMD_CAPSULE_INFO` (0x10), `struct ass_params_capsule_info`, 8 bytes
+each way. It still answers after ReadyToBoot:
+
+| Offset | Size | Field | Direction |
+|---:|---:|---|---|
+| 0 | 4 | `flash_size` | out: size of the flash in bytes |
+| 4 | 4 | `block_size` | out: bytes that one PROGRAM covers |
+
+`ASS_CMD_CAPSULE_BEGIN` (0x11), `struct ass_params_capsule_begin`:
+
+| Offset | Size | Field | Direction |
+|---:|---:|---|---|
+| 0 | 8 | `address` | in: physical address of the signed data |
+| 8 | 4 | `size` | in: bytes of signed data |
+| 12 | 4 | `header_size` | in: bytes of the image header, 32 |
+| 16 | 4 | `signature_size` | in: bytes of signature that follow, not 0 |
+| 20 | 4 | `transaction` | out: token for PROGRAM and CLOSE |
+| 24 | `signature_size` | signature | in: ASS does not read it |
+
+The answer has 24 bytes.
+
+`ASS_CMD_CAPSULE_PROGRAM` (0x12), `struct ass_params_capsule_program`:
+
+| Offset | Size | Field | Direction |
+|---:|---:|---|---|
+| 0 | 4 | `transaction` | in: token from BEGIN |
+| 4 | 4 | `block` | in: the block to program; blocks go in order |
+
+`ASS_CMD_CAPSULE_CLOSE` (0x13), `struct ass_params_capsule_close`:
+
+| Offset | Size | Field | Direction |
+|---:|---:|---|---|
+| 0 | 4 | `transaction` | in: token from BEGIN |
+
 ### Phases
 
 | Phase | Entered by | Effect |
 |---|---|---|
 | 0, boot | cold boot | Firmware counts as a present user. Policies can be added. |
-| 1, `ASS_PHASE_READY_TO_BOOT` | SET_PHASE(1) | Policy registration ends. Unsigned Secure Boot changes stop. The default key variables (`PKDefault` and the others) become read-only. The memory overwrite request lock is sealed. `VarErrorFlag` is maintained. The store is reclaimed if little space is left. coreboot's own SMM code stops reading options from the store. |
+| 1, `ASS_PHASE_READY_TO_BOOT` | SET_PHASE(1) | Policy registration ends. Unsigned Secure Boot changes stop. The default key variables (`PKDefault` and the others) become read-only. The memory overwrite request lock is sealed. An open capsule is abandoned and capsule programming ends. `VarErrorFlag` is maintained. The store is reclaimed if little space is left. coreboot's own SMM code stops reading options from the store. |
 | 2, `ASS_PHASE_RUNTIME` | SET_PHASE(2), or S3 resume | Only variables with `EFI_VARIABLE_RUNTIME_ACCESS` are visible. Volatile variables cannot be created or changed. |
 
 A UEFI payload sends phase 1 at ReadyToBoot and phase 2 at
@@ -250,3 +312,75 @@ room for it.
 ASS uses the `3rdparty/mbedtls` submodule, which the build checks out when
 ASS is selected. `configs/config.starlabs_lite_adl.ass` builds ASS for one
 board.
+
+## Capsule trust model
+
+ASS does not verify capsule signatures. The payload authenticates the
+capsule before it sends BEGIN and checks the version before it sends
+PROGRAM. ASS cannot tell whether the payload did either. It never reads
+the signature, and it does not read the version fields of the image
+header, so it does not stop a downgrade.
+
+On BEGIN, ASS checks only that the write plan fits the flash layout:
+
+- The capsule lies in RAM between 1 MiB and the top of CBMEM, outside
+  the mailbox and SMRAM.
+- The image header has the expected signature and size and carries the
+  image GUID from `DRIVERS_EFI_MAIN_FW_GUID`. The GUID is public, so
+  this guards against a capsule for another board, not against forgery.
+- The data is larger than `ROM_SIZE` by at most 64 KiB, which holds the
+  image header and the region list.
+- The installed flash map and the incoming one both place SMMSTORE where
+  this build has it.
+- The plan holds the regions named in the capsule's region list, if each
+  has the same offset and size in both flash maps. Otherwise the plan is
+  the installed BIOS region, and an incoming flash descriptor with a
+  usable BIOS region must agree with it.
+- A plan that lies wholly inside SMMSTORE is refused.
+- Every planned 64 KiB block that a flash protected range covers already
+  holds the incoming data. If not, BEGIN fails before any write.
+
+ASS records a SHA-256 hash of every 64 KiB block of the capsule in SMRAM
+on BEGIN and checks the block against it on every later read. The hashes
+are taken when ASS accepts the capsule, not when the payload verified
+it. They show that ASS programs the data it planned from. They do not
+tie that data to the signature the payload checked.
+
+PROGRAM takes one block per request, in order. ASS skips SMMSTORE
+blocks, only compares blocks under a protected range, and erases, writes
+and reads back the others with the SPI write window open in SMM. A block
+that fails ends the transaction. ASS does not restore the blocks it
+has already programmed.
+
+Code that can write the mailbox and raise the APM SMI before ReadyToBoot
+is delivered can make ASS program any image that passes these checks,
+signed or not. That is the payload, and anything the payload runs before
+then. The checks keep such an image out of the variable store and out of
+flash under a protected range, and limit it to regions that match in
+both flash maps or to the BIOS region. They do not make the image
+authentic. If the payload is compromised or skips its checks, ASS adds
+no second check.
+
+Once the payload has sent ReadyToBoot or ExitBootServices, ASS refuses
+BEGIN, PROGRAM and CLOSE and abandons an open capsule. An attacker with
+ring-0 code at runtime therefore cannot:
+
+- program flash through the capsule requests. Only INFO still answers,
+  with the flash and block sizes;
+- change the variable store through a capsule, before or after
+  ReadyToBoot.
+
+The same attacker can:
+
+- write a capsule to the EFI system partition and set the disk delivery
+  bit in `OsIndications`, as an operating system does to request an
+  update. The next boot is a flash-update boot and the payload processes
+  the capsule. Only the payload's signature check decides whether ASS is
+  asked to program it;
+- offer an older capsule with a valid signature. Only the payload's
+  version check stops that downgrade.
+
+The runtime refusal depends on the payload delivering ReadyToBoot or
+ExitBootServices before it starts code it does not trust. ASS learns of
+these events only from the payload. If neither is delivered, the capsule
+requests stay available.
