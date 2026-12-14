@@ -25,6 +25,9 @@ static enum service_state current_state;
 static struct ass_handoff *handoff;
 static struct region_device variable_store_device;
 
+/* A store in 64 KiB blocks is opened in those blocks to convert it. */
+#define ASS_BLOCK_SIZE (CONFIG(ASS_CONVERT_EDK2_VS) ? EFI_STORE_OLD_BLOCK : \
+	CONFIG_SMMSTORE_BLOCK_SIZE)
 #define ASS_STORE_SIZE (EFI_FV_VARIABLE_SIZE(FMAP_SECTION_SMMSTORE_SIZE, \
 	CONFIG_SMMSTORE_BLOCK_SIZE) - EFI_FV_HEADER_SIZE)
 
@@ -42,9 +45,9 @@ struct ass_state {
 	_Alignas(16) uint8_t message[ASS_MAILBOX_SIZE];
 	_Alignas(16) uint8_t image[FMAP_SECTION_SMMSTORE_SIZE];
 	_Alignas(16) uint8_t candidate[FMAP_SECTION_SMMSTORE_SIZE];
-	_Alignas(16) uint8_t verify[CONFIG_SMMSTORE_BLOCK_SIZE];
-	_Alignas(16) uint8_t journal[CONFIG_SMMSTORE_BLOCK_SIZE];
-	_Alignas(16) uint8_t scratch[CONFIG_SMMSTORE_BLOCK_SIZE];
+	_Alignas(16) uint8_t verify[ASS_BLOCK_SIZE];
+	_Alignas(16) uint8_t journal[ASS_BLOCK_SIZE];
+	_Alignas(16) uint8_t scratch[ASS_BLOCK_SIZE];
 };
 
 static_assert(ASS_HANDOFF_SIZE + sizeof(struct ass_state) <=
@@ -63,7 +66,7 @@ static int prepare_store(void)
 	    region_create_untrusted(&region, handoff->store_offset, handoff->store_size) ||
 	    boot_device_rw_subregion(&region, &variable_store_device))
 		return -1;
-	/* A store in 64 KiB blocks is replaced when it is opened. */
+	/* A store in 64 KiB blocks is converted or replaced when it is opened. */
 	if (handoff->store_block_size != CONFIG_SMMSTORE_BLOCK_SIZE &&
 	    handoff->store_block_size != EFI_STORE_OLD_BLOCK)
 		return -1;
@@ -158,6 +161,21 @@ int ass_finalize(void)
 		return -1;
 	}
 	const bool resume = smm_ass_is_s3_resume();
+
+	/* Finish an interrupted conversion before the store is opened. */
+	if (CONFIG(ASS_CONVERT_EDK2_VS) && !resume) {
+		const enum efi_fv_migration migration = efi_fv_migration_recover(
+			&variable_store_device, ass->scratch, sizeof(ass->scratch));
+
+		if (migration == EFI_FV_MIGRATION_FAILED) {
+			printk(BIOS_ERR, "ASS: store conversion to 4 KiB blocks failed\n");
+			return -1;
+		}
+		if (migration == EFI_FV_MIGRATION_DONE) {
+			printk(BIOS_WARNING, "ASS: store converted to 4 KiB blocks\n");
+			return ASS_REBOOT_REQUIRED;
+		}
+	}
 	const uint32_t status = start_owner(resume);
 
 	if (status == ASS_OWNER_REBOOT)

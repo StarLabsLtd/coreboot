@@ -287,7 +287,7 @@ uint32_t ass_owner_open(struct ass_owner *local, struct ass_flash *flash,
 	const struct region_device *region, void *storage, size_t storage_size,
 	size_t maximum_data_size, size_t preferred_block_size)
 {
-	if (flash->media.block_size != preferred_block_size)
+	if (!CONFIG(ASS_CONVERT_EDK2_VS) && flash->media.block_size != preferred_block_size)
 		return replace_store(region, preferred_block_size);
 	uint32_t status = ass_flash_open(flash, region);
 
@@ -321,9 +321,13 @@ uint32_t ass_owner_open(struct ass_owner *local, struct ass_flash *flash,
 		return refuse_store("a Secure Boot mode variable is malformed");
 
 	local->flash = flash;
+	const bool migrate = CONFIG(ASS_CONVERT_EDK2_VS) &&
+		preferred_block_size == EFI_STORE_NEW_BLOCK &&
+		flash->media.block_size == EFI_STORE_OLD_BLOCK &&
+		efi_fv_migration_supported(region);
 	const bool has_certdb = ass_store_find(&local->index,
 		ass_certdb_guid, ass_certdb_name, sizeof(ass_certdb_name)) != NULL;
-	if (has_certdb && (!has_vendor_keys || local->index.dirty_tail_offset)) {
+	if (has_certdb && (migrate || !has_vendor_keys || local->index.dirty_tail_offset)) {
 		status = recover_certdb(local, true);
 
 		if (ass_status_error(status))
@@ -332,6 +336,21 @@ uint32_t ass_owner_open(struct ass_owner *local, struct ass_flash *flash,
 	const struct ass_store_entry *custom = ass_key_find(&local->index,
 		ASS_MODE_KEY_CUSTOM_MODE);
 
+	/* A full legacy store can make room for metadata only after conversion. */
+	if (migrate) {
+		if (custom &&
+		    custom->attributes != ass_mode_attributes(ASS_MODE_KEY_CUSTOM_MODE))
+			return ASS_STATUS_INVALID_PARAMETER;
+		const enum efi_fv_migration result = efi_fv_migrate_4k(region, flash->scratch,
+			flash->media.block_size);
+
+		if (result == EFI_FV_MIGRATION_FAILED)
+			return ASS_STATUS_DEVICE_ERROR;
+		if (result == EFI_FV_MIGRATION_DONE) {
+			printk(BIOS_WARNING, "ASS: store converted to 4 KiB blocks\n");
+			return ASS_OWNER_REBOOT;
+		}
+	}
 	/* Read before the repair, which may add records. */
 	const bool restore_enable = pk && enable == ASS_MODE_ABSENT;
 

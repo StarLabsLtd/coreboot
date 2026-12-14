@@ -45,6 +45,22 @@ extern const uint8_t efi_ftw_working_block_guid[16];
 void efi_ftw_workspace_header(uint8_t header[EFI_FTW_WORK_HEADER_SIZE],
 	size_t workspace_size);
 
+enum efi_fv_migration {
+	EFI_FV_MIGRATION_FAILED = -1,
+	/* There was nothing to convert or recover. */
+	EFI_FV_MIGRATION_NONE,
+	/* The store changed geometry, so the caller must reboot to reprobe it. */
+	EFI_FV_MIGRATION_DONE,
+};
+
+bool efi_fv_migration_supported(const struct region_device *rdev);
+/* Stage only after recovery and validation with the original geometry. */
+enum efi_fv_migration efi_fv_migrate_4k(const struct region_device *rdev, void *scratch,
+					size_t scratch_size);
+/* Recover a committed conversion using a private 4 KiB buffer. */
+enum efi_fv_migration efi_fv_migration_recover(const struct region_device *rdev, void *scratch,
+					       size_t scratch_size);
+
 /**
  * efi_fv_get_option
  * Use the provided EFI variable store inside the region device as variable store.
@@ -172,6 +188,21 @@ bool efi_fv_format_header(void *header, size_t capacity,
 /* The old and new layouts share the same half-store FTW spare. */
 #define EFI_STORE_OLD_BLOCK 0x10000
 #define EFI_STORE_NEW_BLOCK 0x1000
+#define EFI_MIGRATION_COMMITTED 0xfe
+#define EFI_MIGRATION_COMPLETE 0xfc
+
+struct efi_store_migration {
+	uint8_t magic[8];
+	uint32_t store_size;
+	uint32_t data_crc;
+	uint32_t header_crc;
+	uint8_t state;
+	uint8_t reserved[3];
+};
+
+_Static_assert(sizeof(struct efi_store_migration) == 24, "Migration record layout changed");
+
+#define EFI_MIGRATION_MAGIC "EFIMIG4K"
 
 static inline bool efi_store_erased_subset(const void *expected, const void *observed,
 	size_t size)
@@ -183,6 +214,23 @@ static inline bool efi_store_erased_subset(const void *expected, const void *obs
 		if ((b[i] & a[i]) != a[i])
 			return false;
 	return true;
+}
+
+/* Only the single-block-map FV layout is convertible. Preserve its original
+ * header bytes and authentication metadata while changing four wire fields.
+ */
+static inline void efi_store_migration_resize_header(uint8_t *header, uint32_t size)
+{
+	const size_t fv_size = EFI_FV_HEADER_SIZE;
+	uint16_t checksum = 0;
+
+	write_le32(header + 56, size / EFI_STORE_NEW_BLOCK); /* BlockMap[0].NumBlocks */
+	write_le32(header + 60, EFI_STORE_NEW_BLOCK);       /* BlockMap[0].Length */
+	write_le16(header + 50, 0);
+	for (size_t i = 0; i < fv_size; i += sizeof(uint16_t))
+		checksum += read_le16(header + i);
+	write_le16(header + 50, -checksum);
+	write_le32(header + fv_size + 16, size / 2 - EFI_STORE_NEW_BLOCK - fv_size);
 }
 
 #endif

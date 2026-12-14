@@ -51,6 +51,44 @@ static const uint8_t ftw_caller_guids[][16] = {
 	},
 };
 
+/* Only a clean, authoritative legacy primary may discard a staging copy. */
+static bool uncommitted_migration(const uint8_t *active, const uint8_t *spare,
+	const struct efi_fv_geometry *g)
+{
+	if (g->block_size != EFI_STORE_OLD_BLOCK || g->block_count < 4 || g->block_count % 2 ||
+	    read_le16(active + 48) != EFI_FV_HEADER_SIZE)
+		return false;
+	const uint32_t image_size = g->spare_offset + g->spare_size;
+	const size_t journal = g->spare_size - EFI_STORE_NEW_BLOCK;
+	struct efi_store_migration record;
+	uint8_t header[EFI_FV_PREFIX_SIZE];
+
+	memcpy(&record, spare + journal, sizeof(record));
+	if (record.state != 0xff || (record.store_size & image_size) != image_size ||
+	    !ass_bytes_are(record.reserved, sizeof(record.reserved), 0xff) ||
+	    !ass_bytes_are(spare + journal + sizeof(record),
+			       EFI_STORE_NEW_BLOCK - sizeof(record), 0xff) ||
+	    !ass_bytes_are(spare + g->variable_size, journal - g->variable_size, 0xff))
+		return false;
+	for (size_t i = 0; i < sizeof(record.magic); i++)
+		if ((record.magic[i] & EFI_MIGRATION_MAGIC[i]) != EFI_MIGRATION_MAGIC[i])
+			return false;
+
+	/* A conversion to 4 KiB blocks stages data before writing the journal.
+	 * Every programmed bit must belong to the exact conversion of the old FV.
+	 * This comparison also recognizes a torn erase of this staging copy.
+	 */
+	memcpy(header, active, sizeof(header));
+	efi_store_migration_resize_header(header, image_size);
+	for (size_t i = 0; i < g->variable_size; i++) {
+		const uint8_t expected = i < sizeof(header) ? header[i] : active[i];
+
+		if ((spare[i] & expected) != expected)
+			return false;
+	}
+	return true;
+}
+
 static bool caller_guid_valid(const uint8_t *guid)
 {
 	if (!memcmp(guid, ass_ftw_coreboot_caller_guid,
@@ -436,7 +474,8 @@ static void plan_working_workspace(struct ass_ftw_plan *plan, const uint8_t *sto
 	if (spare_tail_erased(spare, g, g->variable_size))
 		spare_copy = !memcmp(store, spare, g->variable_size) ? spare_valid :
 			workspace_erased_subset(store, spare, g->variable_size);
-	if (spare_copy) {
+	if (spare_copy || (active_valid && plan->action == ASS_FTW_CLEAN &&
+	    uncommitted_migration(store, spare, g))) {
 		plan->action = ASS_FTW_CLEANUP_SPARE;
 		plan->queue_offset = 0;
 	} else if (spare_tail_erased(spare, g, g->working_size) &&
