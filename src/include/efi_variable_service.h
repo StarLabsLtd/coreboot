@@ -38,4 +38,14 @@ _Static_assert(offsetof(struct efi_variable_service_buffer, state) == 8 &&
 _Static_assert(EFI_VARIABLE_SERVICE_BUFFER_SIZE % 0x1000 == 0,
 	       "EFI variable service buffer must be page aligned");
 
+struct efi_variable_service_spi_window {
+	bool restore_wp;
+	bool was_in_smm;
+};
+bool efi_variable_service_spi_begin(struct efi_variable_service_spi_window *window);
+/* Return false if SPI write protection could not be restored. */
+bool efi_variable_service_spi_end(const struct efi_variable_service_spi_window *window);
+/* Refuse flash access once SPI BAR0 no longer holds the address sealed at finalization. */
+bool efi_variable_service_flash_allowed(void);
+
 #endif

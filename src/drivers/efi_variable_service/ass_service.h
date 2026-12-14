@@ -50,6 +50,11 @@ enum ass_confirmed_key {
 	ASS_CONFIRMED_KEY_DBT = 5,
 };
 
+static inline bool ass_status_error(uint64_t status)
+{
+	return (status & ASS_STATUS_ERROR_BIT) != 0;
+}
+
 static inline bool ass_range_valid(const void *data, size_t size)
 {
 	return size == 0U ||

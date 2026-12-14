@@ -150,6 +150,38 @@ struct ass_record_descriptor {
 	u8 timestamp[16];
 };
 
+#define ASS_WRITE_MAX_STEPS 6U
+
+enum ass_write_action {
+	ASS_WRITE_NOOP,
+	ASS_WRITE_DELETE,
+	ASS_WRITE_TAIL_APPEND,
+	ASS_WRITE_RECLAIM,
+};
+
+enum ass_write_step_kind {
+	ASS_WRITE_STATE,
+	ASS_WRITE_RECORD,
+};
+
+struct ass_write_step {
+	enum ass_write_step_kind kind;
+	/* Offset from the start of the variable store. */
+	uint32_t offset;
+	uint32_t size;
+	uint8_t expected_state;
+	uint8_t new_state;
+};
+
+struct ass_write_plan {
+	enum ass_write_action action;
+	/* Offset from the start of the variable store. */
+	uint32_t record_offset;
+	uint32_t record_size;
+	uint32_t step_count;
+	struct ass_write_step steps[ASS_WRITE_MAX_STEPS];
+};
+
 struct ass_policy_request {
 	uint32_t attributes;
 	uint8_t vendor_guid[16];
