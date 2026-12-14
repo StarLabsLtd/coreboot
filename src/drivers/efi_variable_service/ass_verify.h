@@ -6,6 +6,31 @@
 #include "ass_store.h"
 #include "ass_crypto.h"
 
+/* Changes borrow the locked owner's request, index and private scratch. */
+struct ass_change {
+	const struct ass_store_entry *existing;
+	struct ass_record_descriptor record;
+	struct ass_span spans[2];
+	size_t span_count;
+};
+
+struct ass_update {
+	struct ass_change changes[3];
+	size_t count;
+	uint8_t modes;
+};
+
+struct ass_owner;
+uint32_t ass_authorize(struct ass_owner *owner,
+	const struct ass_store_index *index,
+	const struct ass_policy_request *request,
+	const struct ass_auth2_view *auth2,
+	const struct ass_store_entry *existing,
+	bool trusted_presence, uint32_t post_auth_status, void *scratch,
+	struct ass_update *update);
+
+struct ass_set;
+
 enum ass_signature_db_profile {
 	ASS_SIGNATURE_DB = 0,
 	ASS_PLATFORM_KEY,

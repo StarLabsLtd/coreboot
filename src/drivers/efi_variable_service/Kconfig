@@ -21,3 +21,13 @@ config ASS_UEFI_VERIFIER
 	  time-based authenticated writes whose signature checks out. Without
 	  it, ASS refuses every authenticated write and leaves out the
 	  certificate and signature code.
+
+config ASS_CHECK_SB_OBJECTS
+	bool "Accept signed Secure Boot key updates"
+	depends on ASS_UEFI_VERIFIER
+	default y
+	help
+	  Accept signed updates to the Secure Boot keys and databases (PK,
+	  KEK, db, dbx and dbt), checked against PK and KEK. Without it, ASS
+	  refuses every write to them, so Secure Boot keys cannot be enrolled
+	  or changed.
