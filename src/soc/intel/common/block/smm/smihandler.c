@@ -321,7 +321,7 @@ static void southbridge_smi_store(
 	if (save_state_ops->get_reg(RBX, node, &reg_ebx, sizeof(reg_ebx)) != 0)
 		return;
 
-	const bool wp_enabled = !fast_spi_wpd_status();
+	const bool wp_enabled = !CONFIG(ASS) && !fast_spi_wpd_status();
 	if (wp_enabled) {
 		set_insmm_sts(true);
 		/*
@@ -510,7 +510,6 @@ static int finalize(void)
 	static int finalize_done;
 	static int finalize_result;
 	const int error = CONFIG(ASS) ? APM_FINALIZE_ERROR : CB_ERR;
-
 
 	if (finalize_done) {
 		printk(BIOS_DEBUG, "SMM already finalized.\n");
