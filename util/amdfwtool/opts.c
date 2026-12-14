@@ -689,9 +689,18 @@ int amdfwtool_getopt(int argc, char *argv[], amd_cb_config *cb_config)
 	}
 
 	/* A generated backup would share the writable primary's location. */
-	if (cb_config->apcb_writable && !cb_config->have_apcb_bk) {
-		fprintf(stderr, "Error: --apcb-writable requires an APCB backup.\n\n");
-		retval = 1;
+	if (cb_config->apcb_writable) {
+		const struct amd_bios_entry *entry = amd_bios_table;
+
+		for (; entry->type != AMD_BIOS_INVALID; entry++) {
+			if (entry->type == AMD_BIOS_APCB_BK && entry->inst == 0 && entry->filename)
+				break;
+		}
+
+		if (entry->type == AMD_BIOS_INVALID) {
+			fprintf(stderr, "Error: --apcb-writable requires an instance-0 APCB backup.\n");
+			retval = 1;
+		}
 	}
 
 	if (cb_config->rom_size % 1024 != 0) {
