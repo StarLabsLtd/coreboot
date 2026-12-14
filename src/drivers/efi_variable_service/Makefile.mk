@@ -1,8 +1,26 @@
 ## SPDX-License-Identifier: GPL-2.0-only
 
 ifeq ($(CONFIG_ASS),y)
+smm-y += crypto/arena.c
 smm-y += ftw.c
 smm-y += names.c
 smm-y += store.c
 smm-y += view.c
+smm-$(CONFIG_ASS_UEFI_VERIFIER) += crypto/crypto.c
+
+# The memory overwrite lock needs only constant_time.
+ass_mbedtls := constant_time
+ass_mbedtls_verifier := asn1parse bignum bignum_core md oid pk pk_wrap pkparse \
+	platform_util rsa rsa_alt_helpers sha256 sha512 x509 x509_crt
+smm-y += $(addprefix ../../../3rdparty/mbedtls/library/,$(addsuffix .c,$(ass_mbedtls)))
+smm-$(CONFIG_ASS_UEFI_VERIFIER) += $(addprefix ../../../3rdparty/mbedtls/library/, \
+	$(addsuffix .c,$(ass_mbedtls_verifier)))
+
+# Only ASS and the Mbed TLS files it builds see the Mbed TLS headers and configuration.
+ass-ccopts := -I$(top)/src/drivers/efi_variable_service \
+	-I$(top)/src/drivers/efi_variable_service/crypto \
+	-isystem $(top)/3rdparty/mbedtls/include \
+	-DMBEDTLS_CONFIG_FILE=\"ass_mbedtls_config.h\"
+$(obj)/smm/drivers/efi_variable_service/%.o: CFLAGS_smm += $(ass-ccopts)
+$(obj)/smm/mbedtls/library/%.o: CFLAGS_smm += $(ass-ccopts)
 endif
