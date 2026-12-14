@@ -8,6 +8,8 @@ smm-y += store.c
 smm-y += view.c
 smm-$(CONFIG_ASS_UEFI_VERIFIER) += crypto/cms.c
 smm-$(CONFIG_ASS_UEFI_VERIFIER) += crypto/crypto.c
+smm-$(CONFIG_ASS_UEFI_VERIFIER) += signature_db.c
+smm-$(CONFIG_ASS_UEFI_VERIFIER) += trust.c
 
 # The memory overwrite lock needs only constant_time.
 ass_mbedtls := constant_time
