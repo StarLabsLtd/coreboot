@@ -2,6 +2,7 @@
 
 #define __SIMPLE_DEVICE__
 
+#include <acpi/acpi.h>
 #include <assert.h>
 #include <commonlib/helpers.h>
 #include <console/console.h>
@@ -10,6 +11,7 @@
 #include <device/pci.h>
 #include <device/pci_ids.h>
 #include <device/pci_ops.h>
+#include <drivers/efi/option.h>
 #include <intelblocks/cse.h>
 #include <intelblocks/fast_spi.h>
 #include <intelblocks/me.h>
@@ -1345,6 +1347,15 @@ void cse_enable_ptt(bool state)
  */
 #define CSE_ME_STATE_COMMIT_DELAY_MS	500
 
+static enum cb_err read_me_state_counter(unsigned int *counter)
+{
+	if (CONFIG(ASS) && CONFIG(USE_UEFI_VARIABLE_STORE))
+		return efi_option_get_uint("me_state_counter", counter);
+
+	*counter = get_uint_option("me_state_counter", UINT_MAX);
+	return *counter == UINT_MAX ? CB_EFI_OPTION_NOT_FOUND : CB_SUCCESS;
+}
+
 /*
  * Record a state-change attempt before talking to CSE.
  *
@@ -1359,10 +1370,20 @@ void cse_enable_ptt(bool state)
  */
 static bool me_state_change_prepare(void)
 {
-	unsigned int cmos_me_state_counter = get_uint_option("me_state_counter", UINT_MAX);
+	unsigned int cmos_me_state_counter;
 
-	if (cmos_me_state_counter == UINT_MAX)
+	/* An accepted ME state change requires a global reset. */
+	if (CONFIG(ASS) && CONFIG(USE_UEFI_VARIABLE_STORE) && acpi_is_wakeup_s3())
+		return false;
+
+	enum cb_err status = read_me_state_counter(&cmos_me_state_counter);
+
+	if (status == CB_EFI_OPTION_NOT_FOUND)
 		return true;
+	if (status != CB_SUCCESS) {
+		printk(BIOS_ERR, "HECI: failed to read me_state_counter\n");
+		return false;
+	}
 
 	printk(BIOS_DEBUG, "CMOS: me_state_counter = %u\n", cmos_me_state_counter);
 
@@ -1479,10 +1500,9 @@ static void cse_set_state(struct device *dev)
 		disable_me = false;
 	} else {
 		printk(BIOS_DEBUG, "ME is %s.\n", cmos_me_state ? "disabled" : "enabled");
-		unsigned int cmos_me_state_counter = get_uint_option("me_state_counter",
-								 UINT_MAX);
-		/* set me_state_counter to 0 */
-		if ((cmos_me_state_counter != UINT_MAX && cmos_me_state_counter != 0))
+		unsigned int counter;
+
+		if (read_me_state_counter(&counter) == CB_SUCCESS && counter)
 			set_uint_option("me_state_counter", 0);
 		return;
 	}
