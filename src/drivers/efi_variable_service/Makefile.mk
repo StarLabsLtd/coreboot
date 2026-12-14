@@ -1,7 +1,9 @@
 ## SPDX-License-Identifier: GPL-2.0-only
 
+ramstage-$(CONFIG_ASS) += ramstage.c
+
 ifeq ($(CONFIG_ASS),y)
-smm-y += variables.c
+smm-y += smi.c variables.c
 smm-y += media.c owner.c policy.c candidate.c set_preflight.c certdb.c mode.c format.c
 smm-y += route.c ftw.c store.c writer.c view.c crypto/arena.c
 smm-$(CONFIG_ASS_UEFI_VERIFIER) += authority.c private_trust.c private_binding.c

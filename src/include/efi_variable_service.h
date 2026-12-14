@@ -19,6 +19,15 @@ struct smm_runtime;
 #define EFI_VARIABLE_SERVICE_BUFFER_SIZE	\
 	(EFI_VARIABLE_SERVICE_BUFFER_HEADER_SIZE + EFI_VARIABLE_SERVICE_MESSAGE_CAPACITY)
 
+#define EFI_VARIABLE_SERVICE_BUFFER_SIGNATURE	0x52415645
+
+enum efi_variable_service_buffer_state {
+	EFI_VARIABLE_SERVICE_BUFFER_IDLE,
+	EFI_VARIABLE_SERVICE_BUFFER_REQUEST,
+	EFI_VARIABLE_SERVICE_BUFFER_RESPONSE,
+	EFI_VARIABLE_SERVICE_BUFFER_CONSTRUCTING,
+};
+
 struct efi_variable_service_buffer {
 	uint32_t signature;
 	uint16_t revision;
@@ -29,6 +38,9 @@ struct efi_variable_service_buffer {
 	uint32_t response_size;
 	uint64_t status;
 };
+
+#define EFI_VARIABLE_SERVICE_RET_SUCCESS	0
+#define EFI_VARIABLE_SERVICE_RET_FAILURE	1
 
 _Static_assert(offsetof(struct efi_variable_service_buffer, state) == 8 &&
 	       offsetof(struct efi_variable_service_buffer, status) == 24 &&
@@ -47,5 +59,23 @@ bool efi_variable_service_spi_begin(struct efi_variable_service_spi_window *wind
 bool efi_variable_service_spi_end(const struct efi_variable_service_spi_window *window);
 /* Refuse flash access once SPI BAR0 no longer holds the address sealed at finalization. */
 bool efi_variable_service_flash_allowed(void);
+
+void efi_variable_service_load(struct smm_runtime *runtime);
+void lb_efi_variable_service(struct lb_header *header);
+uint32_t efi_variable_service_communicate(void);
+/* Answer a request that must not run, so the client does not wait for it. */
+uint32_t efi_variable_service_refuse(void);
+/* Finalization may request a cold reboot after store recovery. */
+#define EFI_VARIABLE_SERVICE_REBOOT_REQUIRED 1
+int efi_variable_service_finalize(void);
+/* False once the service has stopped answering the mailbox. */
+bool efi_variable_service_request_allowed(void);
+bool efi_variable_service_spi_bar_valid(uintptr_t bar);
+/* The SPI BAR0 address sealed at finalization, or 0 before it. */
+uintptr_t efi_variable_service_spi_bar(void);
+
+enum cb_err efi_variable_service_set_uint(const char *name, uint32_t value);
+/* CB_ERR_NOT_IMPLEMENTED means the boot-time MM owner cannot serve this read. */
+enum cb_err efi_variable_service_get_uint(const char *name, uint32_t *value);
 
 #endif
