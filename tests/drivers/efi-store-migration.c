@@ -272,12 +272,37 @@ static void reject_corrupt_snapshot(void **unused)
 	assert_true(!memcmp(flash, original, OLD_VARIABLE_SIZE));
 }
 
+static void reinitialize_unrecoverable_store(void **unused)
+{
+	bool authenticated;
+
+	/* The original 64 KiB primary and its FTW spare can each recover the store. */
+	assert_int_equal(efi_fv_reinitialize(&device, 0x1000), CB_EFI_FVH_INVALID);
+	memcpy(flash + STORE_SIZE / 2, flash, HEADER_SIZE);
+	memset(flash, 0, HEADER_SIZE);
+	assert_int_equal(efi_fv_reinitialize(&device, 0x1000), CB_EFI_FVH_INVALID);
+	memset(flash + STORE_SIZE / 2, 0xff, HEADER_SIZE);
+
+	flash[OLD_VARIABLE_SIZE] = 0;
+	assert_int_equal(efi_fv_reinitialize(&device, 0x1000), CB_EFI_FVH_INVALID);
+	flash[OLD_VARIABLE_SIZE] = 0xff;
+	failed = true;
+	assert_int_equal(efi_fv_reinitialize(&device, 0x1000), CB_EFI_ACCESS_ERROR);
+	assert_int_equal(operations, 0);
+	failed = false;
+
+	assert_int_equal(efi_fv_reinitialize(&device, 0x1000), CB_SUCCESS);
+	assert_int_equal(efi_fv_validate_store(&device, 0x1000, &authenticated), CB_SUCCESS);
+	assert_true(authenticated);
+}
+
 int main(void)
 {
 	const struct CMUnitTest tests[] = {
 		cmocka_unit_test_setup(recover_every_interruption, setup),
 		cmocka_unit_test_setup(recover_interrupted_recovery, setup),
 		cmocka_unit_test_setup(reject_corrupt_snapshot, setup),
+		cmocka_unit_test_setup(reinitialize_unrecoverable_store, setup),
 	};
 	return cb_run_group_tests(tests, NULL, NULL);
 }
