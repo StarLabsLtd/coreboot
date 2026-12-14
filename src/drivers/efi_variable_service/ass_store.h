@@ -82,6 +82,13 @@ static inline const void *ass_store_data(
 	return entry ? index->store + entry->data_offset : NULL;
 }
 
+/* The timestamp of an authenticated record follows its 16-byte header prefix. */
+static inline const uint8_t *ass_store_timestamp(const struct ass_store_index *index,
+	const struct ass_store_entry *entry)
+{
+	return index->store + entry->record_offset + 16;
+}
+
 enum ass_format_result {
 	ASS_FORMAT_OK = 0,
 	ASS_FORMAT_DONE = 1,
@@ -214,8 +221,49 @@ uint64_t ass_view_query(const struct ass_view *view,
 bool ass_view_key_reserved(const uint8_t vendor_guid[16],
 	const void *name, size_t name_size);
 
+#define ASS_CERTDB_ATTRIBUTES (ASS_ATTR_NON_VOLATILE | \
+	ASS_ATTR_BOOTSERVICE_ACCESS | ASS_ATTR_RUNTIME_ACCESS | \
+	ASS_ATTR_TIME_AUTHENTICATED)
+
 extern const uint8_t ass_certdb_guid[16];
 extern const uint16_t ass_certdb_name[sizeof(u"certdb") / sizeof(uint16_t)];
+
+enum ass_certdb_result {
+	ASS_CERTDB_OK = 0,
+	ASS_CERTDB_INVALID,
+	ASS_CERTDB_MALFORMED,
+	ASS_CERTDB_NOT_FOUND,
+	ASS_CERTDB_EXISTS,
+	ASS_CERTDB_NO_SPACE,
+};
+
+enum ass_certdb_operation {
+	ASS_CERTDB_ADD = 0,
+	ASS_CERTDB_REMOVE,
+};
+
+/* Rebuild a validated certdb, retaining only bindings with live time-auth variables. */
+enum ass_certdb_result ass_certdb_prune(
+	const struct ass_store_index *index, const void *source,
+	size_t source_size, void *output, size_t output_capacity, size_t *output_size);
+
+/*
+ * Find the signer binding for a variable in a certdb in the format of EDK2
+ * SecurityPkg/Library/AuthVariableLib/AuthService.c. name is UTF-16LE without
+ * the trailing NUL. Nothing is written on failure.
+ */
+enum ass_certdb_result ass_certdb_find(
+	const void *source, size_t source_size, const uint8_t vendor_guid[16],
+	const void *name, size_t name_size,
+	struct ass_span *binding);
+
+/* Build a certdb with one binding added or removed. Nothing is written on failure. */
+enum ass_certdb_result ass_certdb_compose(
+	const void *source, size_t source_size,
+	enum ass_certdb_operation operation,
+	const uint8_t vendor_guid[16], const void *name, size_t name_size,
+	const void *binding, size_t binding_size,
+	void *output, size_t output_capacity, size_t *output_size);
 
 uint32_t ass_find_stale(const struct ass_store_index *index,
 	const struct ass_store_entry *winner, uint8_t *candidate);
