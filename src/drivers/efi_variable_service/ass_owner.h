@@ -163,6 +163,9 @@ struct ass_set {
 
 uint64_t ass_set_preflight(struct ass_set *set);
 
+struct ass_capsule_platform;
+struct ass_capsule_source;
+struct ass_capsule_transaction;
 struct mm_communication_header32;
 
 enum ass_mm_phase {
