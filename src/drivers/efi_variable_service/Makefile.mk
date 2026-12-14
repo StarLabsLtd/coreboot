@@ -4,6 +4,7 @@ ifeq ($(CONFIG_ASS),y)
 smm-y += certdb.c
 smm-y += crypto/arena.c
 smm-y += ftw.c
+smm-y += media.c
 smm-y += names.c
 smm-y += store.c
 smm-y += view.c

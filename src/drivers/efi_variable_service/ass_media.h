@@ -87,6 +87,8 @@ struct ass_media {
 	uint32_t block_size;
 	struct ass_ftw_plan plan;
 	bool failed;
+	/* Only the cold open records a completed primary replay. */
+	bool replayed_primary;
 	/* Settle faults as stock EDK2 does instead of refusing the store. */
 	bool tolerate_faults;
 };
@@ -97,5 +99,15 @@ struct ass_flash {
 	const struct region_device *device;
 	uint8_t *scratch;
 };
+
+/* After a failed commit, settle the journal and read the store back. */
+uint32_t ass_media_reload(struct ass_flash *store);
+uint32_t ass_media_commit(struct ass_flash *flash, const void *store, size_t size,
+	const struct ass_write_plan *append, const void *record);
+
+/* Recover and read the store. The owner is initialized from it separately. */
+uint32_t ass_flash_open(struct ass_flash *store, const struct region_device *region);
+/* The handler may load at a new address after S3. */
+void ass_flash_resume(struct ass_flash *store, const struct region_device *region);
 
 #endif
