@@ -3,6 +3,7 @@
 #include <arch/io.h>
 #include <console/console.h>
 #include <cpu/x86/smm.h>
+#include <reset.h>
 #include <smm_call.h>
 #include <stdint.h>
 
@@ -21,6 +22,7 @@ static void apmc_log(const char *fn, u8 cmd)
 	case APM_CNT_ELOG_GSMI:
 		break;
 	case APM_CNT_SMMSTORE:
+	case APM_CNT_EFI_VARIABLE_SERVICE:
 		break;
 	case APM_CNT_ROM_ARMOR:
 		break;
@@ -42,12 +44,17 @@ enum cb_err apm_control(u8 cmd)
 
 	/* Now raise the SMI. */
 	u32 ret = call_smm(cmd, 0, NULL);
-	if (CONFIG(SOC_INTEL_COMMON_BLOCK_SMM) &&
-	    cmd == APM_CNT_FINALIZE && ret) {
-		printk(BIOS_ERR, "APMC command 0x%02x failed.\n", cmd);
-		if (CONFIG(SECURITY_FAIL_CLOSED))
-			die("SMM finalization failed\n");
-		return CB_ERR;
+	if (CONFIG(SOC_INTEL_COMMON_BLOCK_SMM) && cmd == APM_CNT_FINALIZE && ret) {
+		if (ret != APM_FINALIZE_REBOOT_REQUIRED) {
+			printk(BIOS_ERR, "APMC command 0x%02x failed (status 0x%x).\n", cmd, ret);
+			if (CONFIG(SECURITY_FAIL_CLOSED))
+				die("SMM finalization failed\n");
+			/* An unanswered SMI returns the command byte in EAX. */
+			if (ret != (APM_FINALIZE_REBOOT_REQUIRED | APM_FINALIZE_ERROR))
+				return CB_ERR;
+		}
+		printk(BIOS_INFO, "Rebooting after rewriting the EFI variable store\n");
+		board_reset();
 	}
 
 	printk(BIOS_DEBUG, "APMC done.\n");
