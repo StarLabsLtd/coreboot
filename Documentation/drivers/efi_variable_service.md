@@ -27,9 +27,9 @@ and the service does not start, because the spare may hold the only
 complete copy. The service survives S3 resume. Time-authenticated
 variables must be non-volatile; ASS refuses a volatile one.
 
-With `DRIVERS_EFI_UPDATE_CAPSULES`, the payload checks the capsule
-signature and version policy before handing the authenticated data to
-ASS for programming. ASS refuses capsule programming once ReadyToBoot
+With `DRIVERS_EFI_UPDATE_CAPSULES`, the payload authenticates the capsule
+before sending BEGIN and checks its version policy before sending PROGRAM.
+ASS refuses capsule programming once ReadyToBoot
 has been delivered and abandons an open capsule at that point. It hashes
 every source block when it accepts a capsule and checks each block again
 when it reads it, so the payload cannot change the capsule afterwards.
