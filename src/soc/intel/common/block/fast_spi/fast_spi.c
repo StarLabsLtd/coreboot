@@ -12,6 +12,7 @@
 #include <device/pci_ids.h>
 #include <device/pci_ops.h>
 #include <console/console.h>
+#include <commonlib/endian.h>
 #include <commonlib/helpers.h>
 #include <cpu/x86/mtrr.h>
 #include <fast_spi_def.h>
@@ -276,6 +277,47 @@ size_t fast_spi_get_bios_region(size_t *bios_size)
 		     SPIBAR_BFPREG_PRL_SHIFT) + 1) * 4 * KiB;
 	*bios_size = bios_end - bios_start;
 	return bios_start;
+}
+
+struct region efi_variable_service_soc_bios_region(void)
+{
+	size_t size;
+	const size_t offset = fast_spi_get_bios_region(&size);
+
+	return region_create(offset, size);
+}
+
+/* The flash descriptor, at the start of a flash image. */
+#define FLVALSIG_OFFSET		0x10
+#define FLVALSIG		0x0ff0a55a
+#define FLMAP0_OFFSET		0x14
+#define FLMAP0_FRBA(flmap0)	((((flmap0) >> 16) & 0xff) << 4)
+#define FLREG_BIOS		1
+#define FLREG_MASK		0x7fff
+#define FLREG_LIMIT_SHIFT	16
+
+bool efi_variable_service_soc_image_bios_region(const uint8_t *image, size_t size,
+						struct region *bios)
+{
+	if (size < FLMAP0_OFFSET + sizeof(uint32_t) ||
+	    read_le32(image + FLVALSIG_OFFSET) != FLVALSIG)
+		return false;
+
+	/* FLMAP0 points to the region table, which has one FLREG register per region. */
+	const size_t offset = FLMAP0_FRBA(read_le32(image + FLMAP0_OFFSET)) +
+			      FLREG_BIOS * sizeof(uint32_t);
+	if (offset > size - sizeof(uint32_t))
+		return false;
+
+	/* Base and limit are in units of 4 KiB. */
+	const uint32_t flreg = read_le32(image + offset);
+	const uint32_t base = flreg & FLREG_MASK;
+	const uint32_t limit = (flreg >> FLREG_LIMIT_SHIFT) & FLREG_MASK;
+
+	if (base == FLREG_MASK || !limit || limit < base)
+		return false;
+	*bios = region_create(base * 4 * KiB, (limit - base + 1) * 4 * KiB);
+	return true;
 }
 
 static bool fast_spi_ext_bios_cache_range(uintptr_t *base, size_t *size)

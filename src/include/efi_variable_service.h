@@ -5,10 +5,10 @@
 
 #include <commonlib/bsd/cb_err.h>
 #include <commonlib/helpers.h>
+#include <commonlib/region.h>
 #include <types.h>
 
 struct lb_header;
-struct region_device;
 struct smm_runtime;
 
 #define ASS_REVISION		1
@@ -53,5 +53,15 @@ bool efi_variable_service_soc_request_allowed(void);
 bool efi_variable_service_soc_seal_spi_bar(uint32_t *retained, bool resume);
 /* The SPI BAR0 address sealed at finalization, or 0 before it. */
 uintptr_t efi_variable_service_soc_sealed_spi_bar(void);
+/* Report whether a protected range register covers any part of the range. */
+bool efi_variable_service_soc_range_write_protected(const struct region *range);
+/* The BIOS region of the installed flash. */
+struct region efi_variable_service_soc_bios_region(void);
+/*
+ * Find the BIOS region that a flash image declares in its descriptor. image is the
+ * start of the flash image. Return false if it declares none.
+ */
+bool efi_variable_service_soc_image_bios_region(const uint8_t *image, size_t size,
+						struct region *bios);
 
 #endif
