@@ -17,3 +17,15 @@ opensil-memory-test-srcs += tests/drivers/opensil-memory-test.c
 opensil-memory-test-srcs += src/drivers/amd/opensil/memmap.c tests/stubs/console.c
 opensil-memory-test-config += CONFIG_OPENSIL_MAX_HOLES=18
 opensil-memory-test-cflags += -include tests/drivers/include/opensil-memory-msr.h
+
+ass-dir := src/drivers/efi_variable_service
+
+tests-y += efi-store-migration-test
+efi-store-migration-test-srcs += tests/drivers/efi-store-migration.c \
+	$(ass-dir)/ftw.c \
+	src/drivers/efi/efivars.c src/lib/crc_byte.c src/commonlib/region.c \
+	tests/stubs/console.c
+efi-store-migration-test-cflags += -I $(ass-dir) \
+	-I src/vendorcode/intel/edk2/UDK2017/MdePkg/Include \
+	-I src/vendorcode/intel/edk2/UDK2017/MdePkg/Include/Ia32 \
+	-I src/vendorcode/intel/edk2/UDK2017/MdeModulePkg/Include
