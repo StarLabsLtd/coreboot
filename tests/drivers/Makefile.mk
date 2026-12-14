@@ -68,3 +68,25 @@ ass-verifier-test-cflags += -I $(ass-dir) -I $(ass-dir)/crypto \
 	-isystem 3rdparty/mbedtls/include -isystem 3rdparty/mbedtls/library \
 	-isystem 3rdparty/mbedtls/tests/include -DMBEDTLS_CONFIG_FILE=\"ass_mbedtls_config.h\" \
 	$(ass-edk2-cflags)
+
+# The store on the production verifier, with nothing stubbed.
+ifeq ($(ass-mbedtls),y)
+tests-y += ass-signed-write-test
+endif
+ass-signed-write-test-config += CONFIG_ASS_UEFI_VERIFIER=1 CONFIG_ASS_CHECK_SB_OBJECTS=1 \
+	CONFIG_DRIVERS_EFI_UPDATE_CAPSULES=1 CONFIG_ASS=1 CONFIG_USE_UEFI_VARIABLE_STORE=1 \
+	CONFIG_OPTION_BACKEND_NONE=0 CONFIG_SMMSTORE_BLOCK_SIZE=4096
+ass-signed-write-test-srcs += tests/drivers/ass-signed-write.c tests/stubs/console.c
+ass-signed-write-test-srcs += src/drivers/efi/efivars.c src/drivers/efi/option.c \
+	src/commonlib/region.c src/lib/crc_byte.c
+ass-signed-write-test-srcs += $(addprefix $(ass-dir)/,$(addsuffix .c, \
+	authority certdb crypto/arena crypto/cms crypto/crypto ftw media names owner policy \
+	signature_db store trust variables view write))
+ass-signed-write-test-srcs += $(addprefix 3rdparty/mbedtls/library/,$(addsuffix .c, \
+	constant_time sha256 asn1parse bignum bignum_core md oid pk pk_wrap pkparse \
+	platform_util rsa rsa_alt_helpers sha512 x509 x509_crt))
+ass-signed-write-test-cflags += -I $(ass-dir) -I $(ass-dir)/crypto \
+	-I tests/drivers/ass/include \
+	-isystem 3rdparty/mbedtls/include -isystem 3rdparty/mbedtls/library \
+	-isystem 3rdparty/mbedtls/tests/include -DMBEDTLS_CONFIG_FILE=\"ass_mbedtls_config.h\" \
+	$(ass-edk2-cflags)
