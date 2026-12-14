@@ -141,6 +141,10 @@ struct ass_set {
 
 uint32_t ass_set_preflight(struct ass_set *set);
 
+struct ass_capsule_platform;
+struct ass_capsule_source;
+struct ass_capsule_transaction;
+
 enum cb_err ass_option(struct ass_owner *owner, const struct ass_policy *policy,
 	const char *name, uint32_t *value, bool write);
 

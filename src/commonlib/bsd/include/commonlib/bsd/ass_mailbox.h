@@ -24,6 +24,11 @@ enum ass_command {
 	ASS_CMD_QUERY_VARIABLE_INFO = 4,
 	ASS_CMD_SET_PHASE = 5,
 	ASS_CMD_ADD_POLICY = 6,
+	/* 0x10 to 0x1f: capsule updates */
+	ASS_CMD_CAPSULE_INFO = 0x10,
+	ASS_CMD_CAPSULE_BEGIN = 0x11,
+	ASS_CMD_CAPSULE_PROGRAM = 0x12,
+	ASS_CMD_CAPSULE_CLOSE = 0x13,
 };
 
 /* The mailbox starts with this header. The command's parameters follow. */
@@ -100,5 +105,37 @@ struct ass_params_policy {
 
 _Static_assert(sizeof(struct ass_params_policy) == 20,
 	       "Unexpected ASS policy parameters size");
+
+/* CAPSULE_INFO. */
+struct ass_params_capsule_info {
+	uint32_t flash_size;	/* Out: size of the flash in bytes */
+	uint32_t block_size;	/* Out: bytes that one CAPSULE_PROGRAM covers */
+} __packed;
+
+/* CAPSULE_BEGIN. The capsule's signature follows. ASS does not read it. */
+struct ass_params_capsule_begin {
+	uint64_t address;		/* In: physical address of the signed data */
+	uint32_t size;			/* In: bytes of signed data */
+	uint32_t header_size;		/* In: bytes of the image header */
+	uint32_t signature_size;	/* In: bytes of signature sent */
+	uint32_t transaction;		/* Out: token for PROGRAM and CLOSE */
+} __packed;
+
+/* CAPSULE_PROGRAM. */
+struct ass_params_capsule_program {
+	uint32_t transaction;	/* In: token from CAPSULE_BEGIN */
+	uint32_t block;		/* In: the block to program; blocks go in order */
+} __packed;
+
+/* CAPSULE_CLOSE. */
+struct ass_params_capsule_close {
+	uint32_t transaction;	/* In: token from CAPSULE_BEGIN */
+} __packed;
+
+_Static_assert(sizeof(struct ass_params_capsule_info) == 8 &&
+	       sizeof(struct ass_params_capsule_begin) == 24 &&
+	       sizeof(struct ass_params_capsule_program) == 8 &&
+	       sizeof(struct ass_params_capsule_close) == 4,
+	       "Unexpected ASS capsule parameters size");
 
 #endif

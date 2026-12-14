@@ -19,16 +19,19 @@ smm-y += store.c
 smm-y += variables.c
 smm-y += view.c
 smm-y += write.c
+smm-$(CONFIG_DRIVERS_EFI_UPDATE_CAPSULES) += capsule.c
+smm-$(CONFIG_DRIVERS_EFI_UPDATE_CAPSULES) += capsule_source.c
+smm-$(CONFIG_DRIVERS_EFI_UPDATE_CAPSULES) += capsule_store.c
 smm-$(CONFIG_ASS_UEFI_VERIFIER) += authority.c
 smm-$(CONFIG_ASS_UEFI_VERIFIER) += crypto/cms.c
 smm-$(CONFIG_ASS_UEFI_VERIFIER) += crypto/crypto.c
 smm-$(CONFIG_ASS_UEFI_VERIFIER) += signature_db.c
 smm-$(CONFIG_ASS_UEFI_VERIFIER) += trust.c
 
-# The memory overwrite lock needs only constant_time.
-ass_mbedtls := constant_time
+# The memory overwrite lock and capsule pinning need only constant_time and sha256.
+ass_mbedtls := constant_time sha256
 ass_mbedtls_verifier := asn1parse bignum bignum_core md oid pk pk_wrap pkparse \
-	platform_util rsa rsa_alt_helpers sha256 sha512 x509 x509_crt
+	platform_util rsa rsa_alt_helpers sha512 x509 x509_crt
 smm-y += $(addprefix ../../../3rdparty/mbedtls/library/,$(addsuffix .c,$(ass_mbedtls)))
 smm-$(CONFIG_ASS_UEFI_VERIFIER) += $(addprefix ../../../3rdparty/mbedtls/library/, \
 	$(addsuffix .c,$(ass_mbedtls_verifier)))
