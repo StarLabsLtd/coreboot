@@ -16,6 +16,7 @@
 #include <intelblocks/fast_spi.h>
 #include <intelblocks/msr.h>
 #include <intelblocks/p2sb.h>
+#include <intelblocks/pmc.h>
 #include <intelblocks/power_limit.h>
 #include <intelblocks/xdci.h>
 #include <fsp/api.h>
@@ -224,11 +225,21 @@ struct device_operations glk_cpu_bus_ops = {
 	.acpi_fill_ssdt = generate_cpu_entries,
 };
 
+static struct device_operations hidden_pmc_ops = {
+	.read_resources = noop_read_resources,
+	.set_resources = noop_set_resources,
+	.init = pmc_soc_init,
+	.scan_bus = scan_static_bus,
+};
+
 static void enable_dev(struct device *dev)
 {
 	/* Set the operations if it is a special bus type */
 	if (dev->path.type == DEVICE_PATH_DOMAIN)
 		dev->ops = &pci_domain_ops;
+	else if (dev->path.type == DEVICE_PATH_PCI &&
+		 dev->path.pci.devfn == PCH_DEVFN_PMC && dev->hidden)
+		dev->ops = &hidden_pmc_ops;
 	else if (dev->path.type == DEVICE_PATH_GPIO)
 		block_gpio_enable(dev);
 }
