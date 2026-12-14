@@ -32,6 +32,7 @@ enum {
 	REQUEST_HEADER_SIZE = 24,
 	REQUEST_CMS_SIZE = 28,
 	REQUEST_CMS = 32,
+	INFO_REQUEST_SIZE = 20,
 	PROGRAM_REQUEST_SIZE = REQUEST_BLOCK + sizeof(uint32_t),
 };
 
@@ -159,7 +160,7 @@ static void dispatch(uint8_t *image, bool fallback, bool change_after_begin)
 static void refuse_after_ready_to_boot(uint8_t *image)
 {
 	const struct ass_capsule_platform platform = {
-		.geometry = { .flash_size = sizeof(block), .block_size = sizeof(block) },
+		.geometry = { .flash_size = 2 * sizeof(block), .block_size = sizeof(block) },
 	};
 	struct ass_capsule_transaction transaction = { .active = 1 };
 	uint8_t request[REQUEST_CMS + sizeof(signature)] = { 0 };
@@ -189,6 +190,13 @@ static void refuse_after_ready_to_boot(uint8_t *image)
 	assert_true(send(&transaction, &platform, request, sizeof(request)) ==
 	       ((uint32_t)denied | (uint32_t)(denied >> 32 & (1U << 31))));
 	assert_true(!transaction.active && !source.bound);
+
+	memset(request, 0, INFO_REQUEST_SIZE);
+	write_le32(request + REQUEST_REVISION, 1);
+	write_le32(request + REQUEST_COMMAND, ASS_CAPSULE_INFO);
+	assert_int_equal(send(&transaction, &platform, request, INFO_REQUEST_SIZE), 0);
+	assert_int_equal(read_le32(request + 12), platform.geometry.flash_size);
+	assert_int_equal(read_le32(request + 16), platform.geometry.block_size);
 	owner.ready = false;
 }
 
