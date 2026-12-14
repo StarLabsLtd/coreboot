@@ -200,7 +200,7 @@ static uint64_t start_owner(bool resume)
 	if (resume) {
 		struct ass_owner *owner = &ass->owner;
 
-		if (owner->failed || ass->store.media.failed ||
+		if (!service->owner_started || owner->failed || ass->store.media.failed ||
 		    ass->store.media.block_size != block_size)
 			return ASS_STATUS_DEVICE_ERROR;
 		/* Keep the retained store and close boot access on resume. */
@@ -331,6 +331,7 @@ int efi_variable_service_finalize(void)
 		service->capsule_ram_end = 0;
 		printk(BIOS_WARNING, "ASS: capsule service unavailable\n");
 	}
+	service->owner_started = true;
 	return 0;
 }
 
