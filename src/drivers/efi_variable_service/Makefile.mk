@@ -1,8 +1,8 @@
 ## SPDX-License-Identifier: GPL-2.0-only
 
 ifeq ($(CONFIG_ASS),y)
-smm-y += media.c set_preflight.c certdb.c mode.c format.c
-smm-y += route.c ftw.c store.c view.c crypto/arena.c
+smm-y += media.c owner.c candidate.c set_preflight.c certdb.c mode.c format.c
+smm-y += route.c ftw.c store.c writer.c view.c crypto/arena.c
 smm-$(CONFIG_ASS_UEFI_VERIFIER) += authority.c private_trust.c private_binding.c
 smm-$(CONFIG_ASS_UEFI_VERIFIER) += trust_store.c trust_anchor.c signature_db.c
 smm-$(CONFIG_ASS_UEFI_VERIFIER) += crypto/cms.c crypto/crypto.c

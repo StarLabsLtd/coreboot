@@ -14,6 +14,20 @@
 
 struct ass_owner;
 
+#define ASS_OWNER_MAX_STORE_SIZE (512U * 1024U)
+
+#define ASS_OWNER_BUFFER_COUNT 5
+#define ASS_OWNER_RECORDS(size) \
+	MIN_UNSAFE(((size) - ASS_STORE_HEADER_SIZE) / \
+		(ASS_RECORD_HEADER_SIZE + 4U), \
+		ASS_STORE_DEFAULT_MAX_RECORDS)
+#define ASS_OWNER_ENTRIES_OFFSET(size) \
+	ALIGN_UP(ASS_OWNER_BUFFER_COUNT * (size), \
+		_Alignof(struct ass_store_entry))
+#define ASS_OWNER_WORKSPACE_SIZE(size, records) \
+	(ASS_OWNER_ENTRIES_OFFSET(size) + \
+		4U * (records) * sizeof(struct ass_store_entry))
+
 struct ass_flash;
 
 struct ass_owner {
@@ -32,6 +46,45 @@ struct ass_owner {
 	bool mor_sealed, mor_absent;
 	bool store_full;
 };
+
+/* Caller owns the allocation and serializes every operation, including reads. */
+uint64_t ass_owner_init(struct ass_owner *owner,
+	const void *store, size_t size, size_t maximum_data_size,
+	struct ass_flash *flash, void *storage, size_t storage_size);
+/* Open the flash store and initialize the owner from it. */
+uint64_t ass_owner_open(struct ass_owner *owner, struct ass_flash *flash,
+	const struct region_device *region, void *workspace, size_t workspace_size,
+	size_t maximum_data_size);
+uint64_t ass_owner_get_firmware(struct ass_owner *owner, const uint16_t *name,
+	const void *guid, uint32_t *attributes, size_t *data_size, void *data);
+uint64_t ass_owner_get(struct ass_owner *owner,
+	const uint16_t *name, const void *guid, uint32_t *attributes,
+	size_t *data_size, void *data);
+uint64_t ass_owner_next(struct ass_owner *owner,
+	size_t *name_size, uint16_t *name, void *guid);
+/*
+ * Inputs are borrowed for this call and must remain in SMM-owned memory or
+ * immutable trusted firmware storage until it returns. The MM adapter copies
+ * shared requests before dispatch. Fixed assets must match the owner policy.
+ */
+uint64_t ass_owner_set(struct ass_owner *owner,
+	const uint16_t *name, const void *guid, uint32_t attributes, size_t data_size,
+	const void *data, bool trusted_presence);
+uint64_t ass_owner_set_option(struct ass_owner *owner, const uint16_t *name,
+	uint32_t attributes, uint32_t value);
+uint64_t ass_owner_update_flag(struct ass_owner *owner, const uint16_t *name,
+	const void *guid, uint8_t value);
+uint64_t ass_owner_set_languages(struct ass_owner *owner, const void *guid,
+	bool iso, const void *data, size_t size, uint32_t attributes,
+	const char *peer, size_t peer_length);
+uint64_t ass_owner_query(struct ass_owner *owner,
+	uint32_t attributes, uint64_t *maximum_storage, uint64_t *remaining_storage,
+	uint64_t *maximum_variable);
+uint64_t ass_owner_ready(struct ass_owner *owner);
+void ass_owner_enter_runtime(struct ass_owner *owner);
+/* Borrowed view expires on mutation; consume or copy it under the owner's lock. */
+uint64_t ass_owner_view(struct ass_owner *owner,
+	struct ass_view *view);
 
 enum { ASS_MODE_INVALID = -2, ASS_MODE_ABSENT = -1 };
 

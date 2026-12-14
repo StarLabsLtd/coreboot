@@ -308,6 +308,8 @@ enum ass_certdb_result ass_certdb_compose(
 uint32_t ass_find_stale(const struct ass_store_index *index,
 	const struct ass_store_entry *winner, uint8_t *candidate);
 
+uint32_t ass_record_size(size_t name_size, size_t data_size);
+
 /* Offsets in the scanner index include the format's checked record bounds. */
 static inline size_t ass_entry_record_size(
 	const struct ass_store_entry *entry)
