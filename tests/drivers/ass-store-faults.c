@@ -17,15 +17,18 @@
 
 #define FLASH_SIZE 0x10000
 #define BLOCK_SIZE 0x1000
+#define LEGACY_SIZE (4 * EFI_STORE_OLD_BLOCK)
 #define NV_BS \
 	(ASS_ATTR_NON_VOLATILE | ASS_ATTR_BOOTSERVICE_ACCESS)
 
-static uint8_t flash[FLASH_SIZE], damaged[FLASH_SIZE], newer[FLASH_SIZE];
+static uint8_t flash[LEGACY_SIZE], damaged[LEGACY_SIZE], newer[LEGACY_SIZE];
 static struct {
 	struct ass_owner owner;
-	_Alignas(16) uint8_t workspace[0x40000];
-	_Alignas(16) uint8_t image[FLASH_SIZE], candidate[FLASH_SIZE];
-	_Alignas(16) uint8_t verify[BLOCK_SIZE], journal[BLOCK_SIZE], scratch[BLOCK_SIZE];
+	_Alignas(16) uint8_t workspace[ASS_OWNER_WORKSPACE_SIZE(LEGACY_SIZE / 2,
+		ASS_OWNER_RECORDS(LEGACY_SIZE / 2))];
+	_Alignas(16) uint8_t image[LEGACY_SIZE], candidate[LEGACY_SIZE];
+	_Alignas(16) uint8_t verify[EFI_STORE_OLD_BLOCK], journal[EFI_STORE_OLD_BLOCK];
+	_Alignas(16) uint8_t scratch[EFI_STORE_OLD_BLOCK];
 } memory;
 static struct region_device root, device;
 static struct ass_flash store;
@@ -179,20 +182,26 @@ static const struct region_device_ops ops = {
 	.eraseat = erase_flash,
 };
 
-static uint64_t open_store(bool tolerate_faults)
+static uint64_t open_store_at(bool tolerate_faults, size_t block_size)
 {
 	memset(&memory, 0, sizeof(memory));
 	store = (struct ass_flash) {
 		.media = {
 			.image = memory.image, .candidate = memory.candidate,
 			.verify = memory.verify, .workspace = memory.journal,
-			.image_size = FLASH_SIZE, .candidate_size = FLASH_SIZE,
-			.block_size = BLOCK_SIZE, .tolerate_faults = tolerate_faults,
+			.image_size = region_device_sz(&device),
+			.candidate_size = sizeof(memory.candidate),
+			.block_size = block_size, .tolerate_faults = tolerate_faults,
 		},
 		.scratch = memory.scratch,
 	};
 	return ass_owner_open(&memory.owner, &store, &device, memory.workspace,
 		sizeof(memory.workspace), 0x10000, BLOCK_SIZE);
+}
+
+static uint64_t open_store(bool tolerate_faults)
+{
+	return open_store_at(tolerate_faults, BLOCK_SIZE);
 }
 
 static uint64_t set_value(uint8_t value)
@@ -261,7 +270,7 @@ static void fail_next_append(void)
 static int setup(void **unused)
 {
 	region_device_init(&root, &ops, 0, sizeof(flash));
-	assert_int_equal(rdev_chain(&device, &root, 0, sizeof(flash)), 0);
+	assert_int_equal(rdev_chain(&device, &root, 0, FLASH_SIZE), 0);
 	memset(flash, 0xff, sizeof(flash));
 	fail_offset = SIZE_MAX;
 	persistent = tripped = accept_signatures = false;
@@ -768,7 +777,7 @@ static void oversized_signed_record_is_refused(void **unused)
 static int setup_blank(void **unused)
 {
 	region_device_init(&root, &ops, 0, sizeof(flash));
-	assert_int_equal(rdev_chain(&device, &root, 0, sizeof(flash)), 0);
+	assert_int_equal(rdev_chain(&device, &root, 0, FLASH_SIZE), 0);
 	memset(flash, 0xff, sizeof(flash));
 	fail_offset = SIZE_MAX;
 	persistent = tripped = accept_signatures = false;
@@ -783,6 +792,31 @@ static void strict_first_boot(void **unused)
 	assert_int_equal(open_store(false), 0);
 	assert_value(1);
 	assert_clean_flash();
+}
+
+static void migrate_full_legacy_store(void **unused)
+{
+	static uint8_t data[EFI_STORE_OLD_BLOCK - EFI_FV_PREFIX_SIZE -
+		ASS_RECORD_HEADER_SIZE - sizeof(name)];
+	static uint8_t value[sizeof(data)];
+	size_t size = sizeof(value);
+
+	memset(data, 0x5a, sizeof(data));
+	assert_int_equal(rdev_chain(&device, &root, 0, LEGACY_SIZE), 0);
+	assert_int_equal(efi_fv_initialize(&device, EFI_STORE_OLD_BLOCK), CB_SUCCESS);
+	uint8_t *workspace = flash + EFI_STORE_OLD_BLOCK;
+
+	ass_ftw_workspace_header(workspace, EFI_STORE_OLD_BLOCK);
+	workspace[ASS_FTW_WORK_STATE_OFFSET] = ASS_FTW_WORK_VALID;
+	assert_int_equal(efi_fv_set_option(&device, &efi_coreboot_nv_data_guid, "Fixture", data,
+		sizeof(data)), CB_SUCCESS);
+
+	assert_int_equal(open_store_at(false, EFI_STORE_OLD_BLOCK), ASS_OWNER_MIGRATED);
+	assert_int_equal(open_store(false), 0);
+	assert_int_equal(ass_owner_get(&memory.owner, name, &efi_coreboot_nv_data_guid, NULL,
+		&size, value), 0);
+	assert_int_equal(size, sizeof(data));
+	assert_memory_equal(value, data, size);
 }
 
 int main(void)
@@ -809,6 +843,7 @@ int main(void)
 		cmocka_unit_test_setup(ready_to_boot_ends_presence, setup_blank),
 		cmocka_unit_test_setup(notifications_abandon_capsule, setup_blank),
 		cmocka_unit_test_setup(strict_first_boot, setup_blank),
+		cmocka_unit_test_setup(migrate_full_legacy_store, setup_blank),
 	};
 	return cb_run_group_tests(tests, NULL, NULL);
 }
