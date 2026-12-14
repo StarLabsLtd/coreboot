@@ -20,6 +20,7 @@
 #include <lib.h>
 #include <soc/pci_devs.h>
 #include <spi_flash.h>
+#include <efi_variable_service.h>
 #include <spi-generic.h>
 
 #define FLASH_MMIO_SIZE		(16 * MiB)
@@ -44,6 +45,18 @@ void *fast_spi_get_bar(void)
 	if (ENV_SMM && smm_points_to_smram((void *)bar, 4 * KiB)) {
 		printk(BIOS_EMERG, "FAST_SPI: BAR0 0x%" PRIxPTR " overlaps SMRAM!\n", bar);
 		die("SMM BAR exploitation attempt detected.");
+	}
+
+	/* ASS refuses requests when BAR0 moves. Also stop here when failing closed. */
+	if (ENV_SMM && CONFIG(ASS)) {
+		const uintptr_t sealed = efi_variable_service_soc_sealed_spi_bar();
+
+		if (sealed && bar != sealed) {
+			if (CONFIG(SECURITY_FAIL_CLOSED))
+				die("FAST_SPI: BAR0 changed after trusted finalization\n");
+			/* Never program an address ASS did not check. */
+			bar = sealed;
+		}
 	}
 
 	return (void *)bar;

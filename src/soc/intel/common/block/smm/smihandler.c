@@ -3,9 +3,11 @@
 #include <arch/hlt.h>
 #include <arch/io.h>
 #include <boot_device.h>
+#include <cf9_reset.h>
 #include <console/console.h>
 #include <cpu/x86/cache.h>
 #include <cpu/x86/msr.h>
+#include <cpu/x86/mtrr.h>
 #include <cpu/x86/smm.h>
 #include <cpu/intel/em64t100_save_state.h>
 #include <cpu/intel/em64t101_save_state.h>
@@ -16,6 +18,7 @@
 #include <device/pci_def.h>
 #include <device/pci_ops.h>
 #include <elog.h>
+#include <efi_variable_service.h>
 #include <intelblocks/fast_spi.h>
 #include <intelblocks/msr.h>
 #include <intelblocks/oc_wdt.h>
@@ -341,6 +344,120 @@ static void southbridge_smi_store(
 	}
 }
 
+/* Set once SPI write protection could not be restored. */
+static bool spi_window_failed;
+
+static void open_spi_write_window(void)
+{
+	set_insmm_sts(true);
+	smmstore_drain_sync_smi();
+	fast_spi_disable_wp();
+}
+
+#define SPI_BAR0_SIZE (4 * KiB)
+
+/* SPI BAR0 as checked at finalization, or 0 before it. */
+static uintptr_t sealed_spi_bar;
+
+uintptr_t efi_variable_service_soc_sealed_spi_bar(void)
+{
+	return sealed_spi_bar;
+}
+
+bool efi_variable_service_soc_seal_spi_bar(uint32_t *retained, bool resume)
+{
+	uintptr_t smram_base;
+	size_t smram_size;
+	uint32_t bar;
+
+	/* A resume that fails below must not fall back to whatever BAR0 holds now. */
+	if (resume)
+		sealed_spi_bar = *retained;
+	bar = pci_read_config32(PCH_DEV_SPI, PCI_BASE_ADDRESS_0);
+	if (bar & PCI_BASE_ADDRESS_SPACE_IO)
+		return false;
+	bar &= ~(SPI_BAR0_SIZE - 1);
+	if (!bar)
+		return false;
+	smm_region(&smram_base, &smram_size);
+	const struct region spi_region = region_create(bar, SPI_BAR0_SIZE);
+	const struct region smram_region = region_create(smram_base, smram_size);
+	if (region_overlap(&spi_region, &smram_region))
+		return false;
+	if (resume && *retained != bar)
+		return false;
+
+	sealed_spi_bar = bar;
+	*retained = bar;
+	return true;
+}
+
+bool efi_variable_service_soc_flash_allowed(void)
+{
+	const uintptr_t bar = pci_read_config32(PCH_DEV_SPI, PCI_BASE_ADDRESS_0) &
+			      ~PCI_BASE_ADDRESS_MEM_ATTR_MASK;
+
+	/* Before finalization, PCI resource assignment may still change BAR0. */
+	if (!sealed_spi_bar || bar == sealed_spi_bar)
+		return true;
+	printk(BIOS_ERR, "ASS: SPI BAR0 changed after finalization\n");
+	return false;
+}
+
+bool efi_variable_service_soc_spi_begin(struct ass_spi_window *window)
+{
+	if (spi_window_failed || !efi_variable_service_soc_flash_allowed())
+		return false;
+
+	window->restore_wp = !fast_spi_wpd_status();
+	if (window->restore_wp) {
+		window->was_in_smm = CONFIG(HAVE_INSMM_STS) &&
+			(read32p(INSMM_STS_REG) & INSMM_STS);
+		open_spi_write_window();
+	}
+	if (fast_spi_wpd_status())
+		return true;
+	efi_variable_service_soc_spi_end(window);
+	return false;
+}
+
+bool efi_variable_service_soc_spi_end(const struct ass_spi_window *window)
+{
+	if (!window->restore_wp)
+		return true;
+	smmstore_drain_sync_smi();
+	fast_spi_enable_wp();
+	set_insmm_sts(window->was_in_smm);
+	if (!fast_spi_wpd_status())
+		return true;
+
+	printk(BIOS_EMERG, "ASS: cannot restore SPI write protection\n");
+	spi_window_failed = true;
+	if (!CONFIG(SECURITY_FAIL_CLOSED))
+		return false;
+	if (CONFIG(HAVE_CF9_RESET))
+		system_reset();
+	die("ASS: cannot restore SPI write protection\n");
+}
+
+bool efi_variable_service_soc_request_allowed(void)
+{
+	/* The failure was reported when it happened. */
+	return !spi_window_failed && efi_variable_service_soc_flash_allowed();
+}
+
+static void southbridge_smi_ass(
+	const struct smm_save_state_ops *save_state_ops)
+{
+	int node = save_state_ops->apmc_node(APM_CNT_EFI_VARIABLE_SERVICE);
+	if (node < 0)
+		return;
+
+	uint32_t ret = ass_communicate();
+
+	save_state_ops->set_reg(RAX, node, &ret, sizeof(ret));
+}
+
 __weak int soc_gpio_lock_finalize(void)
 {
 	return 0;
@@ -368,7 +485,11 @@ static int soc_lock_gpios(void)
 	return ret;
 }
 
-static void enable_smm_code_access_check(void)
+/*
+ * Return false when SMM code access checking is locked off, or, with
+ * SECURITY_FAIL_CLOSED, when the CPU does not support it.
+ */
+static bool enable_smm_code_access_check(void)
 {
 	msr_t smm_mca_cap;
 	msr_t smm_feature_control;
@@ -378,12 +499,12 @@ static void enable_smm_code_access_check(void)
 	 * and implement this feature elsewhere.
 	 */
 	if (CONFIG(XEON_SP_COMMON_BASE) || CONFIG(SOC_INTEL_SNOWRIDGE))
-		return;
+		return true;
 
 	smm_mca_cap = rdmsr(SMM_MCA_CAP_MSR);
 	if (!(smm_mca_cap.hi & SMM_CODE_ACCESS_CHK_MASK)) {
 		printk(BIOS_WARNING, "SMM code access check is not supported\n");
-		return;
+		return !CONFIG(SECURITY_FAIL_CLOSED);
 	}
 
 	/* Despite the prolific EDK2 implementation of this feature
@@ -391,36 +512,87 @@ static void enable_smm_code_access_check(void)
 	   per the Skylake Processor BWG, and tested on a Raptor Lake platform. */
 	smm_feature_control = rdmsr(SMM_FEATURE_CONTROL_MSR);
 	if (smm_feature_control.lo & SMM_FEATURE_CONTROL_MSR_LOCK) {
-		if (!(smm_feature_control.lo & SMM_CODE_CHK_MSR_EN))
-			printk(BIOS_WARNING,
-			       "SMM feature control was locked without SMM code access check\n");
-		return;
+		if (smm_feature_control.lo & SMM_CODE_CHK_MSR_EN)
+			return true;
+		printk(BIOS_WARNING,
+		       "SMM feature control was locked without SMM code access check\n");
+		return false;
 	}
 
 	smm_feature_control.lo |= SMM_CODE_CHK_MSR_EN | SMM_FEATURE_CONTROL_MSR_LOCK;
 	wrmsr(SMM_FEATURE_CONTROL_MSR, smm_feature_control);
 	printk(BIOS_DEBUG, "Enabled SMM code access check\n");
+	return true;
 }
 
-static enum cb_err finalize(void)
+/* The SMRR base and mask registers hold an address above their low 12 bits. */
+#define SMRR_ADDR_MASK (~(uint32_t)(4 * KiB - 1))
+
+/* Report whether SMRR covers the whole SMM region on this core. */
+static bool smrr_covers_smram(void)
+{
+	uintptr_t smram_base;
+	size_t smram_size;
+
+	if (!(rdmsr(MTRR_CAP_MSR).lo & MTRR_CAP_SMRR))
+		return false;
+
+	const msr_t base = rdmsr(IA32_SMRR_PHYS_BASE);
+	const msr_t mask = rdmsr(IA32_SMRR_PHYS_MASK);
+	if (!(mask.lo & MTRR_PHYS_MASK_VALID))
+		return false;
+
+	const uint64_t smrr_base = base.lo & SMRR_ADDR_MASK;
+	const uint64_t smrr_size = (uint64_t)(~(mask.lo & SMRR_ADDR_MASK)) + 1;
+
+	smm_region(&smram_base, &smram_size);
+	return smram_base >= smrr_base && smram_size <= smrr_size &&
+	       smram_base - smrr_base <= smrr_size - smram_size;
+}
+
+static int finalize(void)
 {
 	static int finalize_done;
-	static enum cb_err finalize_result = CB_SUCCESS;
+	static int finalize_result;
+	/* Without ASS, a failure is reported as before. */
+	const int error = CONFIG(ASS) ? APM_FINALIZE_ERROR : CB_ERR;
 
 	if (finalize_done) {
 		printk(BIOS_DEBUG, "SMM already finalized.\n");
 		return finalize_result;
 	}
 
-	enable_smm_code_access_check();
+	const bool code_access_check = enable_smm_code_access_check();
+
+	if (CONFIG(ASS)) {
+		/* Starting the service may write to the store. */
+		struct ass_spi_window window;
+		int ret = -1;
+
+		if (!code_access_check || !smrr_covers_smram()) {
+			printk(BIOS_ERR, "ASS: SMM is not protected\n");
+		} else if (efi_variable_service_soc_spi_begin(&window)) {
+			ret = ass_finalize();
+			efi_variable_service_soc_spi_end(&window);
+		}
+
+		if (ret == ASS_REBOOT_REQUIRED)
+			finalize_result |= APM_FINALIZE_REBOOT_REQUIRED;
+		else if (ret)
+			finalize_result |= APM_FINALIZE_ERROR;
+	}
 
 	if (CONFIG(SPI_FLASH_SMM))
 		/* Re-init SPI driver to handle locked BAR */
 		fast_spi_init();
 
-	boot_device_init();
+	/* A refused BAR0 is not read here. */
+	if (!CONFIG(ASS) || efi_variable_service_soc_flash_allowed())
+		boot_device_init();
 
-	if (enable_smm_bios_protection()) {
+	const bool bios_protection = enable_smm_bios_protection();
+
+	if (bios_protection) {
 		fast_spi_enable_wp();
 		set_insmm_sts(false);
 	}
@@ -431,15 +603,25 @@ static enum cb_err finalize(void)
 	 * therefore, this call must precede smihandler_soc_at_finalize().
 	 */
 	if (mainboard_smi_finalize())
-		finalize_result = CB_ERR;
+		finalize_result |= error;
 
 	/* Lock down all GPIOs that may have been requested by the SoC and/or the mainboard. */
 	if (CONFIG(SOC_INTEL_COMMON_BLOCK_SMM_LOCK_GPIO_PADS) && soc_lock_gpios())
-		finalize_result = CB_ERR;
+		finalize_result |= error;
 
 	/* Specific SOC SMI handler during ramstage finalize phase */
 	if (smihandler_soc_at_finalize())
-		finalize_result = CB_ERR;
+		finalize_result |= error;
+
+	if (CONFIG(ASS)) {
+		if (bios_protection && fast_spi_wpd_status()) {
+			printk(BIOS_ERR, "ASS: SPI write window is open\n");
+			spi_window_failed = true;
+		}
+		if (spi_window_failed)
+			finalize_result |= APM_FINALIZE_ERROR;
+	}
+
 	finalize_done = 1;
 
 	return finalize_result;
@@ -465,6 +647,10 @@ void smihandler_southbridge_apmc(
 	case APM_CNT_SMMSTORE:
 		if (CONFIG(SMMSTORE))
 			southbridge_smi_store(save_state_ops);
+		break;
+	case APM_CNT_EFI_VARIABLE_SERVICE:
+		if (CONFIG(ASS))
+			southbridge_smi_ass(save_state_ops);
 		break;
 	case APM_CNT_FINALIZE:
 		{

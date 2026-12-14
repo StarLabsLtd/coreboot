@@ -24,6 +24,9 @@
 #define APM_CNT_ACPI_ENABLE	0xe1
 #define APM_CNT_ROUTE_ALL_XHCI	0xca
 #define APM_CNT_FINALIZE	0xcb
+/* Finalization result bits. Only ASS asks for a reboot. */
+#define APM_FINALIZE_ERROR		1
+#define APM_FINALIZE_REBOOT_REQUIRED	2
 #define APM_CNT_LEGACY		0xcc
 #define APM_CNT_EFI_VARIABLE_SERVICE	0xe7
 #define APM_CNT_ROM_ARMOR	0xea
