@@ -45,19 +45,17 @@ enum cb_err apm_control(u8 cmd)
 	/* Now raise the SMI. */
 	u32 ret = call_smm(cmd, 0, NULL);
 	if (CONFIG(SOC_INTEL_COMMON_BLOCK_SMM) && cmd == APM_CNT_FINALIZE && ret) {
-		const bool reboot = CONFIG(ASS) && (ret & APM_FINALIZE_REBOOT_REQUIRED);
-		const u32 errors = CONFIG(ASS) ? ret & ~APM_FINALIZE_REBOOT_REQUIRED : ret;
-
-		if (errors) {
-			printk(BIOS_ERR, "APMC command 0x%02x failed.\n", cmd);
+		if (!CONFIG(ASS) || ret != APM_FINALIZE_REBOOT_REQUIRED) {
+			printk(BIOS_ERR, "APMC command 0x%02x failed (status 0x%x).\n", cmd, ret);
 			if (CONFIG(SECURITY_FAIL_CLOSED))
 				die("SMM finalization failed\n");
-			return CB_ERR;
+			/* An unanswered SMI returns the command byte in EAX. */
+			if (!CONFIG(ASS) ||
+			    ret != (APM_FINALIZE_REBOOT_REQUIRED | APM_FINALIZE_ERROR))
+				return CB_ERR;
 		}
-		if (reboot) {
-			printk(BIOS_INFO, "Rebooting after rewriting the EFI variable store\n");
-			board_reset();
-		}
+		printk(BIOS_INFO, "Rebooting after rewriting the EFI variable store\n");
+		board_reset();
 	}
 
 	printk(BIOS_DEBUG, "APMC done.\n");
