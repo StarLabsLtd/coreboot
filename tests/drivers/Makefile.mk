@@ -30,6 +30,28 @@ efi-store-migration-test-cflags += -I $(ass-dir) \
 	-I src/vendorcode/intel/edk2/UDK2017/MdePkg/Include/Ia32 \
 	-I src/vendorcode/intel/edk2/UDK2017/MdeModulePkg/Include
 
+tests-y += ass-store-faults-test
+ass-store-faults-test-config += CONFIG_ASS_UEFI_VERIFIER=1 CONFIG_ASS_CHECK_SB_OBJECTS=1 \
+	CONFIG_DRIVERS_EFI_UPDATE_CAPSULES=1
+ass-store-faults-test-srcs += tests/drivers/ass-store-faults.c tests/stubs/console.c
+ass-store-faults-test-srcs += src/drivers/efi/efivars.c src/commonlib/region.c \
+	src/lib/crc_byte.c
+ass-store-faults-test-srcs += $(addprefix $(ass-dir)/,$(addsuffix .c, \
+	variables media owner policy candidate set_preflight certdb mode format \
+	route ftw store writer view authority))
+ass-store-faults-test-cflags += -I $(ass-dir) -I $(ass-dir)/crypto \
+	-I 3rdparty/mbedtls/include \
+	-I src/vendorcode/intel/edk2/UDK2017/MdePkg/Include \
+	-I src/vendorcode/intel/edk2/UDK2017/MdePkg/Include/Ia32 \
+	-I src/vendorcode/intel/edk2/UDK2017/MdeModulePkg/Include \
+	-DMBEDTLS_CONFIG_FILE=\"ass_mbedtls_config.h\"
+
+# Fail-closed takes different branches through the same store and dispatch code.
+tests-y += ass-store-faults-fc-test
+ass-store-faults-fc-test-srcs := $(ass-store-faults-test-srcs)
+ass-store-faults-fc-test-cflags := $(ass-store-faults-test-cflags)
+ass-store-faults-fc-test-config := $(ass-store-faults-test-config) CONFIG_SECURITY_FAIL_CLOSED=1
+
 tests-y += ass-capsule-test
 ass-capsule-test-srcs += tests/drivers/ass-capsule.c tests/stubs/console.c
 ass-capsule-test-srcs += $(addprefix $(ass-dir)/, \
