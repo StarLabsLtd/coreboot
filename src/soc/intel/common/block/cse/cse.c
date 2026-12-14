@@ -2,6 +2,7 @@
 
 #define __SIMPLE_DEVICE__
 
+#include <acpi/acpi.h>
 #include <assert.h>
 #include <commonlib/helpers.h>
 #include <console/console.h>
@@ -1363,6 +1364,10 @@ static bool me_state_change_prepare(void)
 	unsigned int cmos_me_state_counter;
 
 	if (CONFIG(ASS) && CONFIG(USE_UEFI_VARIABLE_STORE)) {
+		/* An accepted ME state change requires a global reset. */
+		if (acpi_is_wakeup_s3())
+			return false;
+
 		enum cb_err status = efi_option_get_uint("me_state_counter", &cmos_me_state_counter);
 
 		if (status == CB_EFI_OPTION_NOT_FOUND)
