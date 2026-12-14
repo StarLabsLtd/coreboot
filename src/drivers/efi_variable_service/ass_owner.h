@@ -87,14 +87,13 @@ struct ass_owner {
 	bool store_full;
 };
 
-/* Caller owns the allocation and serializes every operation, including reads. */
-uint64_t ass_owner_init(struct ass_owner *owner,
-	const void *store, size_t size, size_t maximum_data_size,
-	struct ass_flash *flash, void *storage, size_t storage_size);
-/* Open the flash store and initialize the owner from it. */
+/* A migrated store needs a reboot before the owner can finish opening it. */
+#define ASS_OWNER_MIGRATED 1U
+
+/* The caller owns the allocation and serializes all operations. */
 uint64_t ass_owner_open(struct ass_owner *owner, struct ass_flash *flash,
 	const struct region_device *region, void *workspace, size_t workspace_size,
-	size_t maximum_data_size);
+	size_t maximum_data_size, size_t preferred_block_size);
 uint64_t ass_owner_get_firmware(struct ass_owner *owner, const uint16_t *name,
 	const void *guid, uint32_t *attributes, size_t *data_size, void *data);
 uint64_t ass_owner_get(struct ass_owner *owner,

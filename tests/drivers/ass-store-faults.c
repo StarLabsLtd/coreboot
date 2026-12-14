@@ -192,7 +192,7 @@ static uint64_t open_store(bool tolerate_faults)
 		.scratch = memory.scratch,
 	};
 	return ass_owner_open(&memory.owner, &store, &device, memory.workspace,
-				     sizeof(memory.workspace), 0x10000);
+		sizeof(memory.workspace), 0x10000, BLOCK_SIZE);
 }
 
 static uint64_t set_value(uint8_t value)

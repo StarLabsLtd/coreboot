@@ -223,7 +223,7 @@ static uint64_t start_owner(bool resume)
 		.scratch = ass->scratch,
 	};
 	return ass_owner_open(&ass->owner, &ass->store, &variable_store_device,
-		ass->workspace, sizeof(ass->workspace), 0x10000);
+		ass->workspace, sizeof(ass->workspace), 0x10000, CONFIG_SMMSTORE_BLOCK_SIZE);
 }
 
 static bool request_pending(const struct efi_variable_service_buffer *buffer, uint32_t id)
@@ -305,6 +305,8 @@ int efi_variable_service_finalize(void)
 	const bool resume = smm_efi_variable_service_is_s3_resume();
 	const uint64_t status = start_owner(resume);
 
+	if (status == ASS_OWNER_MIGRATED)
+		return EFI_VARIABLE_SERVICE_REBOOT_REQUIRED;
 	if (!resume && (status == ASS_STATUS_COMPROMISED_DATA ||
 	    status == ASS_STATUS_VOLUME_CORRUPTED) &&
 	    fast_spi_wpd_status() &&
@@ -323,18 +325,6 @@ int efi_variable_service_finalize(void)
 			.platform = platform, .image = ass->block,
 		};
 #endif
-	if (!resume && CONFIG_SMMSTORE_BLOCK_SIZE == EFI_STORE_NEW_BLOCK &&
-	    service->store_block_size == EFI_STORE_OLD_BLOCK &&
-	    efi_fv_migration_supported(&variable_store_device)) {
-		/* The owner has settled legacy FTW and validated the records. */
-		const enum efi_fv_migration migration = efi_fv_migrate_4k(
-			&variable_store_device, ass->block, sizeof(ass->block));
-
-		if (migration == EFI_FV_MIGRATION_FAILED)
-			return -1;
-		if (migration == EFI_FV_MIGRATION_DONE)
-			return EFI_VARIABLE_SERVICE_REBOOT_REQUIRED;
-	}
 	current_state = SERVICE_READY;
 	if (CONFIG(DRIVERS_EFI_UPDATE_CAPSULES) && !capsule_service.platform) {
 		/* A resume must not activate a capsule owner that failed cold admission. */

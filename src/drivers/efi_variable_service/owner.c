@@ -170,13 +170,19 @@ static uint64_t import_metadata(struct ass_owner *local, bool add_vendor_keys,
 	return publish_candidate(local, LOCAL_NV_SECOND, NULL);
 }
 
-uint64_t ass_owner_init(struct ass_owner *local,
-	const void *store, size_t size, size_t maximum_data_size,
-	struct ass_flash *flash, void *storage, size_t storage_size)
+uint64_t ass_owner_open(struct ass_owner *local, struct ass_flash *flash,
+	const struct region_device *region, void *storage, size_t storage_size,
+	size_t maximum_data_size, size_t preferred_block_size)
 {
+	uint64_t status = ass_flash_open(flash, region);
+
+	if (status)
+		return status;
+	const void *store = flash->media.store;
+	const size_t size = flash->media.store_size;
 	const size_t required = ass_owner_workspace_size(size);
 
-	if (!local || !store || !flash || !required || !maximum_data_size ||
+	if (!local || !store || !required || !maximum_data_size ||
 	    !storage || storage_size < required ||
 	    (uintptr_t)storage % _Alignof(struct ass_store_entry))
 		return ASS_STATUS_INVALID_PARAMETER;
@@ -223,24 +229,37 @@ uint64_t ass_owner_init(struct ass_owner *local,
 		return ASS_STATUS_VOLUME_CORRUPTED;
 
 	local->flash = flash;
+	const bool migrate = preferred_block_size == EFI_STORE_NEW_BLOCK &&
+		flash->media.block_size == EFI_STORE_OLD_BLOCK &&
+		efi_fv_migration_supported(region);
 	const bool has_certdb = ass_store_find(&local->index,
 		ass_certdb_guid, ass_certdb_name, sizeof(ass_certdb_name)) != NULL;
-	if (has_certdb && (!has_vendor_keys || local->index.dirty_tail_offset)) {
-		uint64_t status = recover_certdb(local, true);
+	if (has_certdb && (migrate || !has_vendor_keys || local->index.dirty_tail_offset)) {
+		status = recover_certdb(local, true);
 
 		if (ass_status_error(status))
 			return status;
 	}
+	const struct ass_store_entry *custom = ass_mode_find(&local->index,
+		ASS_MODE_KEY_CUSTOM_MODE);
+
+	/* A full legacy store can make room for metadata only after conversion. */
+	if (migrate) {
+		if (custom && custom->attributes != ass_mode_attributes(ASS_MODE_KEY_CUSTOM_MODE))
+			return ASS_STATUS_INVALID_PARAMETER;
+		const enum efi_fv_migration result = efi_fv_migrate_4k(region, flash->scratch,
+			flash->media.block_size);
+
+		if (result == EFI_FV_MIGRATION_FAILED)
+			return ASS_STATUS_DEVICE_ERROR;
+		if (result == EFI_FV_MIGRATION_DONE)
+			return ASS_OWNER_MIGRATED;
+	}
 	const bool restore_enable = pk && !has_enable;
 	const uint32_t interrupted = local->index.dirty_tail_offset;
-	uint64_t status = 0;
 
-	const bool has_custom_mode = ass_mode_find(&local->index,
-		ASS_MODE_KEY_CUSTOM_MODE) != NULL;
-
-	if (!has_vendor_keys || !has_certdb || !has_custom_mode) {
-		status = import_metadata(local, !has_vendor_keys, !has_certdb,
-			!has_custom_mode);
+	if (!has_vendor_keys || !has_certdb || !custom) {
+		status = import_metadata(local, !has_vendor_keys, !has_certdb, !custom);
 	} else if (interrupted) {
 		/* Clear an interrupted append before runtime disables reclamation. */
 		uint8_t *active = local_buffer(local, LOCAL_NV_FIRST);
@@ -270,18 +289,6 @@ uint64_t ass_owner_init(struct ass_owner *local,
 	if (ass_status_error(status))
 		local->failed = true;
 	return status;
-}
-
-uint64_t ass_owner_open(struct ass_owner *owner, struct ass_flash *flash,
-	const struct region_device *region, void *workspace, size_t workspace_size,
-	size_t maximum_data_size)
-{
-	const uint64_t status = ass_flash_open(flash, region);
-
-	if (status)
-		return status;
-	return ass_owner_init(owner, flash->media.store, flash->media.store_size,
-		maximum_data_size, flash, workspace, workspace_size);
 }
 
 static uint64_t owner_read_view(struct ass_owner *local,
