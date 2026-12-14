@@ -25,6 +25,11 @@ ass-edk2-cflags := -DEFIAPI= $(addprefix -I src/vendorcode/intel/edk2/UDK2017/, 
 # Mbed TLS is an optional submodule. Tests that need it run when it is checked out.
 ass-mbedtls := $(if $(wildcard 3rdparty/mbedtls/library/sha256.c),y)
 
+tests-y += efi-store-reinit-test
+efi-store-reinit-test-srcs += tests/drivers/efi-store-reinit.c \
+	src/drivers/efi/efivars.c src/commonlib/region.c tests/stubs/console.c
+efi-store-reinit-test-cflags += $(ass-edk2-cflags)
+
 ifeq ($(ass-mbedtls),y)
 tests-y += ass-verifier-test
 endif
