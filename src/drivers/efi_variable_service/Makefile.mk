@@ -3,6 +3,7 @@
 ifeq ($(CONFIG_ASS),y)
 smm-y += format.c
 smm-y += route.c ftw.c store.c view.c crypto/arena.c
+smm-$(CONFIG_ASS_UEFI_VERIFIER) += trust_store.c trust_anchor.c signature_db.c
 smm-$(CONFIG_ASS_UEFI_VERIFIER) += crypto/cms.c crypto/crypto.c
 
 # The MOR lock and capsule pinning need only constant_time and sha256.

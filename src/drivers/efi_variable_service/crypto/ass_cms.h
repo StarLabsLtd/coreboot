@@ -67,4 +67,10 @@ enum ass_verify_status ass_cms_verify_detached_untrusted(
 	const struct ass_span *content, size_t content_count,
 	struct ass_cms_verified_signer *verified);
 
+/* Check one previously verified CMS signer chain against one store X.509 anchor. */
+enum ass_verify_status ass_trust_anchor_verify(
+	struct ass_crypto_owner *owner,
+	const struct ass_cms_verified_signer *verified,
+	const struct ass_span *trust_anchor);
+
 #endif
