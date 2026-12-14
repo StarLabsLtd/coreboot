@@ -10,6 +10,7 @@
 #include <device/pci.h>
 #include <device/pci_ids.h>
 #include <device/pci_ops.h>
+#include <drivers/efi/option.h>
 #include <intelblocks/cse.h>
 #include <intelblocks/fast_spi.h>
 #include <intelblocks/me.h>
@@ -1359,7 +1360,20 @@ void cse_enable_ptt(bool state)
  */
 static bool me_state_change_prepare(void)
 {
-	unsigned int cmos_me_state_counter = get_uint_option("me_state_counter", UINT_MAX);
+	unsigned int cmos_me_state_counter;
+
+	if (CONFIG(ASS) && CONFIG(USE_UEFI_VARIABLE_STORE)) {
+		enum cb_err status = efi_option_get_uint("me_state_counter", &cmos_me_state_counter);
+
+		if (status == CB_EFI_OPTION_NOT_FOUND)
+			return true;
+		if (status != CB_SUCCESS) {
+			printk(BIOS_ERR, "HECI: failed to read me_state_counter\n");
+			return false;
+		}
+	} else {
+		cmos_me_state_counter = get_uint_option("me_state_counter", UINT_MAX);
+	}
 
 	if (cmos_me_state_counter == UINT_MAX)
 		return true;

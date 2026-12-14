@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 
+#include <acpi/acpi.h>
 #include <efi_variable_service.h>
 #include <option.h>
 #include <smmstore.h>
@@ -18,6 +19,25 @@ enum cb_err efi_option_initialize_store(void)
 		return CB_CMOS_OTABLE_DISABLED;
 
 	return efi_fv_initialize(&rdev, SMM_BLOCK_SIZE);
+}
+
+static bool option_store_settled(const struct region_device *rdev)
+{
+	struct ass_ftw_plan plan;
+	size_t block_size;
+
+	if (efi_fv_store_block_size(rdev, SMM_BLOCK_SIZE, &block_size) != CB_SUCCESS)
+		return false;
+
+	const void *image = rdev_mmap_full(rdev);
+
+	if (!image)
+		return false;
+	const bool clean = ass_ftw_plan(image, region_device_sz(rdev), block_size, &plan) ==
+		CB_SUCCESS && plan.action == ASS_FTW_CLEAN;
+
+	rdev_munmap(rdev, (void *)image);
+	return clean;
 }
 
 enum cb_err efi_option_get_uint(const char *name, uint32_t *value)
@@ -40,31 +60,16 @@ enum cb_err efi_option_get_uint(const char *name, uint32_t *value)
 
 	size = sizeof(*value);
 	ret = efi_fv_get_option(&rdev, &efi_coreboot_nv_data_guid, name, value, &size);
+	/* A pending replay can hold an option absent from the current primary. */
+	if (!ENV_SMM && CONFIG(ASS) && ret == CB_EFI_OPTION_NOT_FOUND &&
+	    !option_store_settled(&rdev))
+		return CB_EFI_ACCESS_ERROR;
 	if (ret != CB_SUCCESS)
 		return ret;
 	if (size != sizeof(*value))
 		return CB_EFI_ACCESS_ERROR;
 
 	return CB_SUCCESS;
-}
-
-static bool option_store_settled(const struct region_device *rdev)
-{
-	struct ass_ftw_plan plan;
-	size_t block_size;
-
-	if (efi_fv_store_block_size(rdev, SMM_BLOCK_SIZE, &block_size) != CB_SUCCESS)
-		return false;
-
-	const void *image = rdev_mmap_full(rdev);
-
-	if (!image)
-		return false;
-	const bool clean = ass_ftw_plan(image, region_device_sz(rdev), block_size, &plan) ==
-		CB_SUCCESS && plan.action == ASS_FTW_CLEAN;
-
-	rdev_munmap(rdev, (void *)image);
-	return clean;
 }
 
 enum cb_err efi_option_set_uint(const char *name, uint32_t value)
@@ -81,8 +86,8 @@ enum cb_err efi_option_set_uint(const char *name, uint32_t value)
 	if (smmstore_lookup_region(&rdev))
 		return CB_CMOS_OTABLE_DISABLED;
 
-	/* Migration and FTW can still replace the primary before SMM finalization. */
-	if (CONFIG(ASS) && !option_store_settled(&rdev))
+	/* Recovery can replace the primary on cold boot. S3 keeps the owner view. */
+	if (CONFIG(ASS) && (acpi_is_wakeup_s3() || !option_store_settled(&rdev)))
 		return CB_EFI_ACCESS_ERROR;
 
 	return efi_fv_set_option(&rdev, &efi_coreboot_nv_data_guid, name, &var, sizeof(var));
