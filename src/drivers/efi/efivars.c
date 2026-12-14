@@ -590,6 +590,7 @@ struct efi_find_compare_args {
 	void *data;
 	uint32_t attributes;
 	bool match;
+	bool found_added;
 };
 
 static
@@ -604,6 +605,10 @@ enum cb_err find_and_compare(struct region_device *rdev, VARIABLE_HEADER *hdr, s
 	ret = match(rdev, hdr, hdr_size, fa->name, fa->guid, &matched);
 	if (ret != CB_SUCCESS || !matched)
 		return ret;
+
+	if (fa->found_added)
+		return CB_EFI_VS_CORRUPTED_INVALID;
+	fa->found_added = hdr->State == VAR_ADDED;
 
 	*stop = true;
 	/* This writer cannot update authenticated or other special variables. */
@@ -746,23 +751,23 @@ void efi_record_format_header(void *header, bool authenticated, uint32_t attribu
  * How much of the unused space after the last record to check. A lookup only
  * needs to know that no partially written record follows, like the EDK2
  * variable driver, which checks the whole unused space at initialization.
- * Appending a record requires the whole unused space to be erased. Checking
- * it on every lookup is slow, as the store is usually mostly unused.
+ * A write checks the entire unused space and looks for duplicate added
+ * records. Checking the entire tail on each read would be slow.
  */
-enum unused_space_check {
-	CHECK_UNUSED_NEXT_HEADER,
-	CHECK_UNUSED_ALL,
+enum variable_walk_mode {
+	WALK_READ,
+	WALK_WRITE,
 };
 
 static enum cb_err check_unused_space(const struct region_device *rdev,
 				      size_t header_size,
-				      enum unused_space_check check)
+				      enum variable_walk_mode mode)
 {
 	size_t size = region_device_sz(rdev);
 	bool erased;
 	enum cb_err ret;
 
-	if (check == CHECK_UNUSED_NEXT_HEADER)
+	if (mode == WALK_READ)
 		size = MIN(size, header_size);
 	ret = region_is_erased(rdev, size, &erased);
 	if (ret != CB_SUCCESS)
@@ -779,7 +784,7 @@ static enum cb_err walk_variables(struct region_device *rdev,
 						   void *arg,
 						   bool *stop),
 				  void *walker_arg, bool *full,
-				  enum unused_space_check check)
+				  enum variable_walk_mode mode)
 {
 	struct efi_record_cursor cursor = {
 		.region = rdev, .size = region_device_sz(rdev),
@@ -803,7 +808,7 @@ static enum cb_err walk_variables(struct region_device *rdev,
 		    rdev_chain(&current, rdev, offset, cursor.size - offset))
 			return CB_EFI_ACCESS_ERROR;
 		if (status == EFI_RECORD_NO_HEADER) {
-			enum cb_err ret = check_unused_space(&current, header_size, check);
+			enum cb_err ret = check_unused_space(&current, header_size, mode);
 
 			if (ret != CB_SUCCESS)
 				return ret;
@@ -833,7 +838,7 @@ static enum cb_err walk_variables(struct region_device *rdev,
 			if (terminator)
 				return CB_EFI_VS_CORRUPTED_INVALID;
 
-			if (!found_added) {
+			if (!found_added || (mode == WALK_WRITE && hdr.State == VAR_ADDED)) {
 				bool stop = false;
 				enum cb_err ret =
 					walker(&current, &hdr, header_size, walker_arg, &stop);
@@ -1300,7 +1305,7 @@ enum cb_err efi_fv_print_options(const struct region_device *rdev)
 		return ret;
 
 	return walk_variables(&store_rdev, auth_format, print_var, NULL, NULL,
-			      CHECK_UNUSED_NEXT_HEADER);
+			      WALK_READ);
 }
 
 /*
@@ -1331,7 +1336,7 @@ enum cb_err efi_fv_get_option_with_attributes(const struct region_device *rdev,
 	args.data = dest;
 
 	return walk_variables(&store_rdev, auth_format, find_and_copy, &args, NULL,
-			      CHECK_UNUSED_NEXT_HEADER);
+			      WALK_READ);
 }
 
 enum cb_err efi_fv_get_option(const struct region_device *rdev, const EFI_GUID *guid,
@@ -1408,11 +1413,12 @@ enum cb_err efi_fv_set_option(const struct region_device *rdev,
 	args.name = name;
 	args.size = size;
 	args.match = false;
+	args.found_added = false;
 	args.data = data;
 	args.attributes = VARIABLE_ATTRIBUTE_NV_BS_RT;
 
 	ret = walk_variables(&store_rdev, auth_format, find_and_compare, &args, NULL,
-			     CHECK_UNUSED_ALL);
+			     WALK_WRITE);
 	if (ret != CB_SUCCESS && ret != CB_EFI_OPTION_NOT_FOUND)
 		return ret;
 	found_existing = ret == CB_SUCCESS;
@@ -1433,7 +1439,7 @@ enum cb_err efi_fv_set_option(const struct region_device *rdev,
 	}
 
 	/* Walk to end of variable store */
-	ret = walk_variables(&store_rdev, auth_format, noop, NULL, &full, CHECK_UNUSED_ALL);
+	ret = walk_variables(&store_rdev, auth_format, noop, NULL, &full, WALK_WRITE);
 	if (ret != CB_EFI_OPTION_NOT_FOUND)
 		return ret;
 	if (full)

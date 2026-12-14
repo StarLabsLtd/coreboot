@@ -3,6 +3,10 @@
 ramstage-$(CONFIG_ASS) += ramstage.c
 
 ifeq ($(CONFIG_ASS),y)
+bootblock-$(CONFIG_USE_UEFI_VARIABLE_STORE) += ftw.c
+romstage-$(CONFIG_USE_UEFI_VARIABLE_STORE) += ftw.c
+ramstage-$(CONFIG_USE_UEFI_VARIABLE_STORE) += ftw.c
+
 smm-y += smi.c variables.c
 smm-y += media.c owner.c policy.c candidate.c set_preflight.c certdb.c mode.c format.c
 smm-y += route.c ftw.c store.c writer.c view.c crypto/arena.c

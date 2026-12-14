@@ -6,6 +6,7 @@
 
 #include <Uefi/UefiBaseType.h>
 
+#include "../efi_variable_service/ass_media.h"
 #include "efivars.h"
 #include "option.h"
 
@@ -47,6 +48,25 @@ enum cb_err efi_option_get_uint(const char *name, uint32_t *value)
 	return CB_SUCCESS;
 }
 
+static bool option_store_settled(const struct region_device *rdev)
+{
+	struct ass_ftw_plan plan;
+	size_t block_size;
+
+	if (efi_fv_store_block_size(rdev, SMM_BLOCK_SIZE, &block_size) != CB_SUCCESS)
+		return false;
+
+	const void *image = rdev_mmap_full(rdev);
+
+	if (!image)
+		return false;
+	const bool clean = ass_ftw_plan(image, region_device_sz(rdev), block_size, &plan) ==
+		CB_SUCCESS && plan.action == ASS_FTW_CLEAN;
+
+	rdev_munmap(rdev, (void *)image);
+	return clean;
+}
+
 enum cb_err efi_option_set_uint(const char *name, uint32_t value)
 {
 	struct region_device rdev;
@@ -60,6 +80,10 @@ enum cb_err efi_option_set_uint(const char *name, uint32_t value)
 
 	if (smmstore_lookup_region(&rdev))
 		return CB_CMOS_OTABLE_DISABLED;
+
+	/* Migration and FTW can still replace the primary before SMM finalization. */
+	if (CONFIG(ASS) && !option_store_settled(&rdev))
+		return CB_EFI_ACCESS_ERROR;
 
 	return efi_fv_set_option(&rdev, &efi_coreboot_nv_data_guid, name, &var, sizeof(var));
 }
