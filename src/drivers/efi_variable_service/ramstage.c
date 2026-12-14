@@ -14,6 +14,7 @@
 #include <fmap.h>
 #include <smmstore.h>
 #include <string.h>
+#include <uuid.h>
 
 #include "ass_handoff.h"
 
@@ -26,12 +27,18 @@ static bool prepare_handoff(struct ass_handoff *handoff, uintptr_t address)
 	size_t block_size = SMM_BLOCK_SIZE;
 	uintptr_t smram_base;
 	size_t smram_size;
+	const uintptr_t ram_end = (uintptr_t)cbmem_top();
 
 	smm_region(&smram_base, &smram_size);
 	/* SMRR can only cover a naturally aligned power-of-two range. */
 	if (!smram_size || !IS_POWER_OF_2(smram_size) || !IS_ALIGNED(smram_base, smram_size)) {
 		printk(BIOS_ERR, "ASS: SMRR cannot cover SMRAM at 0x%lx, size 0x%zx\n",
 		       smram_base, smram_size);
+		return false;
+	}
+	if (ram_end <= 1 * MiB || ram_end > smram_base || ram_end > UINT32_MAX) {
+		printk(BIOS_ERR, "ASS: RAM ends at 0x%lx, not between 1 MiB and SMRAM\n",
+		       ram_end);
 		return false;
 	}
 	if (fmap_locate_area("SMMSTORE", &store) ||
@@ -52,7 +59,13 @@ static bool prepare_handoff(struct ass_handoff *handoff, uintptr_t address)
 		.store_offset = region_offset(&store),
 		.store_size = region_sz(&store),
 		.store_block_size = block_size,
+		.capsule_ram_end = ram_end,
 	};
+#if CONFIG(DRIVERS_EFI_UPDATE_CAPSULES)
+	/* CONFIG_DRIVERS_EFI_MAIN_FW_GUID is only defined with capsule updates. */
+	if (parse_uuid(handoff->capsule_guid, CONFIG_DRIVERS_EFI_MAIN_FW_GUID))
+		handoff->capsule_ram_end = 0;
+#endif
 	return true;
 }
 
@@ -94,6 +107,8 @@ void ass_load(struct smm_runtime *runtime)
 		"ASS metadata exceeds its reserved page");
 	if (resume) {
 		if (handoff->signature != ASS_HANDOFF_SIGNATURE ||
+		    (handoff->capsule_ram_end &&
+		     handoff->capsule_ram_end != (uintptr_t)cbmem_top()) ||
 		    handoff->mailbox != mailbox) {
 			handoff->signature = 0;
 			printk(BIOS_ERR, "ASS: handoff is invalid after S3\n");

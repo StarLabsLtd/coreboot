@@ -13,6 +13,9 @@
 #include <string.h>
 #include <tests/test.h>
 
+
+#include "ass_capsule.h"
+
 #define FLASH_SIZE 0x10000
 #define BLOCK_SIZE 0x1000
 #define LEGACY_SIZE (4 * EFI_STORE_OLD_BLOCK)
@@ -101,6 +104,25 @@ enum ass_verify_status ass_private_trust_verify(
 	binding->size = 32;
 	memset(binding->digest, 0x5a, binding->size);
 	return ASS_VERIFY_OK;
+}
+
+/* The fixture sends no capsule requests. */
+uint32_t ass_capsule_dispatch(struct ass_capsule_transaction *transaction,
+	struct ass_capsule_source *source, struct ass_owner *owner,
+	const struct ass_capsule_platform *platform, uint32_t command,
+	void *data, size_t size, uint8_t *image, size_t *response)
+{
+	fail();
+	return 0;
+}
+
+/* The fixture only counts the times a phase abandons the capsule. */
+static unsigned int capsule_closes;
+
+void ass_capsule_close(struct ass_capsule_transaction *transaction,
+	struct ass_capsule_source *source)
+{
+	capsule_closes++;
 }
 
 int mbedtls_ct_memcmp(const void *a, const void *b, size_t n)
@@ -636,7 +658,13 @@ static uint32_t dispatch(uint32_t command, size_t size)
 {
 	mailbox->command = command;
 	mailbox->size = size;
-	const uint32_t status = ass_dispatch(&memory.owner, &policy, mailbox, copy_buffer);
+	static struct ass_capsule_transaction transaction;
+	static struct ass_capsule_source source;
+	const struct ass_capsule_service capsule = {
+		.transaction = &transaction, .source = &source,
+	};
+	const uint32_t status = ass_dispatch(&memory.owner, &policy, &capsule, mailbox,
+		copy_buffer);
 
 	/* Every answer clears the command and leaves nothing in the copy. */
 	assert_int_equal(mailbox->command, 0);
@@ -689,7 +717,7 @@ static void oversized_request_is_refused(void **unused)
 {
 	mailbox->command = ASS_CMD_QUERY_VARIABLE_INFO;
 	mailbox->size = ASS_MAILBOX_SIZE - sizeof(*mailbox) + 1;
-	assert_int_equal(ass_dispatch(&memory.owner, &policy, mailbox, copy_buffer),
+	assert_int_equal(ass_dispatch(&memory.owner, &policy, NULL, mailbox, copy_buffer),
 			 ASS_STATUS_INVALID_PARAMETER);
 	assert_int_equal(mailbox->command, ASS_CMD_QUERY_VARIABLE_INFO);
 	/* A request with a wrong size, and a trigger with no request, are answered. */
@@ -984,7 +1012,10 @@ static void ready_to_boot_ends_presence(void **unused)
 	assert_int_equal(lock_variable(&custom_guid, locked, sizeof(locked)),
 			 ASS_STATUS_ALREADY_STARTED);
 	assert_int_equal(WRITE_BYTE(custom_guid, locked, NV_BS, 2), ASS_STATUS_WRITE_PROTECTED);
+	capsule_closes = 0;
 	ready_to_boot();
+	/* Only a phase ends capsule programming, not the requests before it. */
+	assert_int_equal(capsule_closes, 1);
 	assert_int_equal(lock_variable(&custom_guid, pk_name, sizeof(pk_name)),
 			 ASS_STATUS_WRITE_PROTECTED);
 	assert_int_equal(WRITE_BYTE(secure_boot_enable_guid, enable_name, NV_BS, 0),
@@ -1001,11 +1032,30 @@ static void latched_store_still_locks(void **unused)
 	tear_rewrite();
 	assert_true(memory.owner.failed);
 
-	/* Fail-closed reports the failed store but still locks. */
+	/* Fail-closed reports the failed store but still locks and ends the capsule. */
+	capsule_closes = 0;
 	assert_int_equal(set_phase(ASS_PHASE_READY_TO_BOOT),
 			 CONFIG(SECURITY_FAIL_CLOSED) ? ASS_STATUS_DEVICE_ERROR : 0);
+	assert_int_equal(capsule_closes, 1);
 	assert_true(memory.owner.ready);
 	assert_false(memory.owner.runtime);
+}
+
+/* Every phase request abandons the capsule first, in whatever order it comes. */
+static void notifications_abandon_capsule(void **unused)
+{
+	assert_int_equal(open_store(true), 0);
+	begin_boot();
+	capsule_closes = 0;
+	/* RUNTIME sent first also does the work of READY_TO_BOOT. */
+	assert_int_equal(set_phase(ASS_PHASE_RUNTIME), 0);
+	assert_int_equal(capsule_closes, 1);
+	assert_true(memory.owner.ready);
+	assert_true(memory.owner.runtime);
+	/* A phase that has passed changes nothing, but still closes the capsule. */
+	assert_int_equal(set_phase(ASS_PHASE_READY_TO_BOOT), 0);
+	assert_int_equal(capsule_closes, 2);
+	assert_true(memory.owner.runtime);
 }
 
 /* An appended variable can keep a zero timestamp, and deleting it is not corruption. */
@@ -1197,6 +1247,7 @@ int main(void)
 		cmocka_unit_test_setup(recover_enable_after_readback_failure, setup_blank),
 		cmocka_unit_test_setup(manage_secure_boot_keys, setup_blank),
 		cmocka_unit_test_setup(ready_to_boot_ends_presence, setup_blank),
+		cmocka_unit_test_setup(notifications_abandon_capsule, setup_blank),
 		cmocka_unit_test_setup(strict_first_boot, setup_blank),
 		cmocka_unit_test_setup(open_legacy_store, setup_blank),
 	};

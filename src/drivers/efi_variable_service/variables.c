@@ -20,6 +20,7 @@
 
 #include "ass_owner.h"
 #include "ass_store.h"
+#include "ass_capsule.h"
 
 static bool terminated_name(const void *name, size_t size)
 {
@@ -674,7 +675,8 @@ static uint32_t query_variable_info(struct ass_owner *owner, void *data, size_t 
  * nothing, and asking for RUNTIME first runs READY_TO_BOOT. A phase applies
  * its restrictions even when its work fails.
  */
-static uint32_t set_phase(struct ass_owner *owner, const void *data, size_t size)
+static uint32_t set_phase(struct ass_owner *owner, const struct ass_capsule_service *capsule,
+	const void *data, size_t size)
 {
 	const struct ass_params_phase *params = data;
 	uint32_t status = ASS_STATUS_SUCCESS;
@@ -682,6 +684,9 @@ static uint32_t set_phase(struct ass_owner *owner, const void *data, size_t size
 	if (size != sizeof(*params) || (params->phase != ASS_PHASE_READY_TO_BOOT &&
 	    params->phase != ASS_PHASE_RUNTIME))
 		return ASS_STATUS_INVALID_PARAMETER;
+	/* Either phase ends capsule programming before anything can fail. */
+	if (capsule)
+		ass_capsule_close(capsule->transaction, capsule->source);
 	/* Without fail-closed, a failed store must not stop the locks. */
 	if (owner->failed && CONFIG(SECURITY_FAIL_CLOSED))
 		status = ASS_STATUS_DEVICE_ERROR;
@@ -712,7 +717,7 @@ static uint32_t add_policy(const struct ass_owner *owner, struct ass_policy *pol
  * request into SMRAM and use only the copy.
  */
 uint32_t ass_dispatch(struct ass_owner *owner, struct ass_policy *policy,
-	struct ass_mailbox *mailbox, void *copy)
+	const struct ass_capsule_service *capsule, struct ass_mailbox *mailbox, void *copy)
 {
 	const volatile struct ass_mailbox *header = mailbox;
 	const uint32_t command = header->command;
@@ -720,6 +725,8 @@ uint32_t ass_dispatch(struct ass_owner *owner, struct ass_policy *policy,
 	size_t response = 0;
 	uint32_t status;
 
+	if (!CONFIG(DRIVERS_EFI_UPDATE_CAPSULES))
+		capsule = NULL;
 	if (size > ASS_MAILBOX_SIZE - sizeof(*mailbox))
 		return ASS_STATUS_INVALID_PARAMETER;
 	memcpy(copy, mailbox->data, size);
@@ -737,10 +744,15 @@ uint32_t ass_dispatch(struct ass_owner *owner, struct ass_policy *policy,
 		status = query_variable_info(owner, copy, size, &response);
 		break;
 	case ASS_CMD_SET_PHASE:
-		status = set_phase(owner, copy, size);
+		status = set_phase(owner, capsule, copy, size);
 		break;
 	case ASS_CMD_ADD_POLICY:
 		status = add_policy(owner, policy, copy, size);
+		break;
+	case ASS_CMD_CAPSULE_INFO ... ASS_CMD_CAPSULE_LAST:
+		status = capsule ? ass_capsule_dispatch(capsule->transaction, capsule->source,
+			owner, capsule->platform, command, copy, size, capsule->image,
+			&response) : ASS_STATUS_UNSUPPORTED;
 		break;
 	default:
 		status = ASS_STATUS_UNSUPPORTED;

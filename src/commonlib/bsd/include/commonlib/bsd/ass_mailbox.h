@@ -29,6 +29,7 @@ enum ass_command {
 	ASS_CMD_CAPSULE_BEGIN = 0x11,
 	ASS_CMD_CAPSULE_PROGRAM = 0x12,
 	ASS_CMD_CAPSULE_CLOSE = 0x13,
+	ASS_CMD_CAPSULE_LAST = 0x1f,
 };
 
 /* The mailbox starts with this header. The command's parameters follow. */

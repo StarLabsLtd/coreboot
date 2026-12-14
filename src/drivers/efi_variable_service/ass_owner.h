@@ -145,14 +145,23 @@ struct ass_capsule_platform;
 struct ass_capsule_source;
 struct ass_capsule_transaction;
 
+/* What ass_dispatch() needs to serve the capsule commands. */
+struct ass_capsule_service {
+	struct ass_capsule_transaction *transaction;
+	struct ass_capsule_source *source;
+	const struct ass_capsule_platform *platform;
+	uint8_t *image;
+};
+
 enum cb_err ass_option(struct ass_owner *owner, const struct ass_policy *policy,
 	const char *name, uint32_t *value, bool write);
 
 /*
  * Serve the request in the mailbox and return its status. The copy is
- * ASS_MAILBOX_SIZE bytes of SMRAM, aligned for uint64_t.
+ * ASS_MAILBOX_SIZE bytes of SMRAM, aligned for uint64_t. Without a capsule
+ * service, the capsule commands are unsupported.
  */
 uint32_t ass_dispatch(struct ass_owner *owner, struct ass_policy *policy,
-	struct ass_mailbox *mailbox, void *copy);
+	const struct ass_capsule_service *capsule, struct ass_mailbox *mailbox, void *copy);
 
 #endif

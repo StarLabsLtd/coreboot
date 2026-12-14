@@ -20,6 +20,7 @@ smm-y += variables.c
 smm-y += view.c
 smm-y += write.c
 smm-$(CONFIG_DRIVERS_EFI_UPDATE_CAPSULES) += capsule.c
+smm-$(CONFIG_DRIVERS_EFI_UPDATE_CAPSULES) += capsule_platform.c
 smm-$(CONFIG_DRIVERS_EFI_UPDATE_CAPSULES) += capsule_source.c
 smm-$(CONFIG_DRIVERS_EFI_UPDATE_CAPSULES) += capsule_store.c
 smm-$(CONFIG_ASS_UEFI_VERIFIER) += authority.c

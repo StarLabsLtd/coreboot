@@ -95,4 +95,8 @@ uint32_t ass_capsule_dispatch(struct ass_capsule_transaction *transaction,
 
 struct ass_handoff;
 
+/* Prepare capsule policy from producer-owned state and the flash layout. */
+const struct ass_capsule_platform *ass_smm_capsule_platform(
+	const struct ass_handoff *handoff);
+
 #endif

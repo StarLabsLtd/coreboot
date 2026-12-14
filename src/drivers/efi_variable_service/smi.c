@@ -17,6 +17,7 @@
 
 #include "ass_owner.h"
 #include "ass_handoff.h"
+#include "ass_capsule.h"
 #include "ass_media.h"
 
 enum service_state { SERVICE_NOT_INITIALIZED, SERVICE_READY, SERVICE_FAILED };
@@ -41,6 +42,7 @@ struct ass_state {
 		ASS_OWNER_RECORDS(ASS_STORE_SIZE))];
 	struct ass_flash store;
 	struct ass_policy policy;
+	struct ass_capsule_transaction capsule;
 	/* The request is copied here, and is only used from here. */
 	_Alignas(16) uint8_t message[ASS_MAILBOX_SIZE];
 	_Alignas(16) uint8_t image[FMAP_SECTION_SMMSTORE_SIZE];
@@ -48,12 +50,55 @@ struct ass_state {
 	_Alignas(16) uint8_t verify[ASS_BLOCK_SIZE];
 	_Alignas(16) uint8_t journal[ASS_BLOCK_SIZE];
 	_Alignas(16) uint8_t scratch[ASS_BLOCK_SIZE];
+#if CONFIG(DRIVERS_EFI_UPDATE_CAPSULES)
+	/* One block of a capsule image. */
+	_Alignas(16) uint8_t block[ASS_CAPSULE_BLOCK_SIZE];
+	uint8_t readback[ASS_CAPSULE_BLOCK_SIZE];
+	struct ass_capsule_source source;
+#endif
 };
 
 static_assert(ASS_HANDOFF_SIZE + sizeof(struct ass_state) <=
 	       CONFIG_SMM_ASS_SMRAM_SIZE, "ASS state does not fit in its SMRAM");
 
 static struct ass_state *ass;
+static struct ass_capsule_service capsule_service;
+
+#if CONFIG(DRIVERS_EFI_UPDATE_CAPSULES)
+uint32_t ass_capsule_write(uint32_t offset, const struct ass_capsule_range *ranges,
+	uint32_t count, uint8_t *image, bool check_only)
+{
+	static_assert(FMAP_SECTION_SMMSTORE_START % ASS_CAPSULE_BLOCK_SIZE == 0 &&
+		       FMAP_SECTION_SMMSTORE_SIZE % ASS_CAPSULE_BLOCK_SIZE == 0,
+		       "Authenticated variable store must occupy whole capsule erase blocks");
+	/* Neither a signed BIOS fallback nor a public command may replace live keys/FTW. */
+	if (offset >= FMAP_SECTION_SMMSTORE_START &&
+	    offset < FMAP_SECTION_SMMSTORE_START + FMAP_SECTION_SMMSTORE_SIZE)
+		return ASS_STATUS_SUCCESS;
+	if (!efi_variable_service_soc_flash_allowed())
+		return ASS_STATUS_DEVICE_ERROR;
+	const struct region block = region_create(offset, ASS_CAPSULE_BLOCK_SIZE);
+	const bool protected = efi_variable_service_soc_range_write_protected(&block);
+	const struct region_device *flash = boot_device_rw();
+
+	if (protected)
+		return ass_capsule_program_block(flash, offset, ASS_CAPSULE_BLOCK_SIZE, ranges,
+				count, image, ass->readback, false) ?
+			ASS_STATUS_DEVICE_ERROR : ASS_STATUS_SUCCESS;
+	if (check_only)
+		return ASS_STATUS_SUCCESS;
+	struct ass_spi_window window;
+
+	if (!efi_variable_service_soc_spi_begin(&window))
+		return ASS_STATUS_DEVICE_ERROR;
+	int ret = ass_capsule_program_block(flash, offset, ASS_CAPSULE_BLOCK_SIZE,
+					   ranges, count, image, ass->readback, true);
+	/* Programming has not succeeded if write protection stayed open. */
+	if (!efi_variable_service_soc_spi_end(&window))
+		return ASS_STATUS_DEVICE_ERROR;
+	return ret ? ASS_STATUS_DEVICE_ERROR : ASS_STATUS_SUCCESS;
+}
+#endif
 
 static int prepare_store(void)
 {
@@ -191,13 +236,27 @@ int ass_finalize(void)
 		       status);
 		return -1;
 	}
-	/* Early options may have used the old primary. */
+	/* Early options and capsule discovery may have used the old primary. */
 	if (!resume && ass->store.media.replayed_primary) {
 		printk(BIOS_WARNING, "ASS: completed an interrupted store write\n");
 		return ASS_REBOOT_REQUIRED;
 	}
 
+#if CONFIG(DRIVERS_EFI_UPDATE_CAPSULES)
+	const struct ass_capsule_platform *platform = ass_smm_capsule_platform(handoff);
+
+	if (platform && !(resume && ass->capsule.active))
+		capsule_service = (struct ass_capsule_service) {
+			.transaction = &ass->capsule, .source = &ass->source,
+			.platform = platform, .image = ass->block,
+		};
+#endif
 	current_state = SERVICE_READY;
+	if (CONFIG(DRIVERS_EFI_UPDATE_CAPSULES) && !capsule_service.platform) {
+		/* A resume must not activate a capsule owner that failed cold admission. */
+		handoff->capsule_ram_end = 0;
+		printk(BIOS_WARNING, "ASS: capsule service unavailable\n");
+	}
 	handoff->owner_started = true;
 	return 0;
 }
@@ -212,7 +271,8 @@ uint32_t ass_communicate(void)
 		return ASS_STATUS_DEVICE_ERROR;
 	smm_get_ass_mailbox(&mailbox, &size);
 
-	const uint32_t status = ass_dispatch(&ass->owner, &ass->policy, (void *)mailbox,
+	const uint32_t status = ass_dispatch(&ass->owner, &ass->policy,
+		capsule_service.platform ? &capsule_service : NULL, (void *)mailbox,
 		ass->message);
 
 	/* A request that left the write window open has not completed. */
