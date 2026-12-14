@@ -112,4 +112,11 @@ struct ass_media {
 	bool tolerate_faults;
 };
 
+/* The media and the scratch block must live in SMRAM. */
+struct ass_flash {
+	struct ass_media media;
+	const struct region_device *device;
+	uint8_t *scratch;
+};
+
 #endif

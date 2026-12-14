@@ -142,6 +142,14 @@ enum ass_format_result ass_signature_list_next(
 	struct ass_signature_list_cursor *cursor,
 	struct ass_signature_list_view *view);
 
+struct ass_record_descriptor {
+	u8 vendor_guid[16];
+	const void *name;
+	size_t name_size;
+	u32 attributes;
+	u8 timestamp[16];
+};
+
 struct ass_policy_request {
 	uint32_t attributes;
 	uint8_t vendor_guid[16];
@@ -285,6 +293,14 @@ bool ass_mode_key_matches(const uint8_t vendor_guid[16],
 #define ASS_MODE_SETUP		(1U << 0)
 #define ASS_MODE_SECURE_BOOT	(1U << 1)
 #define ASS_MODE_VENDOR_KEYS	(1U << 2)
+
+static inline uint32_t ass_mode_attributes(enum ass_mode_key key)
+{
+	return ASS_ATTR_NON_VOLATILE |
+		ASS_ATTR_BOOTSERVICE_ACCESS |
+		(key == ASS_MODE_KEY_VENDOR_KEYS_NV ?
+		 ASS_ATTR_TIME_AUTHENTICATED : 0);
+}
 
 bool ass_bundle_key_reserved(const uint8_t vendor_guid[16],
 	const void *name, size_t name_size, bool permit_factory_defaults);
