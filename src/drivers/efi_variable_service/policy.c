@@ -1,9 +1,10 @@
 /* SPDX-License-Identifier: BSD-2-Clause-Patent */
 /*
  * Copyright (c) Microsoft Corporation.
+ * Copyright (C) 2025 Advanced Micro Devices, Inc. All rights reserved.
  *
  * Adapted from EDK2 MdeModulePkg/Library/VariablePolicyLib/VariablePolicyLib.c
- * at edk2-stable202608.
+ * at edk2-stable202608 (2970e5699ba6267f3384ffab20f96647578aebc8).
  */
 
 #include <string.h>

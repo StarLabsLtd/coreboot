@@ -11,33 +11,10 @@
 #include <types.h>
 
 #include "ass_verify.h"
+#include "policy_wire.h"
 
 #define ASS_POLICY_BYTES 512U
 #define ASS_POLICY_SLOTS 128U
-#define ASS_POLICY_REVISION 0x00010000U
-#define ASS_POLICY_LOCK_NOW 1U
-#define ASS_POLICY_LOCK_ON_CREATE 2U
-#define ASS_POLICY_LOCK_ON_VAR_STATE 3U
-
-struct ass_policy_entry {
-	uint32_t version;
-	uint16_t size, offset_to_name;
-	uint8_t name_space[16];
-	uint32_t min_size, max_size, attributes_must_have, attributes_cant_have;
-	uint8_t lock_policy_type, padding[3];
-} __packed;
-
-_Static_assert(sizeof(struct ass_policy_entry) == 44 &&
-	offsetof(struct ass_policy_entry, name_space) == 8 &&
-	offsetof(struct ass_policy_entry, lock_policy_type) == 40,
-	"VariablePolicy entry wire layout");
-
-struct ass_policy_lock_state {
-	uint8_t name_space[16];
-	uint8_t value, padding;
-} __packed;
-
-_Static_assert(sizeof(struct ass_policy_lock_state) == 18, "VariablePolicy lock-state ABI");
 
 struct ass_policy {
 	_Alignas(uint16_t) uint8_t entries[ASS_POLICY_SLOTS][ASS_POLICY_BYTES];
