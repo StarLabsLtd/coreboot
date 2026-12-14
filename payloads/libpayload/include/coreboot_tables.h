@@ -87,6 +87,7 @@ enum {
 	CB_TAG_PCIE			= 0x0044,
 	CB_TAG_PANEL_POWEROFF		= 0x0049,
 	CB_TAG_BOOT_REASON		= 0x004b,
+	CB_TAG_EFI_VARIABLE_SERVICE	= 0x004c,
 	CB_TAG_CMOS_OPTION_TABLE	= 0x00c8,
 	CB_TAG_OPTION			= 0x00c9,
 	CB_TAG_OPTION_ENUM		= 0x00ca,
@@ -498,6 +499,19 @@ struct cb_boot_reason {
 	uint32_t size;
 
 	uint32_t boot_reason;
+};
+
+/*
+ * EFI variable service: how to reach the service that coreboot runs in SMM.
+ */
+struct cb_efi_variable_service {
+	uint32_t tag;
+	uint32_t size;
+	uint16_t revision;	/* Mailbox revision: 1 */
+	uint8_t apm_cmd;	/* The command byte to write to the APM I/O port */
+	uint8_t unused;		/* Set to zero */
+	cb_uint64_t mailbox;	/* Physical address of the mailbox */
+	uint32_t mailbox_size;	/* Size of the mailbox in bytes */
 };
 
 /* Helpful inlines */

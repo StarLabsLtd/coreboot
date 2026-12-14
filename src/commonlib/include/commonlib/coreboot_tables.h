@@ -95,6 +95,7 @@ enum {
 	LB_TAG_PANEL_POWEROFF		= 0x0049,
 	LB_TAG_SDHCI_NONPCI		= 0x004a,
 	LB_TAG_BOOT_REASON		= 0x004b,
+	LB_TAG_EFI_VARIABLE_SERVICE	= 0x004c,
 	LB_TAG_BOOT_SPLASH		= 0x0051,
 	/* The following options are CMOS-related */
 	LB_TAG_CMOS_OPTION_TABLE	= 0x00c8,
@@ -614,6 +615,27 @@ struct lb_smmstorev2 {
 					   this table must check the 'size' field to detect if its
 					   written out by coreboot. */
 };
+
+/* EFI variable service record
+ * This record tells a payload how to reach the EFI variable service that
+ * coreboot runs in SMM. The mailbox layout is in commonlib/bsd/ass_mailbox.h.
+ */
+struct lb_efi_variable_service {
+	uint32_t tag;
+	uint32_t size;
+	uint16_t revision;	/* Mailbox revision: 1 */
+	uint8_t apm_cmd;	/* The command byte to write to the APM I/O port */
+	uint8_t unused;		/* Set to zero */
+	lb_uint64_t mailbox;	/* Physical address of the mailbox */
+	uint32_t mailbox_size;	/* Size of the mailbox in bytes */
+};
+
+_Static_assert(sizeof(struct lb_efi_variable_service) == 24,
+	       "Unexpected EFI variable service record size");
+_Static_assert(offsetof(struct lb_efi_variable_service, apm_cmd) == 10,
+	       "Unexpected EFI variable service APMC offset");
+_Static_assert(offsetof(struct lb_efi_variable_service, mailbox) == 12,
+	       "Unexpected EFI variable service mailbox offset");
 
 enum lb_tpm_ppi_tpm_version {
 	LB_TPM_VERSION_UNSPEC = 0,

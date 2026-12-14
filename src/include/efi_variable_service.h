@@ -4,10 +4,19 @@
 #define EFI_VARIABLE_SERVICE_H
 
 #include <commonlib/bsd/cb_err.h>
+#include <commonlib/helpers.h>
 #include <types.h>
 
+struct lb_header;
 struct region_device;
+struct smm_runtime;
 
+#define ASS_REVISION		1
+/* The first page of the ASS SMRAM holds what ramstage hands to SMM. */
+#define ASS_HANDOFF_SIZE	(4 * KiB)
+
+void ass_load(struct smm_runtime *runtime);
+void lb_efi_variable_service(struct lb_header *header);
 /* Serve the request in the mailbox and return its EFI status for the caller's EAX. */
 uint32_t ass_communicate(void);
 /* Finalization may request a cold reboot after store recovery. */

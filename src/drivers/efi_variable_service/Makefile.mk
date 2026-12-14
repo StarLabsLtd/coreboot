@@ -1,5 +1,7 @@
 ## SPDX-License-Identifier: GPL-2.0-only
 
+ramstage-$(CONFIG_ASS) += ramstage.c
+
 ifeq ($(CONFIG_ASS),y)
 bootblock-$(CONFIG_USE_UEFI_VARIABLE_STORE) += ftw.c
 romstage-$(CONFIG_USE_UEFI_VARIABLE_STORE) += ftw.c
@@ -12,6 +14,7 @@ smm-y += media.c
 smm-y += names.c
 smm-y += owner.c
 smm-y += policy.c
+smm-y += smi.c
 smm-y += store.c
 smm-y += variables.c
 smm-y += view.c

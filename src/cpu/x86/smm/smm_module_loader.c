@@ -10,6 +10,7 @@
 #include <cpu/x86/smm.h>
 #include <device/device.h>
 #include <device/mmio.h>
+#include <efi_variable_service.h>
 #include <rmodule.h>
 #include <smmstore.h>
 #include <stdio.h>
@@ -351,6 +352,9 @@ static void setup_smihandler_params(struct smm_runtime *mod_params,
 
 	if (CONFIG(SMM_PCI_RESOURCE_STORE))
 		smm_pci_resource_store_init(mod_params);
+
+	if (CONFIG(ASS))
+		ass_load(mod_params);
 
 	if (CONFIG(SMMSTORE)) {
 		struct smmstore_params_info info;
