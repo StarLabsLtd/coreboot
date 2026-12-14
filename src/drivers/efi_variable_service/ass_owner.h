@@ -12,7 +12,47 @@
 
 #include "ass_verify.h"
 
+#define ASS_POLICY_BYTES 512U
+#define ASS_POLICY_SLOTS 128U
+#define ASS_POLICY_REVISION 0x00010000U
+#define ASS_POLICY_LOCK_NOW 1U
+#define ASS_POLICY_LOCK_ON_CREATE 2U
+#define ASS_POLICY_LOCK_ON_VAR_STATE 3U
+
+struct ass_policy_entry {
+	uint32_t version;
+	uint16_t size, offset_to_name;
+	uint8_t name_space[16];
+	uint32_t min_size, max_size, attributes_must_have, attributes_cant_have;
+	uint8_t lock_policy_type, padding[3];
+} __packed;
+
+_Static_assert(sizeof(struct ass_policy_entry) == 44 &&
+	offsetof(struct ass_policy_entry, name_space) == 8 &&
+	offsetof(struct ass_policy_entry, lock_policy_type) == 40,
+	"VariablePolicy entry wire layout");
+
+struct ass_policy_lock_state {
+	uint8_t name_space[16];
+	uint8_t value, padding;
+} __packed;
+
+_Static_assert(sizeof(struct ass_policy_lock_state) == 18, "VariablePolicy lock-state ABI");
+
+struct ass_policy {
+	_Alignas(uint16_t) uint8_t entries[ASS_POLICY_SLOTS][ASS_POLICY_BYTES];
+	size_t count;
+	bool locked;
+};
+
 struct ass_owner;
+
+const struct ass_policy_entry *ass_policy_find(const struct ass_policy *policy,
+	const uint16_t *name, size_t name_size, const void *guid);
+uint64_t ass_policy_register(struct ass_policy *policy,
+	const struct ass_policy_entry *entry);
+uint64_t ass_policy_check(const struct ass_policy *policy, struct ass_owner *owner,
+	const uint16_t *name, const void *guid, uint32_t attributes, size_t size);
 
 #define ASS_OWNER_MAX_STORE_SIZE (512U * 1024U)
 
