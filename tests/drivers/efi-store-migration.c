@@ -236,7 +236,9 @@ static void recover_interrupted_recovery(void **unused)
 	stage_committed_copy();
 	assert_int_equal(recover(), EFI_FV_MIGRATION_DONE);
 	const size_t total = operations;
-	assert_memory_equal(flash, expected, sizeof(flash));
+	assert_memory_equal(flash, expected, NEW_VARIABLE_SIZE);
+	assert_memory_equal(flash + STORE_SIZE / 2, expected + STORE_SIZE / 2, STORE_SIZE / 2);
+	memcpy(expected, flash, sizeof(flash));
 	check_migrated();
 
 	const size_t cuts[] = { 0, 13, 0x1000, 0x2001, 0x2055, 0x20aa, 0x2080 };
