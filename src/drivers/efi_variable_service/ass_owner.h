@@ -163,4 +163,21 @@ struct ass_set {
 
 uint64_t ass_set_preflight(struct ass_set *set);
 
+struct mm_communication_header32;
+
+enum ass_mm_phase {
+	ASS_MM_WAIT_END_OF_DXE,
+	ASS_MM_WAIT_READY_TO_LOCK,
+	ASS_MM_WAIT_READY_TO_BOOT,
+	ASS_MM_WAIT_EXIT_BOOT_SERVICES,
+	ASS_MM_RUNTIME,
+};
+
+enum cb_err ass_option(struct ass_owner *owner, const struct ass_policy *policy,
+	const char *name, uint32_t *value, bool write);
+
+/* Dispatch an aligned private snapshot with a validated header and payload capacity. */
+uint32_t ass_mm_dispatch(struct ass_owner *owner, struct ass_policy *policy,
+	enum ass_mm_phase *phase, struct mm_communication_header32 *wire, size_t capacity);
+
 #endif

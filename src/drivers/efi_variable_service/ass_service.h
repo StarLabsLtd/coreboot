@@ -55,6 +55,12 @@ static inline bool ass_status_error(uint64_t status)
 	return (status & ASS_STATUS_ERROR_BIT) != 0;
 }
 
+/* Both clients use the IA32 EFI error bit. */
+static inline uint32_t ass_wire_status(uint64_t status)
+{
+	return (uint32_t)status | ((status >> 32) & (1U << 31));
+}
+
 static inline bool ass_range_valid(const void *data, size_t size)
 {
 	return size == 0U ||
