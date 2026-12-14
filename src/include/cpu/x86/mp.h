@@ -103,6 +103,9 @@ struct mp_ops {
  */
 enum cb_err mp_init_with_smm(struct bus *cpu_bus, const struct mp_ops *mp_ops);
 
+/* True after MP initialization completes with the permanent SMM handler enabled. */
+bool mp_smm_is_ready(void);
+
 enum {
 	/* Function runs on all cores (both BSP and APs) */
 	MP_RUN_ON_ALL_CPUS,

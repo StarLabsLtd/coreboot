@@ -6,6 +6,7 @@
 #include <cbmem.h>
 #include <commonlib/coreboot_tables.h>
 #include <console/console.h>
+#include <cpu/x86/mp.h>
 #include <cpu/x86/smm.h>
 #include <drivers/efi/efivars.h>
 #include <efi_variable_service.h>
@@ -110,7 +111,7 @@ void efi_variable_service_load(struct smm_runtime *runtime)
 void lb_efi_variable_service(struct lb_header *header)
 {
 	/* SMM answers every request with an error if the service did not start. */
-	if (!mailbox)
+	if (!mailbox || !mp_smm_is_ready())
 		return;
 	struct lb_efi_variable_service *record = (void *)lb_new_record(header);
 	*record = (struct lb_efi_variable_service) {
