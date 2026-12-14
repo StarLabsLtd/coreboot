@@ -3,6 +3,7 @@
 #include "ass_media.h"
 #include <crc_byte.h>
 #include <drivers/efi/efivars.h>
+#include <efi_variable_service.h>
 #include <string.h>
 #include <tests/test.h>
 
@@ -18,6 +19,21 @@ static struct region_device root, device;
 static size_t operations, fail_at, partial;
 static bool failed;
 static const EFI_GUID guid = { 0x11223344, 0x5566, 0x7788, { 1, 2, 3, 4, 5, 6, 7, 8 } };
+
+bool efi_variable_service_flash_allowed(void)
+{
+	return true;
+}
+
+bool efi_variable_service_spi_begin(struct efi_variable_service_spi_window *window)
+{
+	return true;
+}
+
+bool efi_variable_service_spi_end(const struct efi_variable_service_spi_window *window)
+{
+	return true;
+}
 
 static ssize_t read_flash(const struct region_device *rdev, void *data, size_t offset,
 	size_t size)
@@ -116,6 +132,17 @@ static int setup(void **unused)
 
 static void check_migrated(void)
 {
+	static uint8_t image[STORE_SIZE], candidate[STORE_SIZE];
+	static uint8_t verify[EFI_STORE_NEW_BLOCK], workspace[EFI_STORE_NEW_BLOCK];
+	struct ass_flash store = {
+		.media = {
+			.image = image, .candidate = candidate,
+			.verify = verify, .workspace = workspace,
+			.image_size = sizeof(image), .candidate_size = sizeof(candidate),
+			.block_size = EFI_STORE_NEW_BLOCK, .tolerate_faults = false,
+		},
+		.scratch = scratch,
+	};
 	bool authenticated;
 	char value[16];
 	uint32_t size = sizeof(value);
@@ -129,6 +156,7 @@ static void check_migrated(void)
 			    OLD_VARIABLE_SIZE - HEADER_SIZE);
 	reset_fault();
 	assert_int_equal(recover(), EFI_FV_MIGRATION_NONE);
+	assert_int_equal(ass_flash_open(&store, &device), 0);
 	assert_int_equal(operations, 0);
 }
 

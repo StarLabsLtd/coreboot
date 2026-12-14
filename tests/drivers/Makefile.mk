@@ -22,7 +22,7 @@ ass-dir := src/drivers/efi_variable_service
 
 tests-y += efi-store-migration-test
 efi-store-migration-test-srcs += tests/drivers/efi-store-migration.c \
-	$(ass-dir)/ftw.c \
+	$(ass-dir)/ftw.c $(ass-dir)/media.c \
 	src/drivers/efi/efivars.c src/lib/crc_byte.c src/commonlib/region.c \
 	tests/stubs/console.c
 efi-store-migration-test-cflags += -I $(ass-dir) \
