@@ -5,8 +5,10 @@
 #include "ass_media.h"
 #include "ass_service.h"
 #include <drivers/efi/efivars.h>
+#include <drivers/efi/option.h>
 #include <efi_variable_service.h>
 #include <mbedtls/constant_time.h>
+#include <smmstore.h>
 #include <string.h>
 #include <tests/test.h>
 
@@ -28,11 +30,21 @@ static struct {
 static struct region_device root, device;
 static struct ass_flash store;
 static size_t fail_offset = SIZE_MAX;
-static bool persistent, tripped;
+static bool persistent, tripped, fail_before_erase;
 static const uint16_t name[] = u"Fixture";
 static const uint8_t guid[16] = { 1, 2, 3, 4 };
 /* Signatures are refused unless a test accepts every one of them. */
 static bool accept_signatures;
+
+int smmstore_lookup_region(struct region_device *rdev)
+{
+	return rdev_chain_full(rdev, &device);
+}
+
+static void *map_flash(const struct region_device *rdev, size_t offset, size_t size)
+{
+	return flash + offset;
+}
 
 /* Key enrolment by presence verifies no signature, so the crypto is stubbed. */
 enum ass_verify_status ass_signature_db_validate(
@@ -154,11 +166,14 @@ static ssize_t erase_flash(const struct region_device *rdev, size_t offset, size
 {
 	const bool failing = fault(offset);
 
+	if (failing && fail_before_erase)
+		return -1;
 	memset(flash + offset, 0xff, failing ? size / 2 : size);
 	return failing ? -1 : size;
 }
 
 static const struct region_device_ops ops = {
+	.mmap = map_flash,
 	.readat = read_flash,
 	.writeat = write_flash,
 	.eraseat = erase_flash,
@@ -315,6 +330,34 @@ static void keep_spare_that_may_be_the_only_store(void **unused)
 	assert_memory_equal(flash, damaged, sizeof(flash));
 }
 
+static void defer_option_write_until_ftw_replays(void **unused)
+{
+	struct ass_ftw_plan plan;
+	uint32_t value;
+	bool authenticated;
+
+	assert_int_equal(set_big(1), 0);
+	/* The spare is committed before the first erase of the primary. */
+	fail_offset = 0;
+	persistent = fail_before_erase = true;
+	assert_true(set_big(2) & ASS_STATUS_ERROR_BIT);
+	fail_offset = SIZE_MAX;
+	persistent = tripped = fail_before_erase = false;
+	assert_int_equal(efi_fv_validate_store(&device, BLOCK_SIZE, &authenticated), CB_SUCCESS);
+	assert_true(authenticated);
+	assert_int_equal(ass_ftw_plan(flash, FLASH_SIZE, BLOCK_SIZE, &plan), CB_SUCCESS);
+	assert_int_equal(plan.action, ASS_FTW_REPLAY_SPARE);
+	memcpy(damaged, flash, sizeof(flash));
+	assert_int_equal(efi_option_set_uint("Option", 1), CB_EFI_ACCESS_ERROR);
+	assert_memory_equal(flash, damaged, sizeof(flash));
+
+	assert_int_equal(open_store(false), 0);
+	assert_big(2);
+	assert_int_equal(efi_option_set_uint("Option", 1), CB_SUCCESS);
+	assert_int_equal(efi_option_get_uint("Option", &value), CB_SUCCESS);
+	assert_int_equal(value, 1);
+}
+
 /* With no valid workspace, a spare that holds a store must not be erased. */
 static void keep_spare_when_no_workspace_is_valid(void **unused)
 {
@@ -427,6 +470,12 @@ static void edk2_reads_first_added_copy(void **unused)
 
 	memcpy(first + size, first, size);
 	first[size + entry->data_offset - entry->record_offset] = 2;
+	uint8_t value = 3;
+
+	memcpy(damaged, flash, sizeof(flash));
+	assert_int_equal(efi_fv_set_option(&device, (const void *)guid, "Fixture",
+		&value, sizeof(value)), CB_EFI_VS_CORRUPTED_INVALID);
+	assert_memory_equal(flash, damaged, sizeof(flash));
 	if (CONFIG(SECURITY_FAIL_CLOSED)) {
 		assert_int_equal(open_store(true), ASS_STATUS_VOLUME_CORRUPTED);
 		return;
@@ -741,6 +790,7 @@ int main(void)
 	const struct CMUnitTest tests[] = {
 		cmocka_unit_test_setup(discard_unusable_workspace, setup),
 		cmocka_unit_test_setup(keep_spare_that_may_be_the_only_store, setup),
+		cmocka_unit_test_setup(defer_option_write_until_ftw_replays, setup),
 		cmocka_unit_test_setup(keep_spare_when_no_workspace_is_valid, setup),
 		cmocka_unit_test_setup(failed_commit_keeps_old_value, setup),
 		cmocka_unit_test_setup(refused_write_keeps_reading, setup),

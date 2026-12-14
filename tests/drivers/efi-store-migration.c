@@ -3,7 +3,9 @@
 #include "ass_media.h"
 #include <crc_byte.h>
 #include <drivers/efi/efivars.h>
+#include <drivers/efi/option.h>
 #include <efi_variable_service.h>
+#include <smmstore.h>
 #include <string.h>
 #include <tests/test.h>
 
@@ -19,6 +21,16 @@ static struct region_device root, device;
 static size_t operations, fail_at, partial;
 static bool failed;
 static const EFI_GUID guid = { 0x11223344, 0x5566, 0x7788, { 1, 2, 3, 4, 5, 6, 7, 8 } };
+
+int smmstore_lookup_region(struct region_device *rdev)
+{
+	return rdev_chain_full(rdev, &device);
+}
+
+static void *map_flash(const struct region_device *rdev, size_t offset, size_t size)
+{
+	return failed ? NULL : flash + offset;
+}
 
 bool efi_variable_service_flash_allowed(void)
 {
@@ -93,6 +105,7 @@ static ssize_t erase_flash(const struct region_device *rdev, size_t offset, size
 }
 
 static const struct region_device_ops ops = {
+	.mmap = map_flash,
 	.readat = read_flash,
 	.writeat = write_flash,
 	.eraseat = erase_flash,
@@ -302,6 +315,30 @@ static void reject_corrupt_snapshot(void **unused)
 	assert_true(!memcmp(flash, original, OLD_VARIABLE_SIZE));
 }
 
+static void defer_option_write_until_migration_finishes(void **unused)
+{
+	uint32_t value;
+
+	stage_committed_copy();
+	assert_int_equal(recover(), EFI_FV_MIGRATION_DONE);
+	const size_t journal_erase = operations;
+
+	memcpy(flash, committed, sizeof(flash));
+	reset_fault();
+	fail_at = journal_erase;
+	partial = 13;
+	assert_int_equal(recover(), EFI_FV_MIGRATION_FAILED);
+	reset_fault();
+
+	assert_int_equal(efi_option_set_uint("Option", 1), CB_EFI_ACCESS_ERROR);
+	assert_int_equal(operations, 0);
+	assert_int_equal(recover(), EFI_FV_MIGRATION_DONE);
+	check_migrated();
+	assert_int_equal(efi_option_set_uint("Option", 1), CB_SUCCESS);
+	assert_int_equal(efi_option_get_uint("Option", &value), CB_SUCCESS);
+	assert_int_equal(value, 1);
+}
+
 static void reinitialize_unrecoverable_store(void **unused)
 {
 	bool authenticated;
@@ -331,6 +368,7 @@ int main(void)
 	const struct CMUnitTest tests[] = {
 		cmocka_unit_test_setup(recover_every_interruption, setup),
 		cmocka_unit_test_setup(recover_interrupted_recovery, setup),
+		cmocka_unit_test_setup(defer_option_write_until_migration_finishes, setup),
 		cmocka_unit_test_setup(reject_corrupt_snapshot, setup),
 		cmocka_unit_test_setup(reinitialize_unrecoverable_store, setup),
 	};
