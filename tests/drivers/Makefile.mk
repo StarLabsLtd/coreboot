@@ -29,3 +29,12 @@ efi-store-migration-test-cflags += -I $(ass-dir) \
 	-I src/vendorcode/intel/edk2/UDK2017/MdePkg/Include \
 	-I src/vendorcode/intel/edk2/UDK2017/MdePkg/Include/Ia32 \
 	-I src/vendorcode/intel/edk2/UDK2017/MdeModulePkg/Include
+
+tests-y += ass-capsule-test
+ass-capsule-test-srcs += tests/drivers/ass-capsule.c tests/stubs/console.c
+ass-capsule-test-srcs += $(addprefix $(ass-dir)/, \
+	capsule.c capsule_source.c crypto/arena.c)
+ass-capsule-test-srcs += 3rdparty/mbedtls/library/sha256.c
+ass-capsule-test-cflags += -I $(ass-dir) -I $(ass-dir)/crypto \
+	-isystem 3rdparty/mbedtls/include \
+	-isystem 3rdparty/mbedtls/library -DMBEDTLS_CONFIG_FILE=\"ass_mbedtls_config.h\"
