@@ -75,6 +75,19 @@ void smm_get_opal_s3_state_buffer(uintptr_t *base, size_t *size)
 }
 #endif
 
+#if CONFIG(ASS)
+void smm_get_efi_variable_service_buffer(uintptr_t *base, size_t *size)
+{
+	*base = smm_runtime.efi_variable_service_buffer;
+	*size = smm_runtime.efi_variable_service_buffer_size;
+}
+
+bool smm_efi_variable_service_is_s3_resume(void)
+{
+	return smm_runtime.efi_variable_service_s3_resume;
+}
+#endif
+
 void smm_get_cbmemc_buffer(void **buffer_out, size_t *size_out)
 {
 	*buffer_out = smm_runtime.cbmemc;
