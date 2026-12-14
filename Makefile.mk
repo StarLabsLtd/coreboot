@@ -270,6 +270,9 @@ ifeq ($(CONFIG_USE_QC_BLOBS),y)
 forgetthis:=$(shell git submodule update --init --checkout 3rdparty/qc_blobs $(quiet_errors))
 endif
 endif
+ifeq ($(CONFIG_ASS),y)
+forgetthis:=$(shell git submodule update --init --checkout 3rdparty/mbedtls $(quiet_errors))
+endif
 UPDATED_SUBMODULES:=1
 COREBOOT_EXPORTS += UPDATED_SUBMODULES
 
