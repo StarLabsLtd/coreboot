@@ -211,6 +211,15 @@ config SMM_OPAL_S3_STATE_SMRAM_SIZE
 	  secret/state. Must be large enough to store the OPAL S3 state
 	  structure and should be kept minimal to reduce SMRAM pressure.
 
+config SMM_ASS_SMRAM_SIZE
+	hex
+	default 0x400000 if ASS
+	default 0x0
+	help
+	  Size in bytes of the SMRAM region reserved for ASS. It holds the
+	  service state and its working copies of the variable store, and is
+	  kept across S3.
+
 config SMM_OPAL_S3_SCRATCH_CBMEM
 	bool
 	depends on HAVE_ACPI_RESUME

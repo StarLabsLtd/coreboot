@@ -75,6 +75,17 @@ void smm_get_opal_s3_state_buffer(uintptr_t *base, size_t *size)
 }
 #endif
 
+void smm_get_ass_mailbox(uintptr_t *base, size_t *size)
+{
+	*base = smm_runtime.ass_mailbox;
+	*size = smm_runtime.ass_mailbox_size;
+}
+
+bool smm_ass_is_s3_resume(void)
+{
+	return smm_runtime.ass_s3_resume;
+}
+
 void smm_get_cbmemc_buffer(void **buffer_out, size_t *size_out)
 {
 	*buffer_out = smm_runtime.cbmemc;
