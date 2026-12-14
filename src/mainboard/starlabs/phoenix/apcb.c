@@ -197,7 +197,7 @@ static void apcb_init(void *unused)
 		int ret = psp_validate_hmac_data(flash, apcb_size, &status);
 		if (ret || status)
 			printk(BIOS_ERR, "APCB init: primary %#zx MAC rejected (%d, %#x); "
-			       "a firmware update or reflash restores it\n", target, ret, status);
+			       "update AMDFW or reflash to restore it\n", target, ret, status);
 		else
 			printk(BIOS_DEBUG, "APCB init: primary %#zx MAC is valid\n", target);
 		return;
