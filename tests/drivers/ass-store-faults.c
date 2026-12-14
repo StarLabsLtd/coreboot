@@ -369,14 +369,23 @@ static void defer_option_write_until_ftw_replays(void **unused)
 	assert_int_equal(ass_ftw_plan(flash, FLASH_SIZE, BLOCK_SIZE, &plan), CB_SUCCESS);
 	assert_int_equal(plan.action, ASS_FTW_REPLAY_SPARE);
 	memcpy(damaged, flash, sizeof(flash));
+	assert_int_equal(efi_option_get_uint("Option", &value), CB_EFI_ACCESS_ERROR);
 	assert_int_equal(efi_option_set_uint("Option", 1), CB_EFI_ACCESS_ERROR);
 	assert_memory_equal(flash, damaged, sizeof(flash));
 
 	assert_int_equal(open_store(false), 0);
 	assert_big(2);
+	assert_int_equal(efi_option_get_uint("Option", &value), CB_EFI_OPTION_NOT_FOUND);
 	assert_int_equal(efi_option_set_uint("Option", 1), CB_SUCCESS);
 	assert_int_equal(efi_option_get_uint("Option", &value), CB_SUCCESS);
 	assert_int_equal(value, 1);
+
+	memcpy(damaged, flash, sizeof(flash));
+	resume = true;
+	enum cb_err status = efi_option_set_uint("Option", 2);
+	resume = false;
+	assert_int_equal(status, CB_EFI_ACCESS_ERROR);
+	assert_memory_equal(flash, damaged, sizeof(flash));
 }
 
 /* With no valid workspace, a spare that holds a store must not be erased. */
