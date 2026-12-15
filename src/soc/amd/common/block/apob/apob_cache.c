@@ -19,6 +19,11 @@
 #include <types.h>
 #include <pc80/mc146818rtc.h>
 
+#define CMOS_MEM_RESTORE_OFFSET		(0x80 + 0x0d)
+#define CMOS_MEM_RESTORE_BOOT_FAIL	BIT(0)
+#define CMOS_MEM_RESTORE_DISCARD	BIT(1)
+#define CMOS_MEM_RESTORE_APOB_SAVED	BIT(2)
+
 #define DEFAULT_MRC_CACHE	"RW_MRC_CACHE"
 #define DEFAULT_MRC_CACHE_SIZE	FMAP_SECTION_RW_MRC_CACHE_SIZE
 
@@ -177,6 +182,27 @@ static uint64_t get_apob_hash_from_nv_rdev(const struct region_device *read_rdev
 	return hash;
 }
 
+static void apob_mem_restore_sign_off(void)
+{
+	uint8_t current, set;
+
+	// AGESA can do it on it's own
+	if (!CONFIG(SOC_AMD_COMMON_BLOCK_APOB_MEM_RESTORE_SIGNOFF))
+               return;
+
+	current = cmos_read(CMOS_MEM_RESTORE_OFFSET);
+	set = (current & ~CMOS_MEM_RESTORE_BOOT_FAIL) | CMOS_MEM_RESTORE_APOB_SAVED;
+
+	if (current != set)
+		cmos_write(set, CMOS_MEM_RESTORE_OFFSET);
+}
+
+void apob_request_memory_retrain(void)
+{
+	cmos_write(cmos_read(CMOS_MEM_RESTORE_OFFSET) | CMOS_MEM_RESTORE_DISCARD,
+		   CMOS_MEM_RESTORE_OFFSET);
+}
+
 static void update_apob_nv_hash(uint64_t hash, struct region_device *write_rdev)
 {
 	if (rdev_writeat(write_rdev, &hash, MRC_HASH_OFFSET, MRC_HASH_SIZE) < 0) {
@@ -215,6 +241,7 @@ static void soc_update_apob_cache(void *unused)
 			update_needed = true;
 		} else {
 			printk(BIOS_DEBUG, "APOB hash matches flash\n");
+			apob_mem_restore_sign_off();
 			timestamp_add_now(TS_AMD_APOB_END);
 			return;
 		}
@@ -234,6 +261,7 @@ static void soc_update_apob_cache(void *unused)
 		printk(BIOS_DEBUG, "APOB valid copy is already in flash\n");
 
 	if (!update_needed) {
+		apob_mem_restore_sign_off();
 		timestamp_add_now(TS_AMD_APOB_END);
 		return;
 	}
@@ -266,6 +294,13 @@ static void soc_update_apob_cache(void *unused)
 	// update the signature in CMOS to indicate APOB updated.
 	cmos_write(0x5A, 0x86);
 	cmos_write(0xA5, 0x87);
+
+	if (CONFIG(SOC_AMD_COMMON_BLOCK_APOB_MEM_RESTORE_SIGNOFF)) {
+		// APCB recovery disabled
+		cmos_write(0x55, 0x86);
+		cmos_write(0x55, 0x87);
+	}
+	apob_mem_restore_sign_off();
 
 	timestamp_add_now(TS_AMD_APOB_END);
 

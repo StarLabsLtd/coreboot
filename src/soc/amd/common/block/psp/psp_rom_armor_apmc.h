@@ -26,6 +26,7 @@ enum rom_armor_apm_result {
 
 /* Parameter structures for ROM Armor operations */
 struct rom_armor_params_init {
+	bool allow_direct_flash;
 	bool capsule_update;	/* 1 for capsule update/recovery mode, 0 otherwise */
 };
 
