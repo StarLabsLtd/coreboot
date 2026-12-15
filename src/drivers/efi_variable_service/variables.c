@@ -173,8 +173,8 @@ static uint64_t check_uefi_variable(const struct ass_owner *owner, const struct 
 			return 0;
 		if (size < rule->min_size || (rule->max_size && size > rule->max_size))
 			return invalid;
-		/* A nonempty fragment already fills a fixed-size variable. */
-		if (append && rule->min_size == rule->max_size) {
+		/* A key option is a single record with its own key count. */
+		if (append && (rule->min_size == rule->max_size || rule->format == VAR_KEY_OPTION)) {
 			const struct ass_store_index *index = attributes & ASS_ATTR_NON_VOLATILE ?
 				&owner->index : &owner->volatile_index;
 
