@@ -219,7 +219,7 @@ static uint64_t ass_capsule_target(struct ass_capsule_source *source,
 	if (memcmp(header.signature, "MSS1", sizeof(header.signature)) ||
 	    read_le32(header.header_size) != sizeof(header) || image_offset != sizeof(header))
 		return ASS_STATUS_COMPROMISED_DATA;
-	/* The payload checks the version with the signature. */
+	/* The payload checks the version before PROGRAM. */
 	if (memcmp(header.image_guid, geometry->image_guid, sizeof(header.image_guid)))
 		return ASS_STATUS_SECURITY_VIOLATION;
 	return ASS_STATUS_SUCCESS;
@@ -488,7 +488,7 @@ uint32_t ass_capsule_dispatch(struct ass_capsule_transaction *transaction,
 	const void *external = ass_capsule_map(read_le64(payload), signed_size);
 	if (!external)
 		return ass_wire_status(ASS_STATUS_ACCESS_DENIED);
-	/* ASS does not check the capsule signature; it pins those bytes with the image. */
+	/* The payload authenticates before BEGIN. Bind only the signed data. */
 	if (!ass_capsule_source_bind(source, external, signed_size))
 		return ass_wire_status(ASS_STATUS_SECURITY_VIOLATION);
 	uint64_t status = ass_capsule_begin(&transaction->plan, source,
