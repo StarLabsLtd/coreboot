@@ -384,22 +384,18 @@ void ass_capsule_close(struct ass_capsule_transaction *transaction,
 }
 
 static uint32_t ass_capsule_continue(struct ass_capsule_transaction *transaction,
-	struct ass_capsule_source *source, void *message, size_t size, uint8_t *image)
+	struct ass_capsule_source *source, const struct ass_capsule_wire_request *request,
+	const uint8_t *payload, size_t payload_size, uint8_t *image)
 {
-	struct ass_capsule_wire_request request;
-	uint8_t *payload;
-	size_t payload_size;
 	uint64_t status;
 
-	if (!transaction || !source ||
-	    !capsule_wire_payload(message, size, &request, &payload, &payload_size))
-		return ass_wire_status(ASS_STATUS_INVALID_PARAMETER);
-	if (!request.transaction || request.transaction != transaction->active) {
+	if (!request->transaction || request->transaction != transaction->active) {
 		status = ASS_STATUS_ACCESS_DENIED;
-	} else if (request.command == ASS_CAPSULE_CLOSE && !payload_size) {
+	} else if (request->command == ASS_CAPSULE_CLOSE && !payload_size) {
 		ass_capsule_close(transaction, source);
 		status = ASS_STATUS_SUCCESS;
-	} else if (request.command == ASS_CAPSULE_PROGRAM && payload_size == sizeof(uint32_t)) {
+	} else if (request->command == ASS_CAPSULE_PROGRAM &&
+		   payload_size == sizeof(uint32_t)) {
 		status = ass_capsule_program(&transaction->plan, source,
 			read_le32(payload), image);
 	} else {
@@ -409,26 +405,14 @@ static uint32_t ass_capsule_continue(struct ass_capsule_transaction *transaction
 }
 
 static uint32_t ass_capsule_info(const struct ass_capsule_geometry *geometry,
-	void *message, size_t size)
+	const struct ass_capsule_wire_request *request, uint8_t *payload, size_t payload_size)
 {
-	struct ass_capsule_wire_request request;
-	uint8_t *payload;
-	size_t payload_size;
 	uint64_t status = ASS_STATUS_INVALID_PARAMETER;
 
-	if (!geometry || !message || size < sizeof(request))
-		return ass_wire_status(ASS_STATUS_INVALID_PARAMETER);
-	const uint32_t revision = read_le32(message);
-	if (revision != 1)
-		return ass_wire_status(ASS_STATUS_UNSUPPORTED);
-	if (!capsule_wire_payload(message, size, &request, &payload, &payload_size))
-		return ass_wire_status(ASS_STATUS_INVALID_PARAMETER);
-	if (request.command != ASS_CAPSULE_INFO) {
-		status = ASS_STATUS_UNSUPPORTED;
-	} else if (!request.transaction &&
-		   payload_size == sizeof(struct capsule_geometry_reply) &&
-		   geometry->block_size && geometry->flash_size &&
-		   !(geometry->flash_size % geometry->block_size)) {
+	if (!request->transaction &&
+	    payload_size == sizeof(struct capsule_geometry_reply) &&
+	    geometry->block_size && geometry->flash_size &&
+	    !(geometry->flash_size % geometry->block_size)) {
 		write_le32(payload, geometry->flash_size);
 		write_le32(payload + 4, geometry->block_size);
 		status = ASS_STATUS_SUCCESS;
@@ -471,9 +455,10 @@ uint32_t ass_capsule_dispatch(struct ass_capsule_transaction *transaction,
 		return ass_wire_status(ASS_STATUS_ACCESS_DENIED);
 	}
 	if (request.command == ASS_CAPSULE_INFO)
-		return ass_capsule_info(&platform->geometry, message, size);
+		return ass_capsule_info(&platform->geometry, &request, payload, payload_size);
 	if (request.command == ASS_CAPSULE_CLOSE || request.command == ASS_CAPSULE_PROGRAM)
-		return ass_capsule_continue(transaction, source, message, size, image);
+		return ass_capsule_continue(transaction, source, &request, payload,
+			payload_size, image);
 	if (request.command != ASS_CAPSULE_BEGIN)
 		return ass_wire_status(ASS_STATUS_UNSUPPORTED);
 	if (transaction->active)
