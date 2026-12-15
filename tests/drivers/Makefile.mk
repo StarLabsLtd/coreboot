@@ -55,6 +55,18 @@ ass-store-faults-fc-test-srcs := $(ass-store-faults-test-srcs)
 ass-store-faults-fc-test-cflags := $(ass-store-faults-test-cflags)
 ass-store-faults-fc-test-config := $(ass-store-faults-test-config) CONFIG_SECURITY_FAIL_CLOSED=1
 
+tests-y += ass-verifier-test
+ass-verifier-test-config += CONFIG_ASS_UEFI_VERIFIER=1 CONFIG_ASS_CHECK_SB_OBJECTS=1
+ass-verifier-test-srcs += tests/drivers/ass-verifier.c $(ass-dir)/private_binding.c \
+	$(ass-dir)/crypto/arena.c $(ass-dir)/crypto/crypto.c
+ass-verifier-test-srcs += $(addprefix 3rdparty/mbedtls/library/,$(addsuffix .c, \
+	constant_time sha256 asn1parse bignum bignum_core md oid pk pk_wrap pkparse \
+	platform_util rsa rsa_alt_helpers sha512 x509 x509_crt))
+ass-verifier-test-cflags += -I $(ass-dir) -I $(ass-dir)/crypto \
+	-I tests/drivers/ass/include \
+	-isystem 3rdparty/mbedtls/include -isystem 3rdparty/mbedtls/library \
+	-isystem 3rdparty/mbedtls/tests/include -DMBEDTLS_CONFIG_FILE=\"ass_mbedtls_config.h\"
+
 tests-y += ass-capsule-test
 ass-capsule-test-srcs += tests/drivers/ass-capsule.c tests/stubs/console.c
 ass-capsule-test-srcs += $(addprefix $(ass-dir)/, \
