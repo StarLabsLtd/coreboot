@@ -278,6 +278,20 @@ static uint64_t check_bios_range(struct ass_capsule_source *source, uint32_t fla
 	return ASS_STATUS_SUCCESS;
 }
 
+/* The writer skips whole SMMSTORE blocks, even on a BIOS update. */
+static bool targets_only_store(const struct ass_capsule_plan *plan,
+			       struct ass_capsule_range store)
+{
+	for (size_t i = 0; i < plan->count; i++) {
+		const struct ass_capsule_range *range = &plan->ranges[i];
+
+		if (range->offset < store.offset ||
+		    range->offset + range->size > store.offset + store.size)
+			return false;
+	}
+	return true;
+}
+
 static uint64_t ass_capsule_begin(struct ass_capsule_plan *plan,
 	struct ass_capsule_source *source,
 	const struct ass_capsule_geometry *geometry, size_t installed_size,
@@ -321,6 +335,9 @@ static uint64_t ass_capsule_begin(struct ass_capsule_plan *plan,
 	} else if (status) {
 		return status;
 	}
+
+	if (targets_only_store(&candidate, store))
+		return ASS_STATUS_WRITE_PROTECTED;
 
 	candidate.blocks = geometry->flash_size / geometry->block_size;
 	for (uint32_t block = 0; block < candidate.blocks; block++) {
