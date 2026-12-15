@@ -479,26 +479,22 @@ enum cb_err ass_ftw_plan(const void *region, size_t region_size,
 			candidate.workspace = ASS_FTW_WORKSPACE_SPARE;
 		}
 	} else if (working_valid) {
-		bool spare_tail_erased;
-		bool spare_fv_erased_subset;
-
 		candidate.action = classify_queue(working, active_valid, spare_valid, false,
 			&candidate.geometry, header_size, store_size,
 			&candidate.queue_offset, &candidate.queue_disposition);
 		candidate.workspace = ASS_FTW_WORKSPACE_WORKING;
-		spare_tail_erased = ass_bytes_are(spare + candidate.geometry.variable_size,
-			candidate.geometry.spare_size - candidate.geometry.variable_size,
-			0xffU);
-		spare_fv_erased_subset = memcmp(bytes, spare,
-			candidate.geometry.variable_size) &&
-			workspace_erased_subset(bytes, spare,
-				candidate.geometry.variable_size) && spare_tail_erased;
 		if ((candidate.action == ASS_FTW_CLEAN ||
 		     candidate.action == ASS_FTW_RECLAIM_WORKSPACE) &&
 		    !ass_bytes_are(spare, candidate.geometry.spare_size, 0xffU)) {
-			if ((spare_valid && spare_tail_erased &&
-			     !memcmp(bytes, spare, candidate.geometry.variable_size)) ||
-			    spare_fv_erased_subset ||
+			const size_t size = candidate.geometry.variable_size;
+			bool spare_copy = false;
+
+			if (ass_bytes_are(spare + size, candidate.geometry.spare_size - size,
+					  0xffU)) {
+				spare_copy = !memcmp(bytes, spare, size) ? spare_valid :
+					workspace_erased_subset(bytes, spare, size);
+			}
+			if (spare_copy ||
 			    (active_valid && candidate.action == ASS_FTW_CLEAN &&
 			     uncommitted_migration(bytes, spare, &candidate.geometry))) {
 				candidate.action = ASS_FTW_CLEANUP_SPARE;
