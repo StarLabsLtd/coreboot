@@ -110,18 +110,19 @@ static uint32_t send(struct ass_capsule_transaction *transaction,
 					   request_size, block, &response_size);
 }
 
-static void dispatch(uint8_t *image, bool fallback, bool change_after_begin)
+static void dispatch(uint8_t *image, const struct ass_capsule_range *target,
+		     bool change_after_begin)
 {
 	uint8_t live[MAP_SIZE + 8] = { 0 };
 	memcpy(live + 8, image + HEADER_SIZE, MAP_SIZE);
-	if (fallback)
+	if (target == &bios)
 		live[8 + offsetof(struct fmap, areas[0].name)] = 'X';
 	const struct ass_capsule_platform platform = {
 		.geometry = { .flash_size = sizeof(block), .block_size = sizeof(block),
 			      .installed_fmap = live },
 		.installed_fmap_size = sizeof(live), .store = store, .bios = bios,
 	};
-	expected = fallback ? &bios : &range;
+	expected = target;
 	preflights = writes = 0;
 	struct ass_capsule_transaction transaction = { 0 };
 	const size_t request_size = REQUEST_CMS + sizeof(signature);
@@ -135,6 +136,18 @@ static void dispatch(uint8_t *image, bool fallback, bool change_after_begin)
 	write_le32(request + REQUEST_CMS_SIZE, sizeof(signature));
 	memcpy(request + REQUEST_CMS, signature, sizeof(signature));
 
+	if (target == &store) {
+		uint8_t *manifest = image + HEADER_SIZE + sizeof(block);
+
+		memcpy(manifest, "SMMSTORE", sizeof("SMMSTORE"));
+		uint32_t status = send(&transaction, &platform, request, request_size);
+
+		memcpy(manifest, regions, sizeof(regions));
+		free(request);
+		assert_int_equal(status, ass_wire_status(ASS_STATUS_WRITE_PROTECTED));
+		assert_true(!transaction.active && !source.bound && !preflights && !writes);
+		return;
+	}
 	assert_true(!send(&transaction, &platform, request, request_size));
 	assert_true(preflights == 1 && !writes && source.bound);
 	assert_true(transaction.active &&
@@ -204,17 +217,22 @@ static uint8_t *image;
 
 static void program(void **unused)
 {
-	dispatch(image, false, false);
+	dispatch(image, &range, false);
+}
+
+static void refuse_store_only(void **unused)
+{
+	dispatch(image, &store, false);
 }
 
 static void program_fallback(void **unused)
 {
-	dispatch(image, true, false);
+	dispatch(image, &bios, false);
 }
 
 static void source_changes_after_begin(void **unused)
 {
-	dispatch(image, false, true);
+	dispatch(image, &range, true);
 }
 
 static void after_ready_to_boot(void **unused)
@@ -239,6 +257,7 @@ int main(void)
 	const struct CMUnitTest tests[] = {
 		cmocka_unit_test(program),
 		cmocka_unit_test(program_fallback),
+		cmocka_unit_test(refuse_store_only),
 		cmocka_unit_test(source_changes_after_begin),
 		cmocka_unit_test(after_ready_to_boot),
 	};
