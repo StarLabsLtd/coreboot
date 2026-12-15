@@ -623,6 +623,12 @@ config AZALIA_USE_LEGACY_VERB_TABLE
 	bool
 	default n
 
+config AZALIA_USE_16BIT_IMMEDIATE_STATUS
+	bool
+	help
+	  Use separate 16-bit writes to acknowledge the previous response
+	  and launch the next immediate command.
+
 config PCIEXP_PLUGIN_SUPPORT
 	bool
 	default y
