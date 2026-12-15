@@ -40,6 +40,7 @@ static const uint8_t guid[16] = { 1, 2, 3, 4 };
 /* Signatures are refused unless a test accepts every one of them. */
 static bool accept_signatures;
 static bool resume;
+static size_t bytes_read, programs, erases;
 
 bool romstage_handoff_is_resume(void)
 {
@@ -77,8 +78,11 @@ enum ass_verify_status ass_signature_db_filter_append(
 	const void *append, size_t append_size, void *output, size_t output_capacity,
 	size_t *output_size)
 {
-	fail();
-	return ASS_VERIFY_INVALID;
+	/* Model a duplicate-only result for the single-entry KEK fixture. */
+	assert_int_equal(append_size, current_size);
+	assert_memory_equal(append, current, current_size);
+	*output_size = 0;
+	return ASS_VERIFY_OK;
 }
 
 enum ass_verify_status ass_trust_store_verify(
@@ -163,6 +167,7 @@ static ssize_t read_flash(const struct region_device *rdev, void *data, size_t o
 		fail_readback = false;
 		return -1;
 	}
+	bytes_read += size;
 	memcpy(data, flash + offset, size);
 	return size;
 }
@@ -172,6 +177,7 @@ static ssize_t write_flash(const struct region_device *rdev, const void *data,
 {
 	const bool failing = fault(offset);
 
+	programs++;
 	for (size_t i = 0; i < (failing ? size / 2 : size); i++)
 		flash[offset + i] &= ((const uint8_t *)data)[i];
 	return failing ? -1 : size;
@@ -181,6 +187,7 @@ static ssize_t erase_flash(const struct region_device *rdev, size_t offset, size
 {
 	const bool failing = fault(offset);
 
+	erases++;
 	if (failing && fail_before_erase)
 		return -1;
 	memset(flash + offset, 0xff, failing ? size / 2 : size);
@@ -721,6 +728,43 @@ static void recover_enable_after_readback_failure(void **unused)
 	assert_default_keys(0);
 }
 
+static void duplicate_kek_append(void **unused)
+{
+	static const uint16_t kek[] = u"KEK";
+	const uint32_t append = NV_BS_RT_AUTH | ASS_ATTR_APPEND_WRITE;
+	const struct ass_store_index *index = &memory.owner.index;
+	uint8_t update[sizeof(pk_auth)];
+
+	/* Setup Mode permits enrolment without a signer. Keep a record after KEK. */
+	begin_boot();
+	assert_int_equal(write_variable(&global_guid, kek, sizeof(kek), NV_BS_RT_AUTH,
+					pk_auth, sizeof(pk_auth)), 0);
+	assert_int_equal(set_value(2), 0);
+	memcpy(damaged, flash, FLASH_SIZE);
+	bytes_read = programs = erases = 0;
+	assert_int_equal(write_variable(&global_guid, kek, sizeof(kek), append,
+					pk_auth, sizeof(pk_auth)), 0);
+	assert_true(bytes_read >= FLASH_SIZE);
+	assert_int_equal(programs, 0);
+	assert_int_equal(erases, 0);
+	assert_memory_equal(flash, damaged, FLASH_SIZE);
+	assert_flash_is_view();
+
+	/* Even with no new signatures, a later timestamp must survive a reopen. */
+	memcpy(update, pk_auth, sizeof(update));
+	update[0]++;
+	assert_int_equal(write_variable(&global_guid, kek, sizeof(kek), append,
+					update, sizeof(update)), 0);
+	assert_true(programs && erases);
+	assert_int_equal(open_store(false), 0);
+	const struct ass_store_entry *entry = ass_key_find(index, ASS_TARGET_KEK);
+
+	assert_non_null(entry);
+	assert_memory_equal(ass_store_timestamp(index, entry), update, 16);
+	assert_int_equal(READ_BYTE(global_guid, kek), 1);
+	assert_value(2);
+}
+
 static void manage_secure_boot_keys(void **unused)
 {
 	static const uint16_t kek[] = u"KEK";
@@ -969,6 +1013,7 @@ int main(void)
 							 setup_blank, NULL, (void *)1),
 		cmocka_unit_test_setup(oversized_preference_is_not_corruption, setup_blank),
 		cmocka_unit_test_setup(recover_enable_after_readback_failure, setup_blank),
+		cmocka_unit_test_setup(duplicate_kek_append, setup),
 		cmocka_unit_test_setup(manage_secure_boot_keys, setup_blank),
 		cmocka_unit_test_setup(ready_to_boot_ends_presence, setup_blank),
 		cmocka_unit_test_setup(notifications_abandon_capsule, setup_blank),
