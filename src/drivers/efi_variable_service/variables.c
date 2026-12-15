@@ -800,8 +800,7 @@ static uint64_t variable_command(struct ass_owner *owner, struct ass_policy *pol
 		break;
 	case SMM_VARIABLE_FUNCTION_GET_PAYLOAD_SIZE:
 		if (size == sizeof(uint32_t)) {
-			write_le32(data, EFI_VARIABLE_SERVICE_MESSAGE_CAPACITY -
-				sizeof(struct mm_communication_header32) - sizeof(*variable));
+			write_le32(data, ASS_VARIABLE_PAYLOAD_SIZE);
 			return 0;
 		}
 		break;

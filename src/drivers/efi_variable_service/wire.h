@@ -3,6 +3,7 @@
 #ifndef EFI_VARIABLE_SERVICE_WIRE_H
 #define EFI_VARIABLE_SERVICE_WIRE_H
 
+#include <efi_variable_service.h>
 #include <types.h>
 #include <Uefi/UefiBaseType.h>
 
@@ -26,6 +27,19 @@ struct smm_variable_access32 {
 	uint32_t attributes;
 	CHAR16 name[];
 } __packed;
+
+#define ASS_VARIABLE_PAYLOAD_SIZE (EFI_VARIABLE_SERVICE_MESSAGE_CAPACITY - \
+	sizeof(struct mm_communication_header32) - sizeof(struct smm_variable_header32))
+
+static inline bool ass_variable_fits_readback(size_t name_size, size_t data_size)
+{
+	/* X64 EDK2 uses two UINTN lengths in its native access header. */
+	const size_t native_header_size = sizeof(struct smm_variable_access32) +
+		2 * (sizeof(uint64_t) - sizeof(uint32_t));
+	const size_t capacity = ASS_VARIABLE_PAYLOAD_SIZE - native_header_size;
+
+	return name_size <= capacity && data_size <= capacity - name_size;
+}
 
 struct smm_variable_next32 {
 	EFI_GUID guid;

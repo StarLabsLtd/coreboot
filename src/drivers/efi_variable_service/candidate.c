@@ -6,6 +6,7 @@
 
 #include "ass_verify.h"
 #include "ass_store.h"
+#include "wire.h"
 
 uint32_t ass_record_size(size_t name_size, size_t data_size)
 {
@@ -121,6 +122,13 @@ uint64_t ass_build_candidate(const struct ass_store_index *source,
 		if (change->record.name_size > limits->maximum_name_size || !length ||
 		    length > limits->maximum_store_size - ASS_STORE_HEADER_SIZE)
 			return ASS_STATUS_OUT_OF_RESOURCES;
+		/* An empty or duplicate append can refresh the timestamp of a retained value. */
+		const bool retains_data = old && change->span_count == 1 &&
+			change->spans[0].data == ass_store_data(source, old) &&
+			data_size == old->data_size;
+
+		if (!retains_data && !ass_variable_fits_readback(change->record.name_size, data_size))
+			return ASS_STATUS_INVALID_PARAMETER;
 		count++;
 	}
 

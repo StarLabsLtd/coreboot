@@ -6,6 +6,7 @@
 #include "ass_service.h"
 #include "ass_store.h"
 #include "ass_owner.h"
+#include "wire.h"
 
 static void add_state(struct ass_write_plan *plan, uint32_t offset,
 	uint8_t from, uint8_t to)
@@ -83,6 +84,8 @@ uint64_t ass_write_candidate(const struct ass_set *set, uint32_t maximum_data_si
 		if (!ram && old && !append && old->data_size == total &&
 		    !memcmp(previous, request->data, total))
 			return 0;
+		if (!ass_variable_fits_readback(request->name_size, total))
+			return ASS_STATUS_INVALID_PARAMETER;
 		if (!old && index->entry_count == index->entry_capacity)
 			return ASS_STATUS_OUT_OF_RESOURCES;
 		change.record = (struct ass_record_descriptor) {
