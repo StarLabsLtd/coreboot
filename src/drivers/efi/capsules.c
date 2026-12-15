@@ -714,6 +714,9 @@ void efi_parse_capsules(void)
 	if (CONFIG(ASS))
 		return;
 
+	if (CONFIG(DRIVERS_EFI_CAPSULE_ON_DISK_ONLY))
+		return;
+
 	struct region_device rdev;
 	if (smmstore_lookup_region(&rdev)) {
 		printk(BIOS_INFO, "capsules: no SMMSTORE region, no update capsules.\n");

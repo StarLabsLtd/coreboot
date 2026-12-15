@@ -69,6 +69,13 @@ config DRIVERS_EFI_CAPSULE_ON_DISK_SUPPORT
 	  Scanning DRAM for capsules is not reliable on some platforms, so this option is
 	  required for those platforms.
 
+config DRIVERS_EFI_CAPSULE_ON_DISK_ONLY
+	bool
+	depends on DRIVERS_EFI_CAPSULE_ON_DISK_SUPPORT
+	help
+	  Disable capsule delivery through RAM across reset. Firmware updates
+	  are staged on the EFI system partition.
+
 config DRIVERS_EFI_CAPSULE_ACCEPT_EMBEDDED_DRIVERS
 	bool "Allow embedded drivers in update capsules"
 	depends on PAYLOAD_EDK2 && DRIVERS_EFI_UPDATE_CAPSULES && !ASS
