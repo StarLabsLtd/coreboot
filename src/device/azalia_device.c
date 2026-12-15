@@ -135,6 +135,14 @@ u32 azalia_find_verb(const u32 *verb_table, u32 verb_table_bytes, u32 viddid, co
 	return 0;
 }
 
+static u32 read_immediate_status(u8 *base)
+{
+	if (CONFIG(AZALIA_USE_16BIT_IMMEDIATE_STATUS))
+		return read16(base + HDA_ICII_REG);
+
+	return read32(base + HDA_ICII_REG);
+}
+
 /*
  * Wait 50usec for the controller to indicate it is ready.
  */
@@ -145,8 +153,7 @@ static int wait_for_ready(u8 *base)
 	stopwatch_init_usecs_expire(&sw, 50);
 
 	while (!stopwatch_expired(&sw)) {
-		u32 reg32 = read32(base + HDA_ICII_REG);
-		if (!(reg32 & HDA_ICII_BUSY))
+		if (!(read_immediate_status(base) & HDA_ICII_BUSY))
 			return 0;
 		udelay(1);
 	}
@@ -161,10 +168,6 @@ static int wait_for_ready(u8 *base)
 static int wait_for_valid(u8 *base)
 {
 	struct stopwatch sw;
-	u32 reg32;
-
-	/* Send the verb to the codec */
-	setbits32(base + HDA_ICII_REG, HDA_ICII_BUSY | HDA_ICII_VALID);
 
 	/*
 	 * The timeout is never reached when the codec is functioning properly.
@@ -176,8 +179,8 @@ static int wait_for_valid(u8 *base)
 	 */
 	stopwatch_init_msecs_expire(&sw, 10);
 	while (!stopwatch_expired(&sw)) {
-		reg32 = read32(base + HDA_ICII_REG);
-		if ((reg32 & (HDA_ICII_VALID | HDA_ICII_BUSY)) == HDA_ICII_VALID)
+		u32 status = read_immediate_status(base);
+		if ((status & (HDA_ICII_VALID | HDA_ICII_BUSY)) == HDA_ICII_VALID)
 			return 0;
 		udelay(1);
 	}
@@ -187,7 +190,10 @@ static int wait_for_valid(u8 *base)
 	 * tells us to clear the busy bit explicitly, then poll until
 	 * the controller is ready.
 	 */
-	write32(base + HDA_ICII_REG, 0);
+	if (CONFIG(AZALIA_USE_16BIT_IMMEDIATE_STATUS))
+		write16(base + HDA_ICII_REG, 0);
+	else
+		write32(base + HDA_ICII_REG, 0);
 	if (wait_for_ready(base) < 0) {
 		printk(BIOS_WARNING, "azalia_audio: controller is unresponsive.\n");
 		return -2;
@@ -200,7 +206,15 @@ static int azalia_write_verb(u8 *base, u32 verb)
 	if (wait_for_ready(base) < 0)
 		return -1;
 
+	if (CONFIG(AZALIA_USE_16BIT_IMMEDIATE_STATUS))
+		write16(base + HDA_ICII_REG, HDA_ICII_VALID);
+
 	write32(base + HDA_IC_REG, verb);
+
+	if (CONFIG(AZALIA_USE_16BIT_IMMEDIATE_STATUS))
+		write16(base + HDA_ICII_REG, HDA_ICII_BUSY);
+	else
+		setbits32(base + HDA_ICII_REG, HDA_ICII_BUSY | HDA_ICII_VALID);
 
 	return wait_for_valid(base);
 }
