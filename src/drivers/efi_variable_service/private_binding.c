@@ -108,63 +108,6 @@ static enum ass_verify_status hash_binding(
 	return ass_hash_spans(algorithm, spans, ARRAY_SIZE(spans), digest);
 }
 
-struct cert_names {
-	struct ass_span tbs, issuer, subject;
-};
-
-static bool read_names(const struct ass_span *der, struct cert_names *names)
-{
-	mbedtls_x509_crt crt;
-	bool ok;
-
-	mbedtls_x509_crt_init(&crt);
-	ok = !mbedtls_x509_crt_parse_der_nocopy(&crt, der->data, der->size) && !crt.next;
-	if (ok)
-		*names = (struct cert_names) {
-			{ crt.tbs.p, crt.tbs.len },
-			{ crt.issuer_raw.p, crt.issuer_raw.len },
-			{ crt.subject_raw.p, crt.subject_raw.len },
-		};
-	mbedtls_x509_crt_free(&crt);
-	return ok;
-}
-
-static bool same_span(const struct ass_span *a, const struct ass_span *b)
-{
-	return a->size == b->size && !memcmp(a->data, b->data, a->size);
-}
-
-/*
- * EDK2 hashes the TBS of the top-level certificate that Pkcs7GetSigners
- * returns: the end of the chain the CMS certificates build from the signer.
- */
-static bool top_level_tbs(const struct ass_cms_verified_signer *verified,
-	struct ass_span *tbs)
-{
-	struct cert_names names[ASS_CRYPTO_MAX_CERTIFICATES];
-	struct cert_names top;
-
-	if (!read_names(&verified->signer_certificate, &top))
-		return false;
-	for (size_t i = 0; i < verified->certificate_count; i++)
-		if (!read_names(&verified->certificates[i], &names[i]))
-			return false;
-	for (size_t hop = 0; hop < verified->certificate_count &&
-	     !same_span(&top.issuer, &top.subject); hop++) {
-		size_t i = 0;
-
-		while (i < verified->certificate_count &&
-		       (!same_span(&names[i].subject, &top.issuer) ||
-			names[i].tbs.data == top.tbs.data))
-			i++;
-		if (i == verified->certificate_count)
-			break;
-		top = names[i];
-	}
-	*tbs = top.tbs;
-	return true;
-}
-
 enum ass_verify_status ass_private_binding_derive(
 	struct ass_crypto_owner *owner,
 	const struct ass_cms_verified_signer *verified,
@@ -181,17 +124,14 @@ enum ass_verify_status ass_private_binding_derive(
 	    signer.raw.len != verified->signer_certificate.size) {
 		status = ASS_VERIFY_MALFORMED;
 	} else {
-		/* As in EDK2: the signer's first common name and the top-level TBS. */
+		/* OpenSSL Pkcs7GetSigners returns only the signer for one signature. */
 		const mbedtls_x509_name *name = &signer.subject;
-		struct ass_span tbs;
+		const struct ass_span tbs = { signer.tbs.p, signer.tbs.len };
 
 		while (name && MBEDTLS_OID_CMP(MBEDTLS_OID_AT_CN, &name->oid))
 			name = name->next;
-		if (!top_level_tbs(verified, &tbs))
-			status = ASS_VERIFY_MALFORMED;
-		else
-			status = name ? hash_binding(verified->digest_algorithm, &name->val,
-				&tbs, binding->digest) : ASS_VERIFY_REJECTED;
+		status = name ? hash_binding(verified->digest_algorithm, &name->val,
+			&tbs, binding->digest) : ASS_VERIFY_REJECTED;
 	}
 	mbedtls_x509_crt_free(&signer);
 	status = ass_crypto_end(owner, status);
