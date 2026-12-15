@@ -1027,7 +1027,8 @@ static int setup_blank(void **unused)
 static void append_at_mailbox_limit(void **state)
 {
 	static const EFI_GUID service = ASS_VARIABLE_GUID, vendor = { 1, 2, 3, { 4 } };
-	static uint16_t long_name[0x8000];
+	/* The name and its signer binding fill certdb within the 64 KiB limit. */
+	static uint16_t long_name[65474 / sizeof(uint16_t)];
 	static uint8_t data[sizeof(pk_auth) - 1 + 0x10000];
 	struct mm_communication_header32 *wire = (void *)wire_buffer;
 	struct smm_variable_header32 *header = (void *)wire->data;
@@ -1040,18 +1041,15 @@ static void append_at_mailbox_limit(void **state)
 
 	assert_int_equal(rdev_chain(&device, &root, 0, sizeof(flash)), 0);
 	assert_int_equal(open_store(false), 0);
+	assert_int_equal(memory.owner.maximum_data_size, 0x10000);
 	begin_boot();
 	accept_signatures = true;
 	for (size_t i = 0; i < ARRAY_SIZE(long_name) - 1; i++)
 		long_name[i] = 'A';
 	memset(data, 0x5a, sizeof(data));
 	memcpy(data, pk_auth, auth_size);
-	/* The signed case needs a certdb entry that includes the long name and signer. */
-	const size_t maximum = memory.owner.maximum_data_size;
-	memory.owner.maximum_data_size += 64;
 	assert_int_equal(write_variable(&vendor, long_name, sizeof(long_name), attributes,
 		data, auth_size + limit - 64), 0);
-	memory.owner.maximum_data_size = maximum;
 	assert_int_equal(write_variable(&vendor, long_name, sizeof(long_name), append,
 		data, auth_size + 63), 0);
 	assert_int_equal(write_variable(&vendor, long_name, sizeof(long_name), append,
