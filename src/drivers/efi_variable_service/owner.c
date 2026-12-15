@@ -531,6 +531,24 @@ static uint64_t authenticated_set(struct ass_owner *local,
 		local->failed |= status == ASS_STATUS_DEVICE_ERROR;
 		return status;
 	}
+
+	/* Packing moves a replacement to the end. Keep the original bank if
+	 * filtering left just the old record, including its timestamp.
+	 */
+	const struct ass_store_entry *old = set->existing;
+
+	if ((request->attributes & ASS_ATTR_APPEND_WRITE) && set->auth2.payload.size && old &&
+	    update.count == 1 && update.modes == local->modes && update.changes[0].span_count == 1) {
+		const struct ass_store_entry *next = ass_store_find(&scan, request->vendor_guid,
+			request->name, request->name_size);
+		const size_t size = ass_entry_record_size(old);
+
+		if (next && ass_entry_record_size(next) == size &&
+		    !memcmp(index->store + old->record_offset, scan.store + next->record_offset,
+			    size))
+			return commit_candidate(local, LOCAL_NV_FIRST + local->active,
+						local->modes, index, NULL);
+	}
 	return commit_candidate(local, bank, update.modes, &scan, NULL);
 }
 

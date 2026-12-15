@@ -372,6 +372,8 @@ uint64_t ass_media_commit(struct ass_flash *flash, const void *store, size_t siz
 	/* The owner validates record bodies. Prevent a change to the store header. */
 	if (memcmp(store, media->store, ASS_STORE_HEADER_SIZE))
 		return ASS_STATUS_INVALID_PARAMETER;
+	if (!append && media->plan.action == ASS_FTW_CLEAN && !memcmp(store, media->store, size))
+		return ASS_STATUS_SUCCESS;
 	if (append) {
 		/* The final readback catches any step that did not produce the store. */
 		execute_append(&tx, store, append, record);
