@@ -109,9 +109,11 @@ EDK2 event GUIDs. A notification out of order returns
 announces.
 
 On cold boot, SMM finalization requests a reboot before the payload runs
-if it converts a 64 KiB store to 4 KiB blocks, reinitializes an unrecoverable
-store or successfully replays a committed spare to the primary. This lets
-early firmware read options from the recovered store.
+if it converts a 64 KiB store to 4 KiB blocks or reinitializes an
+unrecoverable store. When SMM replays a committed spare to the primary
+on cold boot, it requests a reboot only after recovery confirms a clean
+workspace and the owner successfully opens the recovered store. This
+lets early firmware read options from the recovered store.
 Coreboot reports any concurrent finalization error and honors the reboot
 in permissive builds. With `SECURITY_FAIL_CLOSED`, the error stops boot.
 
