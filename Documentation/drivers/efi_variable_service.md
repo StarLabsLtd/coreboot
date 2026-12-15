@@ -85,8 +85,10 @@ ASS accepts these messages:
   GetNextVariableName, SetVariable, QueryVariableInfo, ReadyToBoot,
   ExitBootService, LockVariable, VarCheckVariablePropertyGet and
   GetPayloadSize. VarCheck properties can be read but not set.
-- `gVarCheckPolicyLibMmiHandlerGuid` with Disable, IsEnabled, Register and
-  Lock. Dump and query commands are not supported.
+- `gVarCheckPolicyLibMmiHandlerGuid` with IsEnabled, Register and Lock.
+  IsEnabled always reports that variable policy is enabled. The result
+  of Disable is `EFI_UNSUPPORTED` before the policy is locked and
+  `EFI_WRITE_PROTECTED` afterward. Dump and query commands are not supported.
 - One-byte notifications, whose only byte is zero, for service ready,
   EndOfDxe, ReadyToLock, ReadyToBoot and ExitBootServices. The last
   four must arrive in this order, but ExitBootServices may follow ReadyToLock
