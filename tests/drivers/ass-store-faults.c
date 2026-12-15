@@ -650,6 +650,33 @@ static void query_storage_classes(void **unused)
 			 ass_wire_status(ASS_STATUS_INVALID_PARAMETER));
 }
 
+static void enumerate_odd_capacity(void **unused)
+{
+	static const EFI_GUID service = ASS_VARIABLE_GUID;
+	static const uint16_t next[] = u"SignatureSupport";
+	struct mm_communication_header32 *wire = (void *)wire_buffer;
+	struct smm_variable_header32 *header = (void *)wire->data;
+	struct smm_variable_next32 *request = (void *)header->data;
+	const size_t size = sizeof(*header) + sizeof(*request);
+
+	begin_boot();
+	header->function = SMM_VARIABLE_FUNCTION_GET_NEXT_VARIABLE_NAME;
+	request->guid = global_guid;
+	memcpy(request->name, setup_mode_name, sizeof(setup_mode_name));
+	request->name_size = sizeof(next) - 1;
+	assert_int_equal(dispatch(&service, size + request->name_size), 0);
+	assert_int_equal(header->return_status, ass_wire_status(ASS_STATUS_BUFFER_TOO_SMALL));
+	assert_int_equal(request->name_size, sizeof(next));
+	assert_memory_equal(request->name, setup_mode_name, sizeof(setup_mode_name));
+	assert_memory_equal(&request->guid, &global_guid, sizeof(global_guid));
+
+	request->name_size++;
+	assert_int_equal(dispatch(&service, size + request->name_size), 0);
+	assert_int_equal(header->return_status, 0);
+	assert_int_equal(request->name_size, sizeof(next));
+	assert_memory_equal(request->name, next, sizeof(next));
+}
+
 /* Follow EnrollDefaultKeys from a blank store for the given default. */
 static void enrol_default_keys(uint8_t secure_boot_default)
 {
@@ -933,6 +960,7 @@ int main(void)
 		cmocka_unit_test_setup(edk2_reads_first_added_copy, setup),
 		cmocka_unit_test_setup(latched_store_still_locks, setup),
 		cmocka_unit_test_setup(query_storage_classes, setup),
+		cmocka_unit_test_setup(enumerate_odd_capacity, setup),
 		cmocka_unit_test_setup(delete_after_zero_timestamp, setup),
 		cmocka_unit_test_setup(oversized_signed_record_is_refused, setup),
 		cmocka_unit_test_prestate_setup_teardown(first_boot_enrols_default_keys,
