@@ -676,6 +676,28 @@ static void append_global_variables(void **unused)
 	assert_memory_equal(value, options, size);
 }
 
+static void append_key_option(void **unused)
+{
+	static const uint16_t name[] = u"Key0001";
+	const uint32_t append = NV_BS | ASS_ATTR_RUNTIME_ACCESS | ASS_ATTR_APPEND_WRITE;
+	/* The ten-byte header declares zero input keys and references Boot0001. */
+	const uint8_t original[10] = { [8] = 1 };
+	const uint8_t fragment[10] = { [8] = 2 };
+	uint8_t value[sizeof(original) + sizeof(fragment)];
+	size_t size = sizeof(value);
+
+	begin_boot();
+	assert_int_equal(write_variable(&global_guid, name, sizeof(name), append,
+		original, sizeof(original)), 0);
+	assert_int_equal(write_variable(&global_guid, name, sizeof(name), append, original, 0), 0);
+	assert_int_equal(write_variable(&global_guid, name, sizeof(name), append,
+		fragment, sizeof(fragment)), ass_wire_status(ASS_STATUS_INVALID_PARAMETER));
+	assert_int_equal(open_store(false), 0);
+	assert_int_equal(ass_owner_get(&memory.owner, name, &global_guid, NULL, &size, value), 0);
+	assert_int_equal(size, sizeof(original));
+	assert_memory_equal(value, original, size);
+}
+
 static uint32_t query_variable_info(uint32_t attributes)
 {
 	static const EFI_GUID service = ASS_VARIABLE_GUID;
@@ -1101,6 +1123,7 @@ int main(void)
 		cmocka_unit_test_setup(latched_store_still_locks, setup),
 		cmocka_unit_test_setup(query_storage_classes, setup),
 		cmocka_unit_test_setup(append_global_variables, setup),
+		cmocka_unit_test_setup(append_key_option, setup),
 		cmocka_unit_test_setup(enumerate_odd_capacity, setup),
 		cmocka_unit_test_setup(delete_after_zero_timestamp, setup),
 		cmocka_unit_test_setup(oversized_signed_record_is_refused, setup),
