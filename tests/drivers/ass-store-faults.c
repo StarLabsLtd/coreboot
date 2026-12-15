@@ -19,15 +19,16 @@
 #define FLASH_SIZE 0x10000
 #define BLOCK_SIZE 0x1000
 #define LEGACY_SIZE (4 * EFI_STORE_OLD_BLOCK)
+#define FLASH_CAPACITY (2 * LEGACY_SIZE)
 #define NV_BS \
 	(ASS_ATTR_NON_VOLATILE | ASS_ATTR_BOOTSERVICE_ACCESS)
 
-static uint8_t flash[LEGACY_SIZE], damaged[LEGACY_SIZE], newer[LEGACY_SIZE];
+static uint8_t flash[FLASH_CAPACITY], damaged[FLASH_CAPACITY], newer[FLASH_CAPACITY];
 static struct {
 	struct ass_owner owner;
-	_Alignas(16) uint8_t workspace[ASS_OWNER_WORKSPACE_SIZE(LEGACY_SIZE / 2,
-		ASS_OWNER_RECORDS(LEGACY_SIZE / 2))];
-	_Alignas(16) uint8_t image[LEGACY_SIZE], candidate[LEGACY_SIZE];
+	_Alignas(16) uint8_t workspace[ASS_OWNER_WORKSPACE_SIZE(FLASH_CAPACITY / 2,
+		ASS_OWNER_RECORDS(FLASH_CAPACITY / 2))];
+	_Alignas(16) uint8_t image[FLASH_CAPACITY], candidate[FLASH_CAPACITY];
 	_Alignas(16) uint8_t verify[EFI_STORE_OLD_BLOCK], journal[EFI_STORE_OLD_BLOCK];
 	_Alignas(16) uint8_t scratch[EFI_STORE_OLD_BLOCK];
 } memory;
@@ -570,7 +571,7 @@ static const uint8_t pk_auth[] = {
 static struct ass_policy policy;
 static enum ass_mm_phase phase;
 
-static _Alignas(8) uint8_t wire_buffer[0x8000];
+static _Alignas(8) uint8_t wire_buffer[EFI_VARIABLE_SERVICE_MESSAGE_CAPACITY];
 
 static uint32_t dispatch(const EFI_GUID *guid, size_t size)
 {
@@ -1001,6 +1002,54 @@ static int setup_blank(void **unused)
 	return 0;
 }
 
+static void append_at_mailbox_limit(void **state)
+{
+	static const EFI_GUID service = ASS_VARIABLE_GUID, vendor = { 1, 2, 3, { 4 } };
+	static uint16_t long_name[0x8000];
+	static uint8_t data[sizeof(pk_auth) - 1 + 0x10000];
+	struct mm_communication_header32 *wire = (void *)wire_buffer;
+	struct smm_variable_header32 *header = (void *)wire->data;
+	struct smm_variable_access32 *access = (void *)header->data;
+	/* The X64 EDK2 client's native access header leaves 131,008 bytes. */
+	const size_t limit = 131008 - sizeof(long_name);
+	const size_t auth_size = *state ? sizeof(pk_auth) - 1 : 0;
+	const uint32_t attributes = *state ? NV_BS_RT_AUTH : NV_BS | ASS_ATTR_RUNTIME_ACCESS;
+	const uint32_t append = attributes | ASS_ATTR_APPEND_WRITE;
+
+	assert_int_equal(rdev_chain(&device, &root, 0, sizeof(flash)), 0);
+	assert_int_equal(open_store(false), 0);
+	begin_boot();
+	accept_signatures = true;
+	for (size_t i = 0; i < ARRAY_SIZE(long_name) - 1; i++)
+		long_name[i] = 'A';
+	memset(data, 0x5a, sizeof(data));
+	memcpy(data, pk_auth, auth_size);
+	/* The signed case needs a certdb entry that includes the long name and signer. */
+	const size_t maximum = memory.owner.maximum_data_size;
+	memory.owner.maximum_data_size += 64;
+	assert_int_equal(write_variable(&vendor, long_name, sizeof(long_name), attributes,
+		data, auth_size + limit - 64), 0);
+	memory.owner.maximum_data_size = maximum;
+	assert_int_equal(write_variable(&vendor, long_name, sizeof(long_name), append,
+		data, auth_size + 63), 0);
+	assert_int_equal(write_variable(&vendor, long_name, sizeof(long_name), append,
+		data, auth_size + 1), 0);
+	if (auth_size) {
+		accept_signatures = false;
+		assert_int_equal(write_variable(&vendor, long_name, sizeof(long_name), append,
+			data, auth_size + 1), ass_wire_status(ASS_STATUS_SECURITY_VIOLATION));
+		accept_signatures = true;
+	}
+	assert_int_equal(write_variable(&vendor, long_name, sizeof(long_name), append,
+		data, auth_size + 1), ass_wire_status(ASS_STATUS_INVALID_PARAMETER));
+	header->function = SMM_VARIABLE_FUNCTION_GET_VARIABLE;
+	access->data_size = limit;
+	assert_int_equal(dispatch(&service, sizeof(*header) + sizeof(*access) + sizeof(long_name) + limit), 0);
+	assert_int_equal(header->return_status, 0);
+	assert_int_equal(access->data_size, limit);
+	assert_memory_equal((uint8_t *)access->name + sizeof(long_name), data + auth_size, limit);
+}
+
 /* Fail-closed media sets up a blank store without the tolerated recovery. */
 static void strict_first_boot(void **unused)
 {
@@ -1055,6 +1104,10 @@ int main(void)
 		cmocka_unit_test_setup(enumerate_odd_capacity, setup),
 		cmocka_unit_test_setup(delete_after_zero_timestamp, setup),
 		cmocka_unit_test_setup(oversized_signed_record_is_refused, setup),
+		cmocka_unit_test_prestate_setup_teardown(append_at_mailbox_limit,
+							 setup_blank, NULL, NULL),
+		cmocka_unit_test_prestate_setup_teardown(append_at_mailbox_limit,
+							 setup_blank, NULL, (void *)1),
 		cmocka_unit_test_prestate_setup_teardown(first_boot_enrols_default_keys,
 							 setup_blank, NULL, (void *)0),
 		cmocka_unit_test_prestate_setup_teardown(first_boot_enrols_default_keys,
