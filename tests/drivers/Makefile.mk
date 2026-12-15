@@ -59,6 +59,8 @@ tests-y += ass-verifier-test
 ass-verifier-test-config += CONFIG_ASS_UEFI_VERIFIER=1 CONFIG_ASS_CHECK_SB_OBJECTS=1
 ass-verifier-test-srcs += tests/drivers/ass-verifier.c $(ass-dir)/private_binding.c \
 	$(ass-dir)/crypto/arena.c $(ass-dir)/crypto/crypto.c
+ass-verifier-test-srcs += $(ass-dir)/trust_store.c $(ass-dir)/trust_anchor.c \
+	$(ass-dir)/signature_db.c $(ass-dir)/format.c
 ass-verifier-test-srcs += $(addprefix 3rdparty/mbedtls/library/,$(addsuffix .c, \
 	constant_time sha256 asn1parse bignum bignum_core md oid pk pk_wrap pkparse \
 	platform_util rsa rsa_alt_helpers sha512 x509 x509_crt))
