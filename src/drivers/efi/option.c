@@ -40,7 +40,7 @@ static bool option_store_settled(const struct region_device *rdev)
 	return clean;
 }
 
-enum cb_err efi_option_get_uint(const char *name, uint32_t *value)
+static enum cb_err read_uint_option(const char *name, uint32_t *value, bool confirm_absence)
 {
 	struct region_device rdev;
 	enum cb_err ret;
@@ -61,7 +61,7 @@ enum cb_err efi_option_get_uint(const char *name, uint32_t *value)
 	size = sizeof(*value);
 	ret = efi_fv_get_option(&rdev, &efi_coreboot_nv_data_guid, name, value, &size);
 	/* A pending replay can hold an option absent from the current primary. */
-	if (!ENV_SMM && CONFIG(ASS) && ret == CB_EFI_OPTION_NOT_FOUND &&
+	if (confirm_absence && !ENV_SMM && CONFIG(ASS) && ret == CB_EFI_OPTION_NOT_FOUND &&
 	    !option_store_settled(&rdev))
 		return CB_EFI_ACCESS_ERROR;
 	if (ret != CB_SUCCESS)
@@ -70,6 +70,11 @@ enum cb_err efi_option_get_uint(const char *name, uint32_t *value)
 		return CB_EFI_ACCESS_ERROR;
 
 	return CB_SUCCESS;
+}
+
+enum cb_err efi_option_get_uint(const char *name, uint32_t *value)
+{
+	return read_uint_option(name, value, true);
 }
 
 enum cb_err efi_option_set_uint(const char *name, uint32_t value)
@@ -97,7 +102,7 @@ unsigned int get_uint_option(const char *name, const unsigned int fallback)
 {
 	uint32_t value;
 
-	if (efi_option_get_uint(name, &value) != CB_SUCCESS)
+	if (read_uint_option(name, &value, false) != CB_SUCCESS)
 		return fallback;
 
 	return value;
