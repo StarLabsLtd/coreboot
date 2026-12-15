@@ -623,6 +623,33 @@ static void begin_boot(void)
 	phase = ASS_MM_WAIT_END_OF_DXE;
 }
 
+static uint32_t query_variable_info(uint32_t attributes)
+{
+	static const EFI_GUID service = ASS_VARIABLE_GUID;
+	struct mm_communication_header32 *wire = (void *)wire_buffer;
+	struct smm_variable_header32 *header = (void *)wire->data;
+	struct smm_variable_query32 *query = (void *)header->data;
+
+	header->function = SMM_VARIABLE_FUNCTION_QUERY_VARIABLE_INFO;
+	query->attributes = attributes;
+	assert_int_equal(dispatch(&service, sizeof(*header) + sizeof(*query)), 0);
+	return header->return_status;
+}
+
+static void query_storage_classes(void **unused)
+{
+	const uint32_t unsupported = ass_wire_status(ASS_STATUS_UNSUPPORTED);
+
+	begin_boot();
+	assert_int_equal(query_variable_info(NV_BS | ASS_ATTR_APPEND_WRITE), 0);
+	assert_int_equal(query_variable_info(ASS_ATTR_HARDWARE_ERROR), unsupported);
+	assert_int_equal(query_variable_info(BS_RT | ASS_ATTR_TIME_AUTHENTICATED), unsupported);
+	assert_int_equal(query_variable_info(NV_BS_RT_AUTH),
+			 CONFIG(ASS_UEFI_VERIFIER) ? 0 : unsupported);
+	assert_int_equal(query_variable_info(ASS_ATTR_NON_VOLATILE | ASS_ATTR_APPEND_WRITE),
+			 ass_wire_status(ASS_STATUS_INVALID_PARAMETER));
+}
+
 /* Follow EnrollDefaultKeys from a blank store for the given default. */
 static void enrol_default_keys(uint8_t secure_boot_default)
 {
@@ -905,6 +932,7 @@ int main(void)
 		cmocka_unit_test_setup(edk2_transitions_are_stale, setup),
 		cmocka_unit_test_setup(edk2_reads_first_added_copy, setup),
 		cmocka_unit_test_setup(latched_store_still_locks, setup),
+		cmocka_unit_test_setup(query_storage_classes, setup),
 		cmocka_unit_test_setup(delete_after_zero_timestamp, setup),
 		cmocka_unit_test_setup(oversized_signed_record_is_refused, setup),
 		cmocka_unit_test_prestate_setup_teardown(first_boot_enrols_default_keys,
