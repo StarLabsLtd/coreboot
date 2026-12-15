@@ -620,7 +620,7 @@ static uint64_t next_or_lock(struct ass_owner *owner, struct ass_policy *policy,
 	size_t name_size = request->name_size;
 
 	if (!lock_name) {
-		if (name_size < sizeof(uint16_t) || name_size % sizeof(uint16_t))
+		if (name_size < sizeof(uint16_t))
 			return ASS_STATUS_INVALID_PARAMETER;
 		const uint64_t status =
 			ass_owner_next(owner, &name_size, name, &request->guid);
