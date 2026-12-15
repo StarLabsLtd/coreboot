@@ -647,6 +647,34 @@ static void begin_boot(void)
 	phase = ASS_MM_WAIT_END_OF_DXE;
 }
 
+static void append_global_variables(void **unused)
+{
+	static const uint16_t next[] = u"BootNext", order[] = u"BootOrder";
+	const uint32_t attributes = NV_BS | ASS_ATTR_RUNTIME_ACCESS;
+	const uint32_t append = attributes | ASS_ATTR_APPEND_WRITE;
+	const uint16_t options[] = { 1, 2 };
+	uint16_t value[ARRAY_SIZE(options)];
+	size_t size = sizeof(value);
+
+	begin_boot();
+	assert_int_equal(write_variable(&global_guid, next, sizeof(next), attributes,
+		options, sizeof(*options)), 0);
+	assert_int_equal(write_variable(&global_guid, next, sizeof(next), append,
+		options + 1, sizeof(*options)), ass_wire_status(ASS_STATUS_INVALID_PARAMETER));
+	assert_int_equal(write_variable(&global_guid, order, sizeof(order), attributes,
+		options, sizeof(*options)), 0);
+	assert_int_equal(write_variable(&global_guid, order, sizeof(order), append,
+		options + 1, sizeof(*options)), 0);
+	assert_int_equal(open_store(false), 0);
+	assert_int_equal(ass_owner_get(&memory.owner, next, &global_guid, NULL, &size, value), 0);
+	assert_int_equal(size, sizeof(*options));
+	assert_int_equal(value[0], options[0]);
+	size = sizeof(value);
+	assert_int_equal(ass_owner_get(&memory.owner, order, &global_guid, NULL, &size, value), 0);
+	assert_int_equal(size, sizeof(options));
+	assert_memory_equal(value, options, size);
+}
+
 static uint32_t query_variable_info(uint32_t attributes)
 {
 	static const EFI_GUID service = ASS_VARIABLE_GUID;
@@ -1023,6 +1051,7 @@ int main(void)
 		cmocka_unit_test_setup(edk2_reads_first_added_copy, setup),
 		cmocka_unit_test_setup(latched_store_still_locks, setup),
 		cmocka_unit_test_setup(query_storage_classes, setup),
+		cmocka_unit_test_setup(append_global_variables, setup),
 		cmocka_unit_test_setup(enumerate_odd_capacity, setup),
 		cmocka_unit_test_setup(delete_after_zero_timestamp, setup),
 		cmocka_unit_test_setup(oversized_signed_record_is_refused, setup),
