@@ -49,9 +49,10 @@ static bool prepare_service(struct efi_variable_service_state *state, uintptr_t 
 		.store_block_size = block_size,
 		.capsule_ram_end = ram_end,
 	};
-	if (CONFIG(DRIVERS_EFI_UPDATE_CAPSULES) &&
-	    parse_uuid(state->capsule_guid, CONFIG_DRIVERS_EFI_MAIN_FW_GUID))
+#if CONFIG(DRIVERS_EFI_UPDATE_CAPSULES)
+	if (parse_uuid(state->capsule_guid, CONFIG_DRIVERS_EFI_MAIN_FW_GUID))
 		state->capsule_ram_end = 0;
+#endif
 	return true;
 }
 
