@@ -549,6 +549,10 @@ static void pciexp_L1_substate_commit(struct device *root, struct device *dev,
 	for (dev_t = dev; dev_t; dev_t = dev_t->sibling) {
 		const unsigned int cap = pciexp_l1ss_cap(dev_t);
 
+		/* A missing capability must not turn into a standard header write. */
+		if (!cap)
+			continue;
+
 		pci_update_config32(dev_t, cap + 0x0c, 0xffffff04,
 			(endp_power_on_value << 3) | (power_on_scale));
 
