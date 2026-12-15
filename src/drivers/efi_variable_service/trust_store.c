@@ -1,17 +1,26 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 
+#include <string.h>
+
 #include "ass_verify.h"
 
 struct trust_search {
 	struct ass_crypto_owner *owner;
 	const struct ass_cms_verified_signer *signer;
+	enum ass_target key;
 };
 
-/* As in EDK2, each PK or KEK certificate is a trust anchor for the signer's chain. */
 static enum ass_verify_status verify_certificate(void *context,
 	const struct ass_span *certificate)
 {
 	const struct trust_search *search = context;
+	const struct ass_span *signer = &search->signer->signer_certificate;
+
+	/* EDK2 requires the signer itself to be the enrolled PK on every PK route. */
+	if (search->key == ASS_TARGET_PK &&
+	    (signer->size != certificate->size ||
+	     memcmp(signer->data, certificate->data, signer->size)))
+		return ASS_VERIFY_REJECTED;
 
 	return ass_trust_anchor_verify(search->owner, search->signer, certificate);
 }
@@ -42,7 +51,11 @@ enum ass_verify_status ass_trust_store_verify(
 
 		if (!data)
 			return ASS_VERIFY_INVALID;
-		struct trust_search search = { owner, signer };
+		struct trust_search search = {
+			.owner = owner,
+			.signer = signer,
+			.key = key,
+		};
 		enum ass_verify_status status =
 			ass_signature_db_visit_x509(
 			owner, data, entry->data_size, key == ASS_TARGET_PK ?
