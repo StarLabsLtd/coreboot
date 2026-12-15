@@ -188,16 +188,23 @@ static void apcb_init(void *unused)
 	 */
 	size_t target = region_offset(&dirs.primary[0]);
 	if (rdev_readat(boot_device_ro(), flash, target, apcb_size + PSP_HMAC_SIZE) !=
-	    apcb_size + PSP_HMAC_SIZE || memcmp(flash, factory, apcb_size)) {
+	    apcb_size + PSP_HMAC_SIZE) {
+		printk(BIOS_ERR, "APCB init: could not read primary %#zx\n", target);
+		return;
+	}
+	if (memcmp(flash, factory, apcb_size)) {
 		printk(BIOS_ERR, "APCB init: primary %#zx differs from factory; refusing\n",
 		       target);
 		return;
 	}
 	if (!erased_mac(flash + apcb_size)) {
 		int ret = psp_validate_hmac_data(flash, apcb_size, &status);
-		if (ret || status)
-			printk(BIOS_ERR, "APCB init: primary %#zx MAC rejected (%d, %#x); "
-			       "update AMDFW or reflash to restore it\n", target, ret, status);
+		if (ret)
+			printk(BIOS_ERR, "APCB init: could not validate primary %#zx MAC (%d)\n",
+			       target, ret);
+		else if (status)
+			printk(BIOS_ERR, "APCB init: PSP error validating primary %#zx MAC (%#x); "
+			       "update AMDFW or reflash to restore it\n", target, status);
 		else
 			printk(BIOS_DEBUG, "APCB init: primary %#zx MAC is valid\n", target);
 		return;
