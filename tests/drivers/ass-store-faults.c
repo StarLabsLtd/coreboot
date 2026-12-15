@@ -310,6 +310,7 @@ static void discard_unusable_workspace(void **unused)
 	assert_memory_equal(flash, damaged, sizeof(flash));
 
 	assert_int_equal(open_store(true), 0);
+	assert_false(store.media.replayed_primary);
 	assert_value(1);
 	assert_clean_flash();
 }
@@ -343,8 +344,13 @@ static void keep_spare_that_may_be_the_only_store(void **unused)
 	tear_rewrite();
 	memcpy(damaged, flash, sizeof(flash));
 
-	/* The journal replays the spare. */
+	/* A live reload settles the same journal without a boot request. */
+	assert_int_equal(ass_media_reload(&store), 0);
+	assert_false(store.media.replayed_primary);
+	memcpy(flash, damaged, sizeof(flash));
+
 	assert_int_equal(open_store(true), 0);
+	assert_true(store.media.replayed_primary);
 	assert_big(2);
 	memcpy(flash, damaged, sizeof(flash));
 
@@ -380,7 +386,18 @@ static void defer_option_write_until_ftw_replays(void **unused)
 	assert_int_equal(efi_option_set_uint("Option", 1), CB_EFI_ACCESS_ERROR);
 	assert_memory_equal(flash, damaged, sizeof(flash));
 
+	/* A failed replay must not request a reboot. */
+	fail_offset = 0;
+	fail_before_erase = true;
+	assert_int_equal(open_store(false), ASS_STATUS_DEVICE_ERROR);
+	fail_before_erase = false;
+	assert_false(store.media.replayed_primary);
+
 	assert_int_equal(open_store(false), 0);
+	assert_true(store.media.replayed_primary);
+	assert_clean_flash();
+	assert_int_equal(open_store(false), 0);
+	assert_false(store.media.replayed_primary);
 	assert_big(2);
 	assert_int_equal(efi_option_get_uint("Option", &value), CB_EFI_OPTION_NOT_FOUND);
 	assert_int_equal(efi_option_set_uint("Option", 1), CB_SUCCESS);
