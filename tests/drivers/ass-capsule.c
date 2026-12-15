@@ -33,6 +33,7 @@ enum {
 	REQUEST_CMS_SIZE = 28,
 	REQUEST_CMS = 32,
 	INFO_REQUEST_SIZE = 20,
+	CLOSE_REQUEST_SIZE = REQUEST_TRANSACTION + sizeof(uint32_t),
 	PROGRAM_REQUEST_SIZE = REQUEST_BLOCK + sizeof(uint32_t),
 };
 
@@ -186,10 +187,13 @@ static void refuse_after_ready_to_boot(uint8_t *image)
 	const uint32_t commands[] = { ASS_CAPSULE_PROGRAM, ASS_CAPSULE_CLOSE };
 
 	for (size_t i = 0; i < sizeof(commands) / sizeof(*commands); i++) {
+		const size_t size = commands[i] == ASS_CAPSULE_CLOSE ?
+			CLOSE_REQUEST_SIZE : PROGRAM_REQUEST_SIZE;
+
 		transaction.active = 1;
 		write_le32(request + REQUEST_TRANSACTION, 1);
 		write_le32(request + REQUEST_COMMAND, commands[i]);
-		assert_true(send(&transaction, &platform, request, PROGRAM_REQUEST_SIZE) ==
+		assert_true(send(&transaction, &platform, request, size) ==
 		       ((uint32_t)denied | (uint32_t)(denied >> 32 & (1U << 31))));
 		assert_true(!writes && !transaction.active);
 	}
