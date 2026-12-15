@@ -128,7 +128,7 @@ static bool valid_load_option(const uint8_t *data, size_t size)
 	return false;
 }
 
-static uint64_t check_uefi_variable(const struct ass_policy *policy,
+static uint64_t check_uefi_variable(const struct ass_owner *owner, const struct ass_policy *policy,
 	const void *guid, const uint16_t *name, size_t name_size, uint32_t attributes,
 	const uint8_t *data, size_t size)
 {
@@ -173,6 +173,14 @@ static uint64_t check_uefi_variable(const struct ass_policy *policy,
 			return 0;
 		if (size < rule->min_size || (rule->max_size && size > rule->max_size))
 			return invalid;
+		/* A nonempty fragment already fills a fixed-size variable. */
+		if (append && rule->min_size == rule->max_size) {
+			const struct ass_store_index *index = attributes & ASS_ATTR_NON_VOLATILE ?
+				&owner->index : &owner->volatile_index;
+
+			if (ass_store_find(index, guid, name, name_size))
+				return invalid;
+		}
 		switch (rule->format) {
 		case VAR_ASCII:
 			valid = strnlen((const char *)data, size) < size;
@@ -453,7 +461,7 @@ static uint64_t set_variable(struct ass_owner *owner,
 		return ASS_STATUS_SUCCESS;
 	size_t payload_size = size;
 
-	uint64_t status = check_uefi_variable(policy, guid, name, name_size, attributes,
+	uint64_t status = check_uefi_variable(owner, policy, guid, name, name_size, attributes,
 		data, size);
 	if (status)
 		return status;
