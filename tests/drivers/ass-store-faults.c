@@ -741,7 +741,9 @@ static void duplicate_kek_append(void **unused)
 					pk_auth, sizeof(pk_auth)), 0);
 	assert_int_equal(set_value(2), 0);
 	memcpy(damaged, flash, FLASH_SIZE);
-	bytes_read = programs = erases = 0;
+	bytes_read = 0;
+	programs = 0;
+	erases = 0;
 	assert_int_equal(write_variable(&global_guid, kek, sizeof(kek), append,
 					pk_auth, sizeof(pk_auth)), 0);
 	assert_true(bytes_read >= FLASH_SIZE);
