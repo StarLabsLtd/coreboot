@@ -173,19 +173,16 @@ uint64_t ass_view_query(const struct ass_view *view,
 	const bool nv = attributes & ASS_ATTR_NON_VOLATILE;
 	const bool bs = attributes & ASS_ATTR_BOOTSERVICE_ACCESS;
 	const bool rt = attributes & ASS_ATTR_RUNTIME_ACCESS;
-	const bool hw = attributes & ASS_ATTR_HARDWARE_ERROR;
+	const bool timed = attributes & ASS_ATTR_TIME_AUTHENTICATED;
 	const struct ass_store_index *index = nv ? view->persistent : view->ram;
 
 	if (!index)
 		return ASS_STATUS_INVALID_PARAMETER;
-	if (attributes & ~ASS_ATTR_SUPPORTED)
+	if (attributes & ~ASS_ATTR_SUPPORTED || attributes & ASS_ATTR_HARDWARE_ERROR ||
+	    (timed && (!nv || !CONFIG(ASS_UEFI_VERIFIER))))
 		return ASS_STATUS_UNSUPPORTED;
-	if ((!bs && (!nv || rt)) || (view->at_runtime && !rt) || (!nv && hw) ||
-	    (attributes & ~ASS_ATTR_APPEND_WRITE) ==
-		ASS_ATTR_NON_VOLATILE)
+	if (!bs || (view->at_runtime && !rt))
 		return ASS_STATUS_INVALID_PARAMETER;
-	if (hw)
-		return ASS_STATUS_UNSUPPORTED;
 
 	const uint64_t maximum = index->store_size - ASS_STORE_HEADER_SIZE;
 	uint64_t used = index->used_size - ASS_STORE_HEADER_SIZE;
