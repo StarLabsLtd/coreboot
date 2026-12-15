@@ -108,11 +108,12 @@ EDK2 event GUIDs. A notification out of order returns
 `EFI_ACCESS_DENIED`, but still applies the locks of the phase it
 announces.
 
-When SMM finalization converts a 64 KiB store to 4 KiB blocks, or
-reinitializes an unrecoverable store, it requests a reboot before the
-payload runs. Coreboot reports any concurrent finalization error and
-honors the reboot in permissive builds. With `SECURITY_FAIL_CLOSED`, the
-error stops boot.
+On cold boot, SMM finalization requests a reboot before the payload runs
+if it converts a 64 KiB store to 4 KiB blocks, reinitializes an unrecoverable
+store or successfully replays a committed spare to the primary. This lets
+early firmware read options from the recovered store.
+Coreboot reports any concurrent finalization error and honors the reboot
+in permissive builds. With `SECURITY_FAIL_CLOSED`, the error stops boot.
 
 `ASS_UEFI_VERIFIER` builds the signature verifier. Without it, ASS refuses
 every time-authenticated write. `ASS_CHECK_SB_OBJECTS` also accepts signed

@@ -262,15 +262,17 @@ static void recover_once(struct media_transaction *tx)
 	}
 }
 
-static void recover(struct media_transaction *tx, bool read_needed, bool initializing)
+/* Report a replay only after the final read confirms a clean workspace. */
+static bool recover(struct media_transaction *tx, bool read_needed, bool initializing)
 {
 	struct ass_media *media = tx->media;
+	bool replayed = false;
 
 	/* Each recovery either settles a queue entry or rebuilds its workspace. */
 	for (unsigned int pass = 0; pass < 8 && !ass_status_error(tx->status);
 	     pass++, read_needed = true) {
 		if (read_needed && !read_media(tx, 0, media->image, media->image_size))
-			return;
+			return false;
 		enum cb_err ret = ass_ftw_plan(media->image, media->image_size,
 			media->block_size, &media->plan);
 		if (ret != CB_SUCCESS) {
@@ -291,12 +293,14 @@ static void recover(struct media_transaction *tx, bool read_needed, bool initial
 			media->plan.queue_disposition = ASS_FTW_QUEUE_NONE;
 		} else if (media->plan.action == ASS_FTW_CLEAN) {
 			tx->status = ASS_STATUS_SUCCESS;
-			return;
+			return replayed;
 		}
+		replayed |= media->plan.action == ASS_FTW_REPLAY_SPARE;
 		recover_once(tx);
 	}
 	if (!ass_status_error(tx->status))
 		tx->status = ASS_STATUS_COMPROMISED_DATA;
+	return false;
 }
 
 static void execute_append(struct media_transaction *tx, const uint8_t *store,
@@ -435,7 +439,7 @@ static uint64_t ass_media_initialize(struct ass_flash *store)
 		program(&tx, 0, media->candidate, EFI_FV_PREFIX_SIZE);
 		read_needed = true;
 	}
-	recover(&tx, read_needed, true);
+	media->replayed_primary = recover(&tx, read_needed, true);
 	if (ass_status_error(tx.status))
 		return tx.status;
 	media->store = media->image + media->plan.fv_header_size;

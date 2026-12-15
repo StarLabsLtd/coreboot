@@ -315,6 +315,9 @@ int efi_variable_service_finalize(void)
 		return EFI_VARIABLE_SERVICE_REBOOT_REQUIRED;
 	if (status)
 		return -1;
+	/* Early options and capsule discovery may have used the old primary. */
+	if (!resume && ass->store.media.replayed_primary)
+		return EFI_VARIABLE_SERVICE_REBOOT_REQUIRED;
 
 #if CONFIG(DRIVERS_EFI_UPDATE_CAPSULES)
 	const struct ass_capsule_platform *platform = ass_smm_capsule_platform(service);

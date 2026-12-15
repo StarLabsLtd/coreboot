@@ -87,6 +87,8 @@ struct ass_media {
 	uint32_t block_size;
 	struct ass_ftw_plan plan;
 	bool failed;
+	/* Only the cold open records a completed primary replay. */
+	bool replayed_primary;
 	/* Settle faults as stock EDK2 does instead of refusing the store. */
 	bool tolerate_faults;
 };
