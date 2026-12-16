@@ -20,8 +20,10 @@ void mb_devtree_update(void)
 		DEV_PTR(cnvi_wifi)->enabled = 0;
 
 	/* Enable/Disable Bluetooth based on CMOS settings */
-	if (get_uint_option_checked("bluetooth", 1, OPTION_BOOL) == 0)
+	if (get_uint_option_checked("bluetooth", 1, OPTION_BOOL) == 0) {
+		cfg->CnviBtCore = false;
 		cfg->usb2_ports[9].enable = 0;
+	}
 
 	/* Enable/Disable Webcam based on CMOS settings */
 	cfg->usb2_ports[CONFIG_CCD_PORT].enable =

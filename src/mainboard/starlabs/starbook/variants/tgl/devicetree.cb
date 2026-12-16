@@ -9,7 +9,7 @@ chip soc/intel/tigerlake
 	# Serial I/O
 	register "SerialIoI2cMode" = "{
 		[PchSerialIoIndexI2C0]			= PchSerialIoPci,
-		[PchSerialIoIndexI2C4]			= PchSerialIoSkipInit,
+		[PchSerialIoIndexI2C4]			= PchSerialIoPci,
 	}"
 
 	register "common_soc_config" = "{
@@ -66,6 +66,7 @@ chip soc/intel/tigerlake
 		end
 		device ref tbt_dma0	on
 			chip drivers/intel/usb4/retimer
+				register "num_dfps"		= "1"
 				register "dfp[0].power_gpio"	= "ACPI_GPIO_OUTPUT_ACTIVE_HIGH(GPP_A23)"
 				use tcss_usb3_port1 as dfp[0].typec_port
 				device generic 0 on end
@@ -144,7 +145,7 @@ chip soc/intel/tigerlake
 									chip drivers/usb/acpi
 										register "desc"		= ""MicroSD Card Reader""
 										register "type"		= "UPC_TYPE_INTERNAL"
-										register "group"	= "ACPI_PLD_GROUP(0, 4)"
+										register "group"	= "ACPI_PLD_GROUP(0, 6)"
 										device usb 2.0 on end
 									end
 									chip drivers/usb/acpi

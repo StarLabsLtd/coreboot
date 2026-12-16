@@ -94,7 +94,7 @@ config MB_STARLABS_PL4_WATTS
 config TPM_PIRQ
 	depends on MAINBOARD_HAS_TPM2
 	default 0x3d if BOARD_STARLABS_STARFIGHTER_MTL
-	default 0x37
+	default 0x36
 
 config UART_FOR_CONSOLE
 	default 0

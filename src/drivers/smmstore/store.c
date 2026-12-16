@@ -68,6 +68,32 @@ static enum cb_err lookup_store_region(struct region *region)
 	return CB_SUCCESS;
 }
 
+struct store_rdevs {
+	struct region_device read_rdev;
+	struct region_device write_rdev;
+	struct incoherent_rdev irdev;
+};
+
+static int init_store(struct store_rdevs *devs, const struct region *region,
+		      struct region_device *rstore)
+{
+	const struct region_device *rdev;
+
+	if (boot_device_ro_subregion(region, &devs->read_rdev) < 0)
+		return -1;
+
+	if (boot_device_rw_subregion(region, &devs->write_rdev) < 0)
+		return -1;
+
+	rdev = incoherent_rdev_init(&devs->irdev, region, &devs->read_rdev,
+				    &devs->write_rdev);
+
+	if (rdev == NULL)
+		return -1;
+
+	return rdev_chain(rstore, rdev, 0, region_device_sz(rdev));
+}
+
 /*
  * Return a region device that points into the store file.
  *
@@ -82,39 +108,33 @@ static enum cb_err lookup_store_region(struct region *region)
  */
 static int lookup_store(struct region_device *rstore)
 {
-	static struct region_device read_rdev, write_rdev;
-	static struct incoherent_rdev store_irdev;
+	static struct store_rdevs devs;
 	struct region region;
-	const struct region_device *rdev;
 
 	if (lookup_store_region(&region) != CB_SUCCESS)
 		return -1;
 
-	if (boot_device_ro_subregion(&region, &read_rdev) < 0)
-		return -1;
-
-	if (boot_device_rw_subregion(&region, &write_rdev) < 0)
-		return -1;
-
-	rdev = incoherent_rdev_init(&store_irdev, &region, &read_rdev, &write_rdev);
-
-	if (rdev == NULL)
-		return -1;
-
-	return rdev_chain(rstore, rdev, 0, region_device_sz(rdev));
+	return init_store(&devs, &region, rstore);
 }
 
- /* this function is non reentrant */
+/*
+ * This function is non reentrant. The cached region device has its own
+ * backing devices and always covers the SMMSTORE region, so a full-flash
+ * command handled by lookup_store() cannot move it.
+ */
 int smmstore_lookup_region(struct region_device *rstore)
 {
 	static int done;
 	static int ret;
 	static struct region_device rdev;
+	static struct store_rdevs devs;
+	struct region region;
 
 	if (!done) {
 		done = 1;
 
-		if (lookup_store(&rdev)) {
+		if (fmap_locate_area(SMMSTORE_REGION, &region) ||
+		    init_store(&devs, &region, &rdev)) {
 			printk(BIOS_WARNING,
 			       "smm store: Unable to find SMM store FMAP region '%s'\n",
 				SMMSTORE_REGION);

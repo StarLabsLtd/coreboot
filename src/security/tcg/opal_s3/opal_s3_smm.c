@@ -262,9 +262,10 @@ static void opal_s3_arm_for_s3(void)
 	    st->size != sizeof(*st))
 		return;
 
-	if (st->armed_state == OPAL_S3_ARMED_S3)
-		return;
-
+	/*
+	 * Start a new cycle even if the last resume left the state armed: every
+	 * drive lost power again and must be unlocked on the next resume.
+	 */
 	for (size_t i = 0; i < ARRAY_SIZE(st->secret); i++) {
 		if (!st->secret[i].valid)
 			continue;
@@ -292,6 +293,11 @@ static void opal_s3_restore_nvme_bar0_if_needed(pci_devfn_t nvme_dev, u32 saved_
 		((saved_bar0_low & PCI_BASE_ADDRESS_MEM_LIMIT_MASK) == PCI_BASE_ADDRESS_MEM_LIMIT_64);
 
 	if (cur_low != 0xffffffff && cur_base != 0)
+		return;
+
+	/* A 64-bit BAR on a 4 GiB boundary has a zero low dword. */
+	if (cur_low != 0xffffffff && is_saved_64 &&
+	    pci_read_config32(nvme_dev, PCI_BASE_ADDRESS_0 + 4) != 0)
 		return;
 
 	if (!saved_bar0_low || saved_base == 0 || !is_saved_mem)

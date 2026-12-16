@@ -81,10 +81,18 @@ static struct sm_obj_form suspend_lid_group = {
 	},
 };
 
+static const struct sm_object lite_wireless = SM_DECLARE_BOOL({
+	.flags		= CFR_OPTFLAG_LOCK_AT_BOOT,
+	.opt_name	= "wifi",
+	.ui_name	= "Wi-Fi and Bluetooth",
+	.ui_helptext	= "Enable or disable Wi-Fi and Bluetooth together",
+	.default_value	= true,
+});
+
 static struct sm_obj_form wireless_group = {
 	.ui_name = "Wireless",
 	.obj_list = (const struct sm_object *[]) {
-		&wifi,
+		&lite_wireless,
 		NULL
 	},
 };
