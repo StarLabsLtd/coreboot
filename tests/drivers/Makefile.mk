@@ -30,12 +30,21 @@ efi-store-reinit-test-srcs += tests/drivers/efi-store-reinit.c \
 	src/drivers/efi/efivars.c src/commonlib/region.c tests/stubs/console.c
 efi-store-reinit-test-cflags += $(ass-edk2-cflags)
 
+tests-y += efi-store-migration-test
+efi-store-migration-test-config += CONFIG_ASS=1 CONFIG_USE_UEFI_VARIABLE_STORE=1 \
+	CONFIG_OPTION_BACKEND_NONE=0 CONFIG_SMMSTORE_BLOCK_SIZE=4096
+efi-store-migration-test-srcs += tests/drivers/efi-store-migration.c \
+	$(ass-dir)/ftw.c $(ass-dir)/media.c \
+	src/drivers/efi/efivars.c src/drivers/efi/option.c src/lib/crc_byte.c src/commonlib/region.c \
+	tests/stubs/console.c
+efi-store-migration-test-cflags += -I $(ass-dir) $(ass-edk2-cflags)
+
 ifeq ($(ass-mbedtls),y)
 tests-y += ass-store-faults-test
 endif
 ass-store-faults-test-config += CONFIG_ASS_UEFI_VERIFIER=1 CONFIG_ASS_CHECK_SB_OBJECTS=1 \
 	CONFIG_ASS=1 CONFIG_USE_UEFI_VARIABLE_STORE=1 CONFIG_OPTION_BACKEND_NONE=0 \
-	CONFIG_SMMSTORE_BLOCK_SIZE=4096
+	CONFIG_SMMSTORE_BLOCK_SIZE=4096 CONFIG_ASS_CONVERT_EDK2_VS=1
 ass-store-faults-test-srcs += tests/drivers/ass-store-faults.c tests/stubs/console.c
 ass-store-faults-test-srcs += src/drivers/efi/efivars.c src/drivers/efi/option.c src/commonlib/region.c \
 	src/lib/crc_byte.c
@@ -52,6 +61,15 @@ endif
 ass-store-faults-fc-test-srcs := $(ass-store-faults-test-srcs)
 ass-store-faults-fc-test-cflags := $(ass-store-faults-test-cflags)
 ass-store-faults-fc-test-config := $(ass-store-faults-test-config) CONFIG_SECURITY_FAIL_CLOSED=1
+
+# Without the conversion, a store in 64 KiB blocks is replaced by an empty one.
+ifeq ($(ass-mbedtls),y)
+tests-y += ass-store-faults-noconv-test
+endif
+ass-store-faults-noconv-test-srcs := $(ass-store-faults-test-srcs)
+ass-store-faults-noconv-test-cflags := $(ass-store-faults-test-cflags)
+ass-store-faults-noconv-test-config := $(ass-store-faults-test-config) \
+	CONFIG_ASS_CONVERT_EDK2_VS=0
 
 ifeq ($(ass-mbedtls),y)
 tests-y += ass-verifier-test

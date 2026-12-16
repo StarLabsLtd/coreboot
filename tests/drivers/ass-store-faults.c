@@ -1121,7 +1121,7 @@ static void strict_first_boot(void **unused)
 	assert_clean_flash();
 }
 
-static void legacy_store_is_replaced(void **unused)
+static void open_legacy_store(void **unused)
 {
 	static uint8_t data[EFI_STORE_OLD_BLOCK - EFI_FV_PREFIX_SIZE -
 		ASS_RECORD_HEADER_SIZE - sizeof(name)];
@@ -1138,11 +1138,19 @@ static void legacy_store_is_replaced(void **unused)
 	assert_int_equal(efi_fv_set_option(&device, &efi_coreboot_nv_data_guid, "Fixture", data,
 		sizeof(data)), CB_SUCCESS);
 
-	/* ASS does not read a store in 64 KiB blocks. It starts an empty one. */
 	assert_int_equal(open_store_at(false, EFI_STORE_OLD_BLOCK), ASS_OWNER_REBOOT);
 	assert_int_equal(open_store(false), 0);
-	assert_int_equal(ass_owner_get(&memory.owner, name, &efi_coreboot_nv_data_guid, NULL,
-		&size, value), ASS_STATUS_NOT_FOUND);
+	const uint64_t status = ass_owner_get(&memory.owner, name, &efi_coreboot_nv_data_guid,
+		NULL, &size, value);
+
+	/* Without the conversion, ASS starts an empty store. */
+	if (!CONFIG(ASS_CONVERT_EDK2_VS)) {
+		assert_int_equal(status, ASS_STATUS_NOT_FOUND);
+		return;
+	}
+	assert_int_equal(status, 0);
+	assert_int_equal(size, sizeof(data));
+	assert_memory_equal(value, data, size);
 }
 
 int main(void)
@@ -1190,7 +1198,7 @@ int main(void)
 		cmocka_unit_test_setup(manage_secure_boot_keys, setup_blank),
 		cmocka_unit_test_setup(ready_to_boot_ends_presence, setup_blank),
 		cmocka_unit_test_setup(strict_first_boot, setup_blank),
-		cmocka_unit_test_setup(legacy_store_is_replaced, setup_blank),
+		cmocka_unit_test_setup(open_legacy_store, setup_blank),
 	};
 	return cb_run_group_tests(tests, NULL, NULL);
 }
