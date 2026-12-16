@@ -17,8 +17,10 @@ void mb_devtree_update(void)
 	update_power_limits(cfg);
 
 	/* Enable/Disable Bluetooth based on CMOS settings */
-	if (get_uint_option_checked("bluetooth", 1, OPTION_BOOL) == 0)
+	if (get_uint_option_checked("bluetooth", 1, OPTION_BOOL) == 0) {
+		cfg->cnvi_bt_core = false;
 		cfg->usb2_ports[9].enable = 0;
+	}
 
 	/* Enable/Disable WiFi based on CMOS settings */
 	if (get_uint_option_checked("wifi", 1, OPTION_BOOL) == 0)
