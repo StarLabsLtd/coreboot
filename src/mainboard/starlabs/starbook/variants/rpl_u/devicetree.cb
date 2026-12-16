@@ -246,6 +246,7 @@ chip soc/intel/alderlake
 		device ref shared_sram	on  end
 		device ref cnvi_wifi	on
 			chip drivers/wifi/generic
+				register "wake"				= "WIFI_NO_WAKE"
 				register "add_acpi_dma_property"	= "true"
 				register "cnvi_enable_gpio"		= "ACPI_GPIO_OUTPUT_ACTIVE_HIGH(GPP_E3)"
 				register "enable_cnvi_ddr_rfim"		= "true"
