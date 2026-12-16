@@ -5,9 +5,11 @@
 
 #include <acpi/acpi_device.h>
 
+#define WIFI_NO_WAKE (~0U)
+
 /**
  * struct drivers_wifi_generic_config - Data structure to contain generic wifi config
- * @wake: Wake pin for ACPI _PRW
+ * @wake: Wake GPE for ACPI _PRW, or WIFI_NO_WAKE to omit it
  */
 struct drivers_wifi_generic_config {
 	unsigned int wake;

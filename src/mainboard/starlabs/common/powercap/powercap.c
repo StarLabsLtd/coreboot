@@ -2,10 +2,14 @@
 
 #include <commonlib/bsd/clamp.h>
 #include <commonlib/helpers.h>
+#include <cpu/x86/msr.h>
+#include <intelblocks/msr.h>
 #include <intelblocks/power_limit.h>
 #include <option.h>
 #include <types.h>
 #include <common/powercap.h>
+
+static uint32_t stock_pl4_limit;
 
 static enum cmos_power_profile get_power_profile(enum cmos_power_profile fallback)
 {
@@ -107,15 +111,8 @@ static uint32_t get_power_profile_pl4(const config_t *cfg, uint32_t tdp)
 
 static uint32_t get_tj_max(void)
 {
-#if CONFIG(BOARD_STARLABS_LITE_GLK) || CONFIG(BOARD_STARLABS_LITE_GLKR)
-	return 100;
-#elif CONFIG(BOARD_STARLABS_BYTE_ADL) || CONFIG(BOARD_STARLABS_BYTE_TWL) || \
-	CONFIG(BOARD_STARLABS_LITE_ADL) || CONFIG(BOARD_STARLABS_STARBOOK_ADL_N) || \
-	CONFIG(BOARD_STARLABS_ADL_HORIZON)
-	return 105;
-#else
-	return 110;
-#endif
+	/* MSR_TEMPERATURE_TARGET[23:16] holds the CPU's TjMax in degrees C. */
+	return (rdmsr(MSR_TEMPERATURE_TARGET).lo >> 16) & 0xff;
 }
 
 static uint32_t tcc_temp_to_offset(uint32_t tj_max, uint32_t temp)
@@ -141,7 +138,9 @@ bool starlabs_get_power_profile_bounds(const config_t *cfg,
 	stock_pl1 = get_cpu_tdp();
 	if (!stock_pl1)
 		return false;
-	stock_pl4 = get_power_profile_pl4(cfg, stock_pl1);
+	stock_pl4 = stock_pl4_limit;
+	if (!stock_pl4)
+		stock_pl4 = get_power_profile_pl4(cfg, stock_pl1);
 	stock_tcc_offset = CONFIG(EC_STARLABS_FAN) ? 10 : 20;
 	tj_max = get_tj_max();
 	min_pl1 = get_power_saver_pl1(stock_pl1);
@@ -181,6 +180,10 @@ void update_power_limits(config_t *cfg)
 	bool have_bounds = starlabs_get_power_profile_bounds(cfg, &bounds);
 	uint16_t custom_pl1 = 0, custom_pl2 = 0, custom_pl4 = 0;
 	uint32_t custom_tcc_temp = 0;
+
+	/* Preserve the setup ceiling before rewriting the SoC limits. */
+	if (have_bounds)
+		stock_pl4_limit = bounds.max_pl4;
 
 	/* Scale PL1 & PL2 based on CMOS settings */
 	switch (profile) {
@@ -230,7 +233,7 @@ void update_power_limits(config_t *cfg)
 
 	for (size_t i = 0; i < limit_count; i++) {
 		struct soc_power_limits_config *entry = &limits[i];
-		uint16_t tdp, pl1, pl2, pl4;
+		uint16_t pl1, pl2, pl4;
 
 		if (profile == PP_CUSTOM && have_bounds) {
 			pl4 = CONFIG(STARLABS_LEGACY_PL4) ? custom_pl4 :
@@ -244,23 +247,22 @@ void update_power_limits(config_t *cfg)
 		pl4 = get_entry_pl4(entry, cpu_tdp);
 		entry->tdp_pl4 = pl4;
 
-		tdp = entry->tdp_pl1_override;
-		if (!tdp)
+		if (!cpu_tdp)
 			continue;
 
 		switch (profile) {
 		case PP_POWER_SAVER:
-			pl1 = get_power_saver_pl1(tdp);
+			pl1 = get_power_saver_pl1(cpu_tdp);
 			break;
 		case PP_BALANCED:
-			pl1 = tdp;
+			pl1 = cpu_tdp;
 			break;
 		case PP_PERFORMANCE:
-			pl1 = get_performance_pl1(tdp);
+			pl1 = get_performance_pl1(cpu_tdp);
 			break;
 		case PP_CUSTOM:
 		default:
-			pl1 = tdp;
+			pl1 = cpu_tdp;
 			break;
 		}
 

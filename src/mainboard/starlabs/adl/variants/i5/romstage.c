@@ -7,7 +7,7 @@
 #include <soc/romstage.h>
 #include <types.h>
 
-#define MEMORY_SPEED_DEFAULT 0
+#define MEMORY_SPEED_DEFAULT 1
 
 uint8_t fsp_memory_mainboard_version(void)
 {
