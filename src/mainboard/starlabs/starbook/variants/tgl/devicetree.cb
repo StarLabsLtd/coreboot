@@ -10,7 +10,7 @@ chip soc/intel/tigerlake
 	# Serial I/O
 	register "SerialIoI2cMode" = "{
 		[PchSerialIoIndexI2C0]			= PchSerialIoPci,
-		[PchSerialIoIndexI2C4]			= PchSerialIoSkipInit,
+		[PchSerialIoIndexI2C4]			= PchSerialIoPci,
 	}"
 
 	register "common_soc_config" = "{
