@@ -9,12 +9,16 @@ uintptr_t cbmem_top_chipset(void)
 {
 	printk(BIOS_DEBUG, "TOM1: 0x%x\n", get_top_of_mem_below_4gb());
 	uintptr_t top_mem = opensil_get_low_usable_dram_address();
+	if (top_mem <= CONFIG_SMM_TSEG_SIZE)
+		die("Insufficient low memory for CBMEM\n");
 
 	/* The TSEG MSR has an 8M granularity. TSEG also needs to be aligned to its size to
 	   account for potentially ill aligned TOP_MEM. */
 	if (CONFIG_SMM_TSEG_SIZE) {
 		top_mem -= CONFIG_SMM_TSEG_SIZE;
 		top_mem = ALIGN_DOWN(top_mem, CONFIG_SMM_TSEG_SIZE);
+		if (!top_mem)
+			die("No low memory below aligned TSEG\n");
 	}
 
 	return top_mem;
