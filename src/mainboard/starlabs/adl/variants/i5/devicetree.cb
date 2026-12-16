@@ -171,7 +171,7 @@ chip soc/intel/alderlake
 									chip drivers/usb/acpi
 										register "desc"		= ""Internal Rear Camera""
 										register "type"		= "UPC_TYPE_INTERNAL"
-										register "group"	= "ACPI_PLD_GROUP(0, 4)"
+										register "group"	= "ACPI_PLD_GROUP(0, 3)"
 										device usb 2.1 on end
 									end
 								end
