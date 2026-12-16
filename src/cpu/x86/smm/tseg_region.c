@@ -4,9 +4,17 @@
 #include <commonlib/helpers.h>
 #include <console/console.h>
 #include <cpu/x86/smm.h>
+#include <efi_variable_service.h>
 #include <stage_cache.h>
 #include <types.h>
 #include <inttypes.h>
+
+#if CONFIG(ASS) && CONFIG_SMM_TSEG_SIZE
+static_assert(CONFIG_SMM_TSEG_SIZE > (uint64_t)CONFIG_IED_REGION_SIZE +
+	      CONFIG_SMM_RESERVED_SIZE + CONFIG_SMM_OPAL_S3_STATE_SMRAM_SIZE +
+	      EFI_VARIABLE_SERVICE_SMRAM_SIZE,
+	      "Increase TSEG size to leave room for the SMM handler");
+#endif
 
 /*
  *        Subregions within SMM
@@ -16,6 +24,8 @@
  *     |  External Stage Cache   | SMM_RESERVED_SIZE
  *     +-------------------------+
  *     |   OPAL S3 State (opt)   | SMM_OPAL_S3_STATE_SMRAM_SIZE
+ *     +-------------------------+
+ *     |           ASS           | EFI_VARIABLE_SERVICE_SMRAM_SIZE
  *     +-------------------------+
  *     |      code and data      |
  *     |         (TSEG)          |
@@ -28,7 +38,9 @@ int smm_subregion(int sub, uintptr_t *start, size_t *size)
 	const size_t ied_size = CONFIG_IED_REGION_SIZE;
 	const size_t cache_size = CONFIG_SMM_RESERVED_SIZE;
 	const size_t opal_state_size = CONFIG_SMM_OPAL_S3_STATE_SMRAM_SIZE;
-	const uint64_t reserved_size = (uint64_t)ied_size + cache_size + opal_state_size;
+	const size_t variable_service_size = CONFIG(ASS) ? EFI_VARIABLE_SERVICE_SMRAM_SIZE : 0;
+	const uint64_t reserved_size = (uint64_t)ied_size + cache_size + opal_state_size +
+				       variable_service_size;
 
 	if (CONFIG(SMM_TSEG))
 		smm_region(&sub_base, &sub_size);
@@ -47,6 +59,14 @@ int smm_subregion(int sub, uintptr_t *start, size_t *size)
 		sub_size -= ied_size;
 		sub_size -= cache_size;
 		sub_size -= opal_state_size;
+		sub_size -= variable_service_size;
+		break;
+	case SMM_SUBREGION_EFI_VARIABLE_SERVICE:
+		if (!variable_service_size)
+			return -1;
+		sub_base += sub_size -
+			(ied_size + cache_size + opal_state_size + variable_service_size);
+		sub_size = variable_service_size;
 		break;
 	case SMM_SUBREGION_OPAL_S3_STATE:
 		if (!opal_state_size)

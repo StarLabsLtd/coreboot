@@ -28,6 +28,16 @@ uint32_t smmstore_exec(uint8_t command, void *param)
 	uint32_t ret = SMMSTORE_RET_FAILURE;
 	static bool initialized = false;
 
+	/* ASS handles variable updates through the authenticated service. */
+	if (CONFIG(ASS)) {
+		if (command & SMMSTORE_CMD_USE_FULL_FLASH)
+			/* Accept revoking full-flash access; ASS never grants it. */
+			return command == SMMSTORE_CMD_USE_FULL_FLASH && !param ?
+				SMMSTORE_RET_SUCCESS : SMMSTORE_RET_UNSUPPORTED;
+		if (command == SMMSTORE_CMD_RAW_WRITE || command == SMMSTORE_CMD_RAW_CLEAR)
+			return SMMSTORE_RET_FAILURE;
+	}
+
 	if (smmstore_preprocess_cmd(&command, param))
 		return SMMSTORE_RET_SUCCESS;
 
