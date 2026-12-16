@@ -33,6 +33,9 @@
 #include <soc/intel/common/block/acpi/acpi/ish.asl>
 #endif
 
+/* NPU 0:0b.0 */
+#include <soc/intel/common/block/acpi/acpi/npu.asl>
+
 /* USB XHCI 0:14.0 */
 #include "xhci.asl"
 
