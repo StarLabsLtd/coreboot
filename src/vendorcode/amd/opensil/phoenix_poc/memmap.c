@@ -48,6 +48,7 @@ void opensil_get_hole_info(uint32_t *n_holes, uint64_t *top_of_mem, void **hole_
 {
 	SIL_CONTEXT SilContext = {
 		.ApobBaseAddress = CONFIG_PSP_APOB_DRAM_ADDRESS,
+		.ApobSize = CONFIG_PSP_APOB_DRAM_SIZE,
 		.SilMemBaseAddress = (uintptr_t)cbmem_find(CBMEM_ID_AMD_OPENSIL)
 	};
 
