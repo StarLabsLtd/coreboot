@@ -10,6 +10,7 @@ uintptr_t opensil_get_low_usable_dram_address(void)
 {
 	SIL_CONTEXT SilContext = {
 		.ApobBaseAddress = CONFIG_PSP_APOB_DRAM_ADDRESS,
+		.ApobSize = CONFIG_PSP_APOB_DRAM_SIZE,
 		.SilMemBaseAddress = CONFIG_EARLY_RESERVED_DRAM_BASE
 	};
 

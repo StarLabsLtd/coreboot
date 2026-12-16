@@ -13,6 +13,7 @@ void opensil_fill_fadt(acpi_fadt_t *fadt)
 {
 	SIL_CONTEXT SilContext = {
 		.ApobBaseAddress = CONFIG_PSP_APOB_DRAM_ADDRESS,
+		.ApobSize = CONFIG_PSP_APOB_DRAM_SIZE,
 		.SilMemBaseAddress = (uintptr_t)cbmem_find(CBMEM_ID_AMD_OPENSIL)
 	};
 
