@@ -145,7 +145,7 @@ chip soc/intel/tigerlake
 									chip drivers/usb/acpi
 										register "desc"		= ""MicroSD Card Reader""
 										register "type"		= "UPC_TYPE_INTERNAL"
-										register "group"	= "ACPI_PLD_GROUP(0, 4)"
+										register "group"	= "ACPI_PLD_GROUP(0, 6)"
 										device usb 2.0 on end
 									end
 									chip drivers/usb/acpi
