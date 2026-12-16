@@ -7,7 +7,7 @@
 
 /**
  * struct drivers_wifi_generic_config - Data structure to contain generic wifi config
- * @wake: Wake pin for ACPI _PRW
+ * @wake: Wake GPE for ACPI _PRW, or 0 for none
  */
 struct drivers_wifi_generic_config {
 	unsigned int wake;

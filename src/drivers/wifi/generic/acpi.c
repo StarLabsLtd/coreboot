@@ -1178,8 +1178,8 @@ static void wifi_ssdt_write_properties(const struct device *dev, const char *sco
 	acpigen_write_scope(scope);
 
 	if (config) {
-		/* Wake capabilities */
-		acpigen_write_PRW(config->wake, ACPI_S3);
+		if (config->wake)
+			acpigen_write_PRW(config->wake, ACPI_S3);
 
 		if ((config->add_acpi_dma_property) || (config->cnvi_enable_gpio.pin_count)) {
 			struct acpi_dp *dsd = acpi_dp_new_table("_DSD");
