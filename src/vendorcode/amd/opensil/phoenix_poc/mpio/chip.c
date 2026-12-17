@@ -134,7 +134,7 @@ static void nbio_params_config(SIL_CONTEXT *SilContext)
 	gfx_data->Usb4Rt1En = input->Usb4Rt1En;
 
 	input->IommuSupport = is_dev_enabled(DEV_PTR(iommu));
-	input->IommuAvicSupport = false;
+	input->IommuAvicSupport = true;
 	input->IommuL1ClockGatingEnable = true;
 	input->IommuL2ClockGatingEnable = true;
 	input->IommuMMIOAddressReservedEnable = true;   // Use MMIO address reserved from GNB
