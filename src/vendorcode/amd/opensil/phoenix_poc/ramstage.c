@@ -199,6 +199,7 @@ static void configure_fch_acpi(SIL_CONTEXT *SilContext)
 {
 	FCHHWACPI_INPUT_BLK *fch_hwacpi_data = SilFindStructure(SilContext, SilId_FchHwAcpi, 0);
 	FCHCLASS_INPUT_BLK *fch_data = SilFindStructure(SilContext, SilId_FchClass, 0);
+	const struct soc_amd_phoenix_config *cfg = config_of_soc();
 
 	if (!fch_hwacpi_data || !fch_data)
 		die("OpenSIL: FCH block not found\n");
@@ -216,6 +217,9 @@ static void configure_fch_acpi(SIL_CONTEXT *SilContext)
 	// Keep 48MHz clock
 	fch_data->FchRunTime.Al2AhbLegacyUartIoEnable = 0;
 
+	if (!(cfg->common_config.fadt_boot_arch & ACPI_FADT_8042))
+		fch_data->Misc.NoneSioKbcSupport = true;
+
 	/* OpenSIL uses "FCH_AOAC_$DEV" throughout it's codebase, while
 	 * FSP and coreboot refers to those devices as "FCH_AOAC_DEV_$I" */
 	FCH_DEV_ENABLE(i2c_0, FCH_AOAC_DEV_I2C0);
@@ -232,6 +236,7 @@ static void configure_fch_acpi(SIL_CONTEXT *SilContext)
 	FCH_DEV_ENABLE(uart_3, FCH_AOAC_DEV_UART3);
 	FCH_DEV_ENABLE(uart_4, FCH_AOAC_DEV_UART4);
 
+	fch_hwacpi_data->Xtal48MPadPowerSaving = true;
 	fch_hwacpi_data->PwrFailShadow = (CONFIG_MAINBOARD_POWER_FAILURE_STATE == 2) ?
 		3 : CONFIG_MAINBOARD_POWER_FAILURE_STATE;
 }
