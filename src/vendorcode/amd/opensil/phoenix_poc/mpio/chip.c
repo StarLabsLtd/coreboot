@@ -129,7 +129,7 @@ static void nbio_params_config(SIL_CONTEXT *SilContext)
 	gfx_data->Usb4Rt0En = input->Usb4Rt0En;
 	gfx_data->Usb4Rt1En = input->Usb4Rt1En;
 
-	input->IommuSupport = true;
+	input->IommuSupport = is_dev_enabled(DEV_PTR(iommu));
 	input->IommuAvicSupport = false;
 	input->IommuL1ClockGatingEnable = true;
 	input->IommuL2ClockGatingEnable = true;
