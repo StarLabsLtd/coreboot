@@ -80,10 +80,8 @@ static void setup_rc_manager_default(SIL_CONTEXT *SilContext)
 {
 	DFX_RCMGR_INPUT_BLK *rc_mgr_input_block = SilFindStructure(SilContext, SilId_RcManager, 0);
 
-	if (!rc_mgr_input_block) {
-		printk(BIOS_ERR, "OpenSIL: RC Manager block not found\n");
-		return;
-	}
+	if (!rc_mgr_input_block)
+		die("OpenSIL: RC Manager block not found\n");
 
 	/* Let openSIL distribute the resources to the different PCI roots */
 	rc_mgr_input_block->SetRcBasedOnNv = false;
@@ -159,10 +157,8 @@ static void configure_usb(SIL_CONTEXT *SilContext)
 	const struct soc_amd_phoenix_config *cfg = config_of_soc();
 	FCHUSB_INPUT_BLK *fch_usb_data = SilFindStructure(SilContext, SilId_FchUsb, 0);
 
-	if (!fch_usb_data) {
-		printk(BIOS_ERR, "OpenSIL: FCH USB block not found\n");
-		return;
-	}
+	if (!fch_usb_data)
+		die("OpenSIL: FCH USB block not found\n");
 
 	fch_usb_data->Xhci0Enable = is_dev_enabled(DEV_PTR(xhci_0));
 	fch_usb_data->Xhci1Enable = is_dev_enabled(DEV_PTR(xhci_1));
@@ -190,10 +186,8 @@ static void setup_data_fabric_default(SIL_CONTEXT *SilContext)
 {
 	DFCLASS_INPUT_BLK *df_input_block = SilFindStructure(SilContext, SilId_DfClass, 0);
 
-	if (!df_input_block) {
-		printk(BIOS_ERR, "OpenSIL: Data Fabric block not found\n");
-		return;
-	}
+	if (!df_input_block)
+		die("OpenSIL: Data Fabric block not found\n");
 
 	df_input_block->AmdPciExpressBaseAddress = CONFIG_ECAM_MMCONF_BASE_ADDRESS;
 }
@@ -205,6 +199,9 @@ static void configure_fch_acpi(SIL_CONTEXT *SilContext)
 {
 	FCHHWACPI_INPUT_BLK *fch_hwacpi_data = SilFindStructure(SilContext, SilId_FchHwAcpi, 0);
 	FCHCLASS_INPUT_BLK *fch_data = SilFindStructure(SilContext, SilId_FchClass, 0);
+
+	if (!fch_hwacpi_data || !fch_data)
+		die("OpenSIL: FCH block not found\n");
 
 	fch_data->FchBldCfg.CfgAcpiPm1EvtBlkAddr = ACPI_PM_EVT_BLK;
 	fch_data->FchBldCfg.CfgAcpiPm1CntBlkAddr = ACPI_PM1_CNT_BLK;
@@ -245,6 +242,9 @@ static void configure_ccx(SIL_CONTEXT *SilContext)
 	UCODEPATCH_BIOSENTRYINFO *ucode_info;
         void *ucode;
 
+	if (!ccx_data)
+		die("OpenSIL: CCX block not found\n");
+
 	if (CONFIG(XAPIC_ONLY) || CONFIG(X2APIC_LATE_WORKAROUND))
 		ccx_data->CcxInputBlock.AmdApicMode = 0x01;
 	else if (CONFIG(X2APIC_ONLY))
@@ -270,7 +270,15 @@ static void configure_ccx(SIL_CONTEXT *SilContext)
 void setup_opensil(void)
 {
 	const size_t mem_req = xSimQueryMemoryRequirements();
+	if (!mem_req)
+		die("Invalid openSIL memory requirement\n");
+
 	void *buf = cbmem_add(CBMEM_ID_AMD_OPENSIL, mem_req);
+
+	if (!buf)
+		die("Could not allocate openSIL memory in cbmem\n");
+
+	memset(buf, 0, mem_req);
 
 	SIL_CONTEXT SilContext;
 	SilContext.ApobBaseAddress = CONFIG_PSP_APOB_DRAM_ADDRESS;
@@ -280,6 +288,8 @@ void setup_opensil(void)
 	/* We run all openSIL timepoints in the same stage so using TP1 as argument is fine. */
 	const SIL_STATUS assign_mem_ret = xSimAssignMemoryTp1(&SilContext, mem_req);
 	SIL_STATUS_report("xSimAssignMemory", assign_mem_ret);
+	if (assign_mem_ret != SilPass)
+		die("Could not initialize openSIL input blocks\n");
 
 	setup_rc_manager_default(&SilContext);
 	setup_data_fabric_default(&SilContext);
@@ -304,20 +314,21 @@ static void opensil_entry(SIL_TIMEPOINT timepoint, SIL_CONTEXT *SilContext)
 		ret = InitializeAMDSiTp3(SilContext);
 		break;
 	default:
-		printk(BIOS_ERR, "Unknown openSIL timepoint\n");
-		return;
+		die("Unknown openSIL timepoint\n");
 	}
 
-	char opensil_function[16];
+	char opensil_function[20];
 	snprintf(opensil_function, sizeof(opensil_function), "InitializeAMDSiTp%d", tp + 1);
 
 	SIL_STATUS_report(opensil_function, ret);
 	if (ret == SilResetRequestColdImm || ret == SilResetRequestColdDef) {
-		printk(BIOS_INFO, "openSIL requested a cold reset");
+		printk(BIOS_INFO, "openSIL requested a cold reset\n");
 		do_cold_reset();
 	} else if (ret == SilResetRequestWarmImm || ret == SilResetRequestWarmDef) {
-		printk(BIOS_INFO, "openSIL requested a warm reset");
+		printk(BIOS_INFO, "openSIL requested a warm reset\n");
 		do_warm_reset();
+	} else if (ret != SilPass) {
+		die("%s failed with status %d\n", opensil_function, ret);
 	}
 }
 

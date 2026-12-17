@@ -26,6 +26,10 @@
 static void mpio_params_config(SIL_CONTEXT *SilContext)
 {
 	MPIOCLASS_COMMON_INPUT_BLK *mpio_data = SilFindStructure(SilContext, SilId_MpioClass, 0);
+
+	if (!mpio_data)
+		die("OpenSIL: MPIO block not found\n");
+
 	mpio_data->CfgDxioClockGating                  = 1;
 	mpio_data->PcieDxioTimingControlEnable         = 0;
 	mpio_data->PCIELinkReceiverDetectionPolling    = 0;
@@ -93,6 +97,10 @@ static void mpio_params_config(SIL_CONTEXT *SilContext)
 static void nbio_params_config(SIL_CONTEXT *SilContext)
 {
 	NBIOCLASS_DATA_BLOCK *nbio_data = SilFindStructure(SilContext, SilId_NbioClass, 0);
+
+	if (!nbio_data)
+		die("OpenSIL: NBIO block not found\n");
+
 	NBIO_CONFIG_DATA *input = &nbio_data->NbioConfigData;
 
 	input->Usb4Rt0En = is_dev_enabled(DEV_PTR(usb4_router_0));
@@ -124,6 +132,8 @@ void opensil_mpio_per_device_config(struct device *dev)
 	static MPIOCLASS_COMMON_INPUT_BLK *mpio_data = NULL;
 	if (mpio_data == NULL) {
 		mpio_data = SilFindStructure(&SilContext, SilId_MpioClass, 0);
+		if (!mpio_data)
+			die("Could not find openSIL MPIO data\n");
 	}
 
 	static uint32_t slot_num;
