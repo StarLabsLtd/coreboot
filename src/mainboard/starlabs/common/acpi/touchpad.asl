@@ -8,16 +8,20 @@
 #define TP_HI(value)		((value) >> 8)
 #define TP_FEATURE(id)		((I2C_HID_REPORT_TYPE_FEATURE << 4) | (id))
 
-External (\_SB.PCI0.I2C0.TPPR, FieldUnitObj)
-External (\_SB.PCI0.I2C0.TPRL, FieldUnitObj)
-External (\_SB.PCI0.I2C0.TPFV, FieldUnitObj)
-
+#if CONFIG(SOC_AMD_COMMON)
+Scope (\_SB.I2C0)
+#else
 Scope (\_SB.PCI0.I2C0)
+#endif
 {
+	External (TPPR, FieldUnitObj)
+	External (TPRL, FieldUnitObj)
+	External (TPFV, FieldUnitObj)
+
 	Name (TPCN, ResourceTemplate ()
 	{
 		I2cSerialBusV2 (STARLABS_TOUCHPAD_I2C_ADDR, ControllerInitiated, 400000,
-			AddressingMode7Bit, "\\_SB.PCI0.I2C0")
+			AddressingMode7Bit, STARLABS_TOUCHPAD_I2C_PATH)
 	})
 
 	OperationRegion (TPOR, GenericSerialBus, Zero, 0x100)
