@@ -168,6 +168,11 @@ static void configure_usb(SIL_CONTEXT *SilContext)
 		DEV_PTR(usb4_xhci_1)
 	};
 
+	struct device *usb4_pcie[NUM_USB4_CONTROLLERS] = {
+		DEV_PTR(usb4_pcie_bridge_0),
+		DEV_PTR(usb4_pcie_bridge_1)
+	};
+
 	/* In coreboot the USB4 ports are first in order, but openSIL expects the opposite */
 	struct device *usb2_ports[USB2_PORT_COUNT] = {
 		DEV_PTR(usb2_port2),
@@ -217,6 +222,13 @@ static void configure_usb(SIL_CONTEXT *SilContext)
 	fch_usb_data->Usb4Host[0].HostEnable = fch_usb_data->Usb4Host[0].InitEnable;
 	fch_usb_data->Usb4Host[1].InitEnable = is_dev_enabled(DEV_PTR(usb4_xhci_1));
 	fch_usb_data->Usb4Host[1].HostEnable = fch_usb_data->Usb4Host[1].InitEnable;
+
+	fch_usb_data->Usb4Host[0].PcieAdpHidden = !is_dev_enabled(usb4_pcie[0]);
+	fch_usb_data->Usb4Host[1].PcieAdpHidden = !is_dev_enabled(usb4_pcie[1]);
+	if (fch_usb_data->Usb4Host[0].PcieAdpHidden)
+		fch_usb_data->Usb4Host[0].PcieTunnelingDisable = 1;
+	if (fch_usb_data->Usb4Host[1].PcieAdpHidden)
+		fch_usb_data->Usb4Host[1].PcieTunnelingDisable = 1;
 
 	/* USB3 overcurrent fields follow this controller's USB2 fields. */
 	uint32_t oc_pins, mask, shift;

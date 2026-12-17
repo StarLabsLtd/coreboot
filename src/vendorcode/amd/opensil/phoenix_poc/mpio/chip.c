@@ -4,6 +4,7 @@
 #include <amdblocks/ioapic.h>
 #include <device/device.h>
 #include <device/pci_def.h>
+#include <GFX/GfxClass-api.h>
 #include <Mpio/Common/MpioStructs.h>
 #include <Mpio/MpioClass-api.h>
 #include <Nbio/NbioClass-api.h>
@@ -97,14 +98,19 @@ static void mpio_params_config(SIL_CONTEXT *SilContext)
 static void nbio_params_config(SIL_CONTEXT *SilContext)
 {
 	NBIOCLASS_DATA_BLOCK *nbio_data = SilFindStructure(SilContext, SilId_NbioClass, 0);
+	GFXCLASS_INPUT_BLK *gfx_data = SilFindStructure(SilContext, SilId_GfxClass, 0);
 
-	if (!nbio_data)
-		die("OpenSIL: NBIO block not found\n");
+	if (!nbio_data || !gfx_data)
+		die("OpenSIL: NBIO or GFX block not found\n");
 
 	NBIO_CONFIG_DATA *input = &nbio_data->NbioConfigData;
 
 	input->Usb4Rt0En = is_dev_enabled(DEV_PTR(usb4_router_0));
 	input->Usb4Rt1En = is_dev_enabled(DEV_PTR(usb4_router_1));
+	input->Usb4Rt0PcieTnlEn = is_dev_enabled(DEV_PTR(usb4_pcie_bridge_0));
+	input->Usb4Rt1PcieTnlEn = is_dev_enabled(DEV_PTR(usb4_pcie_bridge_1));
+	gfx_data->Usb4Rt0En = input->Usb4Rt0En;
+	gfx_data->Usb4Rt1En = input->Usb4Rt1En;
 
 	input->IommuSupport = true;
 	input->IommuAvicSupport = false;
