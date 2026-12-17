@@ -669,7 +669,7 @@ void starlabs_touchpad_fill_ssdt(void)
 	if (!starlabs_force_nvs)
 		return;
 
-	acpigen_write_scope("\\_SB.PCI0.I2C0");
+	acpigen_write_scope(STARLABS_TOUCHPAD_I2C_PATH);
 	acpigen_write_field("DNVS", fields, ARRAY_SIZE(fields),
 			    FIELD_BYTEACC | FIELD_NOLOCK | FIELD_PRESERVE);
 	acpigen_write_scope_end();
