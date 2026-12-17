@@ -178,6 +178,18 @@ chip soc/amd/phoenix
 		.PhyP3CpmP4Support = 0,
 	}"
 
+	# No USB port uses an over-current pin, as in openSIL's default.
+	register "usb2_oc_pins[0]" = "{
+		.port0 = 0xf, .port1 = 0xf, .port2 = 0xf, .port3 = 0xf, .port4 = 0xf
+	}"
+	register "usb2_oc_pins[1]" = "{ .port0 = 0xf }"
+	register "usb2_oc_pins[2]" = "{ .port0 = 0xf }"
+	register "usb2_oc_pins[3]" = "{ .port0 = 0xf }"
+	register "usb3_oc_pins[0]" = "{ .port0 = 0xf, .port1 = 0xf }"
+	register "usb3_oc_pins[1]" = "{ .port0 = 0xf }"
+	register "usb3_oc_pins[2]" = "{ .port0 = 0xf }"
+	register "usb3_oc_pins[3]" = "{ .port0 = 0xf }"
+
 	register "ddi[0]" = "{
 		.connector_type = DDI_EDP,
 		.aux_index = 0,
