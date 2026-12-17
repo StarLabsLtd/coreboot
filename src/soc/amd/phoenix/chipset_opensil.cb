@@ -44,10 +44,10 @@ chip soc/amd/phoenix
 		end
 
 		device pci 03.0 on end # Dummy device function, do not disable
-		device pci 03.1 alias usb4_pcie_bridge_0 off end
+		device pci 03.1 alias usb4_pcie_bridge_0 off ops amd_external_pcie_gpp_ops end
 
 		device pci 04.0 on end # Dummy device function, do not disable
-		device pci 04.1 alias usb4_pcie_bridge_1 off end
+		device pci 04.1 alias usb4_pcie_bridge_1 off ops amd_external_pcie_gpp_ops end
 
 		device pci 08.0 on end # Dummy device function, do not disable
 		device pci 08.1 alias gpp_bridge_a on  # Internal GPP Bridge 0 to Bus A
