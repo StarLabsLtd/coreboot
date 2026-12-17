@@ -135,7 +135,8 @@ static void nbio_params_config(SIL_CONTEXT *SilContext)
 	input->IommuL2ClockGatingEnable = true;
 	input->IommuMMIOAddressReservedEnable = true;   // Use MMIO address reserved from GNB
 
-	input->IoApicMMIOAddressReservedEnable = true;
+	input->IoApicMMIOAddressReservedEnable = false;
+	input->CfgGnbIoapicAddress = GNB_IO_APIC_ADDR;
 
 	if (CONFIG(XAPIC_ONLY) || CONFIG(X2APIC_LATE_WORKAROUND))
 		input->AmdApicMode = 0x01;
