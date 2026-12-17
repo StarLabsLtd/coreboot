@@ -14,18 +14,27 @@
 #include <RcMgr/DfX/RcManager-api.h>
 #include <vendorcode/amd/opensil/opensil.h>
 #include <soc/iomap.h>
+#include <soc/soc_chip.h>
 #include <xSIM-api.h>
 
 #include "chip.h"
 #include "../include/context.h"
 #include "../include/mpio_defs.h"
 
+static MPIO_DDI_DESCRIPTOR ddi_descriptor_list[DDI_DESCRIPTOR_COUNT];
+
 static void mpio_params_config(SIL_CONTEXT *SilContext)
 {
+	const struct soc_amd_phoenix_config *config = config_of_soc();
 	MPIOCLASS_COMMON_INPUT_BLK *mpio_data = SilFindStructure(SilContext, SilId_MpioClass, 0);
+	MPIOCLASS_PHX_INPUT_BLK *phx_data = SilFindStructure(SilContext, SilId_MpioClass, 1);
 
-	if (!mpio_data)
+	if (!mpio_data || !phx_data)
 		die("OpenSIL: MPIO block not found\n");
+
+	phx_data->AcpController = is_dev_enabled(DEV_PTR(acp));
+	phx_data->CfgHdAudioEnable = is_dev_enabled(DEV_PTR(hda));
+	phx_data->CfgSensorHubEnable = is_dev_enabled(DEV_PTR(mp2));
 
 	mpio_data->CfgDxioClockGating                  = 1;
 	mpio_data->PcieDxioTimingControlEnable         = 0;
@@ -89,6 +98,19 @@ static void mpio_params_config(SIL_CONTEXT *SilContext)
 
 	mpio_data->PcieTopologyData.PlatformData[0].Flags = DESCRIPTOR_TERMINATE_LIST;
 	mpio_data->PcieTopologyData.PlatformData[0].PciePortList = mpio_data->PcieTopologyData.PortList;
+
+	for (size_t i = 0; i < ARRAY_SIZE(config->ddi); i++) {
+		const struct ddi_descriptor *ddi = &config->ddi[i];
+
+		ddi_descriptor_list[i].Ddi.ConnectorType = ddi->connector_type;
+		/* openSIL inserts the no-retimer Type-C connector before DP-without-Type-C. */
+		if (ddi->connector_type >= DDI_DP_WO_TYPEC)
+			ddi_descriptor_list[i].Ddi.ConnectorType++;
+		ddi_descriptor_list[i].Ddi.AuxIndex = ddi->aux_index;
+		ddi_descriptor_list[i].Ddi.HdpIndex = ddi->hdp_index;
+	}
+	ddi_descriptor_list[DDI_DESCRIPTOR_COUNT - 1].Flags = DESCRIPTOR_TERMINATE_LIST;
+	mpio_data->PcieTopologyData.PlatformData[0].DdiLinkList = ddi_descriptor_list;
 }
 
 static void nbio_params_config(SIL_CONTEXT *SilContext)
@@ -124,6 +146,8 @@ static void nbio_params_config(SIL_CONTEXT *SilContext)
 		input->AmdApicMode = 0x02;
 	else
 		input->AmdApicMode = 0xff;
+
+	input->CfgAzaliaEnable = is_dev_enabled(DEV_PTR(gfx_hda));
 }
 
 void opensil_mpio_per_device_config(struct device *dev)
