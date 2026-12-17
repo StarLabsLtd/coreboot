@@ -166,6 +166,11 @@ static void configure_usb(SIL_CONTEXT *SilContext)
 		DEV_PTR(usb4_xhci_1)
 	};
 
+	struct device *usb4_rt[NUM_USB4_CONTROLLERS] = {
+		DEV_PTR(usb4_router_0),
+		DEV_PTR(usb4_router_1)
+	};
+
 	struct device *usb4_pcie[NUM_USB4_CONTROLLERS] = {
 		DEV_PTR(usb4_pcie_bridge_0),
 		DEV_PTR(usb4_pcie_bridge_1)
@@ -214,13 +219,8 @@ static void configure_usb(SIL_CONTEXT *SilContext)
 	fch_usb_data->Xhci1Enable = is_dev_enabled(usb_ctrlr[1]);
 	fch_usb_data->Usb4Host[0].Usb3HCDisable = !is_dev_enabled(usb_ctrlr[2]);
 	fch_usb_data->Usb4Host[1].Usb3HCDisable = !is_dev_enabled(usb_ctrlr[3]);
-
-	// USB4/Thunderbolt ports
-	fch_usb_data->Usb4Host[0].InitEnable = is_dev_enabled(DEV_PTR(usb4_xhci_0));
-	fch_usb_data->Usb4Host[0].HostEnable = fch_usb_data->Usb4Host[0].InitEnable;
-	fch_usb_data->Usb4Host[1].InitEnable = is_dev_enabled(DEV_PTR(usb4_xhci_1));
-	fch_usb_data->Usb4Host[1].HostEnable = fch_usb_data->Usb4Host[1].InitEnable;
-
+	fch_usb_data->Usb4Host[0].HostEnable = is_dev_enabled(usb4_rt[0]);
+	fch_usb_data->Usb4Host[1].HostEnable = is_dev_enabled(usb4_rt[1]);
 	fch_usb_data->Usb4Host[0].PcieAdpHidden = !is_dev_enabled(usb4_pcie[0]);
 	fch_usb_data->Usb4Host[1].PcieAdpHidden = !is_dev_enabled(usb4_pcie[1]);
 	if (fch_usb_data->Usb4Host[0].PcieAdpHidden)
@@ -278,8 +278,8 @@ static void configure_usb(SIL_CONTEXT *SilContext)
 
 	fch_usb_data->PdInterruptModeEn =
 		(fch_usb_data->Xhci0Enable ? BIT(0) : 0) |
-		(fch_usb_data->Usb4Host[0].InitEnable ? BIT(2) : 0) |
-		(fch_usb_data->Usb4Host[1].InitEnable ? BIT(3) : 0);
+		(is_dev_enabled(usb_ctrlr[2]) ? BIT(2) : 0) |
+		(is_dev_enabled(usb_ctrlr[3]) ? BIT(3) : 0);
 
 	if (!cfg->usb_phy_custom)
 		return;
