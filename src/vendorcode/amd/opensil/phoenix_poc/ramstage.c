@@ -152,22 +152,119 @@ static void fill_usb_oem_table(FCH_TC_USB_OEM_PLATFORM_TABLE *tbl,
 		tbl->ComboPhyStaticConfig[i] = phy->ComboPhyStaticConfig[i] & 0xf;
 }
 
+#define NUM_XHCI_CONTROLLERS 4
+#define NUM_USB4_CONTROLLERS 2
+
+/* The port disable bits of USB4 controller n */
+#define USB4_USB2_PORT_DISABLE(n)	(1 << (8 + 4 * (n)))
+#define USB4_USB3_PORT_DISABLE(n)	(1 << (4 + 2 * (n)))
+
 static void configure_usb(SIL_CONTEXT *SilContext)
 {
+	struct device *usb_ctrlr[NUM_XHCI_CONTROLLERS] = {
+		DEV_PTR(xhci_0),
+		DEV_PTR(xhci_1),
+		DEV_PTR(usb4_xhci_0),
+		DEV_PTR(usb4_xhci_1)
+	};
+
+	/* In coreboot the USB4 ports are first in order, but openSIL expects the opposite */
+	struct device *usb2_ports[USB2_PORT_COUNT] = {
+		DEV_PTR(usb2_port2),
+		DEV_PTR(usb2_port3),
+		DEV_PTR(usb2_port4),
+		DEV_PTR(usb2_port5),
+		DEV_PTR(usb2_port6),
+		DEV_PTR(usb2_port7),
+		DEV_PTR(usb2_port0),
+		DEV_PTR(usb2_port1)
+	};
+
+	struct device *usb3_ports[USB3_PORT_COUNT] = {
+		DEV_PTR(usb3_port2),
+		DEV_PTR(usb3_port3),
+		DEV_PTR(usb3_port7)
+	};
+
+	struct device *usb4_xhci_ports[NUM_USB4_CONTROLLERS] = {
+		DEV_PTR(usb3_port0),
+		DEV_PTR(usb3_port1)
+	};
+
+	const struct usb_port_map {
+		uint8_t usb2_ports;
+		uint8_t usb3_ports;
+	} usb_port_map[NUM_XHCI_CONTROLLERS] = {
+		{ 5, 2 },
+		{ 1, 1 },
+		{ 1, 1 },
+		{ 1, 1 }
+	};
+
 	const struct soc_amd_phoenix_config *cfg = config_of_soc();
 	FCHUSB_INPUT_BLK *fch_usb_data = SilFindStructure(SilContext, SilId_FchUsb, 0);
 
 	if (!fch_usb_data)
 		die("OpenSIL: FCH USB block not found\n");
 
-	fch_usb_data->Xhci0Enable = is_dev_enabled(DEV_PTR(xhci_0));
-	fch_usb_data->Xhci1Enable = is_dev_enabled(DEV_PTR(xhci_1));
+	fch_usb_data->Xhci0Enable = is_dev_enabled(usb_ctrlr[0]);
+	fch_usb_data->Xhci1Enable = is_dev_enabled(usb_ctrlr[1]);
+	fch_usb_data->Usb4Host[0].Usb3HCDisable = !is_dev_enabled(usb_ctrlr[2]);
+	fch_usb_data->Usb4Host[1].Usb3HCDisable = !is_dev_enabled(usb_ctrlr[3]);
 
 	// USB4/Thunderbolt ports
 	fch_usb_data->Usb4Host[0].InitEnable = is_dev_enabled(DEV_PTR(usb4_xhci_0));
 	fch_usb_data->Usb4Host[0].HostEnable = fch_usb_data->Usb4Host[0].InitEnable;
 	fch_usb_data->Usb4Host[1].InitEnable = is_dev_enabled(DEV_PTR(usb4_xhci_1));
 	fch_usb_data->Usb4Host[1].HostEnable = fch_usb_data->Usb4Host[1].InitEnable;
+
+	/* USB3 overcurrent fields follow this controller's USB2 fields. */
+	uint32_t oc_pins, mask, shift;
+	for (int i = 0; i < NUM_XHCI_CONTROLLERS; i++) {
+		oc_pins = 0xffffffff;
+		memcpy(&oc_pins, &cfg->usb2_oc_pins[i], sizeof(cfg->usb2_oc_pins[i]));
+
+		mask = (1 << (usb_port_map[i].usb2_ports * 4)) - 1;
+		fch_usb_data->XhciOCpinSelect[i].OcPinSelect &= ~mask;
+		fch_usb_data->XhciOCpinSelect[i].OcPinSelect |= oc_pins & mask;
+
+		oc_pins = 0xffffffff;
+		memcpy(&oc_pins, &cfg->usb3_oc_pins[i], sizeof(cfg->usb3_oc_pins[i]));
+
+		mask = (1 << (usb_port_map[i].usb3_ports * 4)) - 1;
+		shift = usb_port_map[i].usb2_ports * 4;
+		fch_usb_data->XhciOCpinSelect[i].OcPinSelect &= ~(mask << shift);
+		fch_usb_data->XhciOCpinSelect[i].OcPinSelect |= (oc_pins & mask) << shift;
+	}
+
+	for (int i = 0; i < (USB2_PORT_COUNT - NUM_USB4_CONTROLLERS); i++) {
+		if (!is_dev_enabled(usb2_ports[i]))
+			fch_usb_data->XhciUsb2PortDisable |= (1 << i);
+	}
+
+	for (int i = 0; i < USB3_PORT_COUNT; i++) {
+		if (!is_dev_enabled(usb3_ports[i]))
+			fch_usb_data->XhciUsb3PortDisable |= (1 << i);
+	}
+
+	/* USB4 ports have different bit shifts */
+	if (!is_dev_enabled(usb2_ports[6]))
+		fch_usb_data->XhciUsb2PortDisable |= USB4_USB2_PORT_DISABLE(0);
+
+	if (!is_dev_enabled(usb2_ports[7]))
+		fch_usb_data->XhciUsb2PortDisable |= USB4_USB2_PORT_DISABLE(1);
+
+	if (!is_dev_enabled(usb4_xhci_ports[0])) {
+		fch_usb_data->XhciUsb3PortDisable |= USB4_USB3_PORT_DISABLE(0);
+		fch_usb_data->Usb4Host[0].SSPortDisable |= 1;
+	}
+
+	if (!is_dev_enabled(usb4_xhci_ports[1])) {
+		fch_usb_data->XhciUsb3PortDisable |= USB4_USB3_PORT_DISABLE(1);
+		fch_usb_data->Usb4Host[1].SSPortDisable |= 1;
+	}
+
+	fch_usb_data->XhciOcPolarityCfgLow = cfg->polarity_cfg_low;
 
 	fch_usb_data->PdInterruptModeEn =
 		(fch_usb_data->Xhci0Enable ? BIT(0) : 0) |

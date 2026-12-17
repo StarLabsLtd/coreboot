@@ -60,15 +60,6 @@ struct fch_usb3_phy {
 	uint8_t tx_vboost_lvl;		///< TX_VBOOST_LVL
 };
 
-#define USB0_PORT0	0
-#define USB0_PORT1	1
-#define USB0_PORT2	1
-#define USB0_PORT3	3
-#define USB1_PORT0	(0<<2)
-#define USB1_PORT1	(1<<2)
-#define USB1_PORT2	(1<<2)
-#define USB1_PORT3	(3<<2)
-
 #define USB_COMBO_PHY_MODE_USB_C	0
 #define USB_COMBO_PHY_MODE_USB_ONLY	1
 #define USB_COMBO_PHY_MODE_USB_DPM	2

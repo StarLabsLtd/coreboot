@@ -109,6 +109,35 @@ struct soc_amd_phoenix_config {
 	struct usb_phy_config usb_phy;
 
 #if !CONFIG(PLATFORM_USES_FSP2_0)
+	/*
+	 * XHCI0 has 5 USB2 ports
+	 * XHCI1 has 1 USB2 port
+	 * USB4 XHCI has 1 USB2 port each
+	 */
+	struct {
+		uint8_t port0 : 4;
+		uint8_t port1 : 4;
+		uint8_t port2 : 4;
+		uint8_t port3 : 4;
+		uint8_t port4 : 4;
+		uint8_t port5 : 4;
+		uint8_t port6 : 4;
+		uint8_t port7 : 4;
+	} usb2_oc_pins[4];
+	/*
+	 * XHCI0 has 2 USB3 ports
+	 * XHCI1 has 1 USB3 port
+	 * USB4 XHCI has 1 USB3 port each
+	 */
+	struct {
+		uint8_t port0 : 4;
+		uint8_t port1 : 4;
+		uint8_t port2 : 4;
+		uint8_t port3 : 4;
+	} usb3_oc_pins[4];
+
+	bool polarity_cfg_low;
+
 	struct ddi_descriptor ddi[DDI_DESCRIPTOR_COUNT];
 #endif
 };
