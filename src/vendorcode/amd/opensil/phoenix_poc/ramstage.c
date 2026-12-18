@@ -88,7 +88,6 @@ static void setup_rc_manager_default(SIL_CONTEXT *SilContext)
 	/* Consumer platform, 1 RootBridge/Socket */
 	rc_mgr_input_block->SocketNumber = 1;
 	rc_mgr_input_block->RbsPerSocket = 1;
-	rc_mgr_input_block->McptEnable = true;
 	rc_mgr_input_block->PciExpressBaseAddress = CONFIG_ECAM_MMCONF_BASE_ADDRESS;
 	rc_mgr_input_block->BottomMmioReservedForPrimaryRb = 4ull * GiB - 32 * MiB;
 	rc_mgr_input_block->MmioSizePerRbForNonPciDevice = 16 * MiB;
