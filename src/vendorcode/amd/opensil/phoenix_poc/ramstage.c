@@ -319,9 +319,6 @@ static void configure_fch_acpi(SIL_CONTEXT *SilContext)
 	fch_data->FchBldCfg.CfgAcpiGpe0BlkAddr = ACPI_GPE0_BLK;
 	fch_data->FchBldCfg.CfgSmiCmdPortAddr = APM_CNT;
 
-	// Keep 48MHz clock
-	fch_data->FchRunTime.Al2AhbLegacyUartIoEnable = 0;
-
 	if (!(cfg->common_config.fadt_boot_arch & ACPI_FADT_8042))
 		fch_data->Misc.NoneSioKbcSupport = true;
 
