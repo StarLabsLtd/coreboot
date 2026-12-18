@@ -359,7 +359,6 @@ static void configure_ccx(SIL_CONTEXT *SilContext)
 	else
 		ccx_data->CcxInputBlock.AmdApicMode = 0xff;
 
-	ccx_data->CcxInputBlock.EnableAvx512 = 1;
 	ccx_data->CcxInputBlock.EnableSvmX2AVIC = true;
 	ccx_data->CcxInputBlock.EnableSvmAVIC = true;
 	ccx_data->CcxInputBlock.AmdCStateIoBaseAddress = ACPI_CSTATE_CONTROL;
