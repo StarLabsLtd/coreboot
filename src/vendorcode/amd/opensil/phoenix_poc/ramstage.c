@@ -281,11 +281,10 @@ static void configure_usb(SIL_CONTEXT *SilContext)
 		(fch_usb_data->Usb4Host[0].InitEnable ? BIT(2) : 0) |
 		(fch_usb_data->Usb4Host[1].InitEnable ? BIT(3) : 0);
 
-	if (cfg->usb_phy_custom)
-		fill_usb_oem_table(&usb_oem_platform_table, &cfg->usb_phy);
-	else
-		init_usb_oem_table_header(&usb_oem_platform_table);
+	if (!cfg->usb_phy_custom)
+		return;
 
+	fill_usb_oem_table(&usb_oem_platform_table, &cfg->usb_phy);
 	fch_usb_data->OemUsbConfigurationTable = (uint64_t)(uintptr_t)&usb_oem_platform_table;
 }
 
