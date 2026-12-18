@@ -1,7 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 
 #include <static.h>
-#include <amdblocks/ioapic.h>
 #include <device/device.h>
 #include <device/pci_def.h>
 #include <GFX/GfxClass-api.h>
@@ -137,8 +136,6 @@ static void nbio_params_config(SIL_CONTEXT *SilContext)
 	input->IommuMMIOAddressReservedEnable = true;   // Use MMIO address reserved from GNB
 
 	input->IoApicMMIOAddressReservedEnable = true;
-	input->IoApicIdPreDefineEn = true;
-	input->IoApicIdBase = GNB_IOAPIC_ID;
 
 	if (CONFIG(XAPIC_ONLY) || CONFIG(X2APIC_LATE_WORKAROUND))
 		input->AmdApicMode = 0x01;
