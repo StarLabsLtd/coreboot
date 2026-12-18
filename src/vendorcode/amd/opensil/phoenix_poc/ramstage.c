@@ -9,7 +9,6 @@
 #include <FCH/Tacoma/FchCore/FchUsb/FchUsbOemTc.h>
 #include <Tacoma/FchCore/FchUsb/FchUsbRegTc.h>
 #include <RcMgr/DfX/RcManager-api.h>
-#include <amdblocks/ioapic.h>
 #include <amdblocks/iomap.h>
 #include <amdblocks/reset.h>
 #include <bootstate.h>
@@ -319,9 +318,6 @@ static void configure_fch_acpi(SIL_CONTEXT *SilContext)
 	fch_data->FchBldCfg.CfgCpuControlBlkAddr = ACPI_CSTATE_CONTROL;
 	fch_data->FchBldCfg.CfgAcpiGpe0BlkAddr = ACPI_GPE0_BLK;
 	fch_data->FchBldCfg.CfgSmiCmdPortAddr = APM_CNT;
-
-	fch_data->CfgIoApicIdPreDefEnable = true;
-	fch_data->FchIoApicId = FCH_IOAPIC_ID;
 
 	// Keep 48MHz clock
 	fch_data->FchRunTime.Al2AhbLegacyUartIoEnable = 0;
