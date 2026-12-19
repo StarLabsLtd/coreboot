@@ -199,6 +199,7 @@ if HAVE_SMI_HANDLER
 
 config SMM_MODULE_STACK_SIZE
 	hex
+	default 0x2000 if ASS
 	default 0x800 if ARCH_RAMSTAGE_X86_64
 	default 0x400
 	help
