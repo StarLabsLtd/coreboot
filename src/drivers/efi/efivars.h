@@ -8,6 +8,8 @@
 
 #include <Uefi/UefiBaseType.h>
 
+extern const EFI_GUID efi_coreboot_nv_data_guid;
+
 /**
  * Initialize an erased EFI variable store.
  *
