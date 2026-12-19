@@ -724,6 +724,8 @@ struct mp_state {
 	bool do_smm;
 } mp_state;
 
+static bool smm_ready;
+
 static bool is_smm_enabled(void)
 {
 	return CONFIG(HAVE_SMI_HANDLER) && mp_state.do_smm;
@@ -1249,8 +1251,14 @@ enum cb_err mp_init_with_smm(struct bus *cpu_bus, const struct mp_ops *mp_ops)
 {
 	enum cb_err ret = do_mp_init_with_smm(cpu_bus, mp_ops);
 
+	smm_ready = ret == CB_SUCCESS && is_smm_enabled();
 	if (ret != CB_SUCCESS)
 		printk(BIOS_ERR, "MP initialization failure.\n");
 
 	return ret;
+}
+
+bool mp_smm_is_ready(void)
+{
+	return smm_ready;
 }
