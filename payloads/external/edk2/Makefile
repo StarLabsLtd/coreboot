@@ -255,6 +255,10 @@ endif
 ifeq ($(CONFIG_EDK2_LOAD_OPTION_ROMS),y)
 BUILD_STR += -D LOAD_OPTION_ROMS=TRUE
 endif
+# MERLIN_EC                     = FALSE
+ifeq ($(CONFIG_EC_STARLABS_MERLIN),y)
+BUILD_STR += -D MERLIN_EC=TRUE
+endif
 # NETWORK_IPXE                  = FALSE
 ifeq ($(CONFIG_EDK2_IPXE),y)
 BUILD_STR += -D NETWORK_IPXE=TRUE
