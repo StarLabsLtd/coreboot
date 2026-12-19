@@ -43,3 +43,10 @@ ass-store-fc-test-config := $(ass-config) CONFIG_SECURITY_FAIL_CLOSED=1
 ass-convert-test-srcs += tests/drivers/ass-convert.c $(ass-dir)/convert.c $(ass-srcs)
 ass-convert-test-cflags += $(ass-cflags)
 ass-convert-test-config += $(ass-config) CONFIG_ASS_CONVERT_EDK2_VS=1
+
+tests-y += ass-capsule-test
+ass-capsule-test-srcs += tests/drivers/ass-capsule.c tests/stubs/console.c
+ass-capsule-test-srcs += src/commonlib/region.c
+ass-capsule-test-srcs += $(ass-dir)/capsule.c
+ass-capsule-test-cflags += -I tests/drivers/ass/include -I $(ass-dir) \
+	$(ass-edk2-cflags)
