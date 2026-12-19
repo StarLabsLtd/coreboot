@@ -13,6 +13,7 @@
 #include <fmap_config.h>
 #include <smmstore.h>
 #include <string.h>
+#include <uuid.h>
 
 #include "ass_handoff.h"
 
@@ -23,6 +24,7 @@ static bool prepare_handoff(struct ass_handoff *handoff, uintptr_t address)
 	struct region store;
 	uintptr_t smram_base;
 	size_t smram_size;
+	uintptr_t ram_end = (uintptr_t)cbmem_top();
 
 	smm_region(&smram_base, &smram_size);
 	/* SMRR can only cover a naturally aligned power-of-two range. */
@@ -30,6 +32,11 @@ static bool prepare_handoff(struct ass_handoff *handoff, uintptr_t address)
 		printk(BIOS_ERR, "ASS: SMRR cannot cover SMRAM at 0x%lx, size 0x%zx\n",
 		       smram_base, smram_size);
 		return false;
+	}
+	if (ram_end <= 1 * MiB || ram_end > smram_base || ram_end > UINT32_MAX) {
+		printk(BIOS_ERR, "ASS: RAM ends at 0x%lx, not between 1 MiB and SMRAM\n",
+		       ram_end);
+		ram_end = 0;
 	}
 	if (fmap_locate_area("SMMSTORE", &store) ||
 	    region_sz(&store) != FMAP_SECTION_SMMSTORE_SIZE ||
@@ -43,7 +50,13 @@ static bool prepare_handoff(struct ass_handoff *handoff, uintptr_t address)
 		.mailbox = address,
 		.store_offset = region_offset(&store),
 		.store_size = region_sz(&store),
+		.capsule_ram_end = ram_end,
 	};
+#if CONFIG(DRIVERS_EFI_UPDATE_CAPSULES)
+	/* The GUID is only defined with DRIVERS_EFI_FW_INFO, which capsule updates need. */
+	if (parse_uuid(handoff->capsule_guid, CONFIG_DRIVERS_EFI_MAIN_FW_GUID))
+		handoff->capsule_ram_end = 0;
+#endif
 	return true;
 }
 

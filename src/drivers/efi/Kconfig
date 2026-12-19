@@ -53,6 +53,7 @@ config DRIVERS_EFI_MAIN_FW_LSV
 config DRIVERS_EFI_UPDATE_CAPSULES
 	bool "Include EFI update capsules driver"
 	depends on DRIVERS_EFI_VARIABLE_STORE && SMMSTORE && DRIVERS_EFI_FW_INFO
+	depends on !ASS || (!PSP_AB_RECOVERY && !VBOOT_SLOTS_RW_AB)
 	help
 	  Adds a driver that is able to parse CapsuleUpdateData* EFI variables
 	  to discover firmware updates and expose them for tianocore thorough
@@ -70,7 +71,7 @@ config DRIVERS_EFI_CAPSULE_ON_DISK_SUPPORT
 
 config DRIVERS_EFI_CAPSULE_ACCEPT_EMBEDDED_DRIVERS
 	bool "Allow embedded drivers in update capsules"
-	depends on PAYLOAD_EDK2 && DRIVERS_EFI_UPDATE_CAPSULES
+	depends on PAYLOAD_EDK2 && DRIVERS_EFI_UPDATE_CAPSULES && !ASS
 	help
 	  Allow the EDK2 payload's capsule processing to load embedded drivers
 	  from capsules (PcdCapsuleEmbeddedDriverSupport).

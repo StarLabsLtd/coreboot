@@ -711,6 +711,8 @@ void efi_parse_capsules(void)
 		set_boot_mode(LB_BOOT_MODE_FLASH_UPDATE);
 		return;
 	}
+	if (CONFIG(ASS))
+		return;
 
 	struct region_device rdev;
 	if (smmstore_lookup_region(&rdev)) {
@@ -841,9 +843,11 @@ BOOT_STATE_INIT_ENTRY(BS_DEV_INIT, BS_ON_EXIT, parse_capsules, NULL);
 
 static void enable_capsule_smi(void *unused)
 {
-	uint32_t ret;
+	if (CONFIG(ASS))
+		return;
+
 	const bool supported = get_boot_mode() == LB_BOOT_MODE_FLASH_UPDATE;
-	ret = call_smm(APM_CNT_SMMSTORE, SMMSTORE_CMD_USE_FULL_FLASH,
+	uint32_t ret = call_smm(APM_CNT_SMMSTORE, SMMSTORE_CMD_USE_FULL_FLASH,
 		       (void *)(uintptr_t)supported);
 
 	printk(BIOS_INFO, "%sabled capsule update SMI handler\n",
@@ -854,6 +858,9 @@ BOOT_STATE_INIT_ENTRY(BS_PAYLOAD_BOOT, BS_ON_ENTRY, enable_capsule_smi, NULL);
 
 static void revoke_full_flash_on_resume(void *unused)
 {
+	if (CONFIG(ASS))
+		return;
+
 	if (call_smm(APM_CNT_SMMSTORE, SMMSTORE_CMD_USE_FULL_FLASH, NULL) !=
 	    SMMSTORE_RET_SUCCESS)
 		die("Failed to revoke full-flash access on S3 resume\n");

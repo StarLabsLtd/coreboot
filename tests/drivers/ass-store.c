@@ -364,7 +364,7 @@ static uint32_t dispatch(struct ass_policy_list *policy, uint32_t command, const
 	mailbox->size = size;
 	memcpy(mailbox->data, params, params_size);
 	memcpy(mailbox->data + params_size, name, name_size);
-	return ass_dispatch(&owner, policy, mailbox, copy);
+	return ass_dispatch(&owner, policy, NULL, mailbox, copy);
 }
 
 /* The operating system may neither change nor delete the default Secure Boot keys. */
@@ -536,7 +536,7 @@ static void hostile_mailbox(void **unused)
 	for (unsigned int i = 0; i < 20000; i++) {
 		for (size_t j = 0; j < 16; j++)
 			((uint32_t *)memory)[j] = random32() >> random32() % 32;
-		ass_dispatch(&owner, &policy, mailbox, workspace.banks[0]);
+		ass_dispatch(&owner, &policy, NULL, mailbox, workspace.banks[0]);
 	}
 }
 

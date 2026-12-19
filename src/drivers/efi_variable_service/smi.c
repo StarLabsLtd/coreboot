@@ -17,6 +17,7 @@
 
 #include "ass_owner.h"
 #include "ass_handoff.h"
+#include "ass_capsule.h"
 
 enum service_state { SERVICE_NOT_INITIALIZED, SERVICE_READY, SERVICE_FAILED };
 
@@ -27,6 +28,7 @@ static struct ass_handoff *handoff;
 struct ass_state {
 	struct ass_owner owner;
 	struct ass_policy_list policy;
+	struct ass_capsule_transaction capsule;
 	/* SMRAM copy of the request, the only one that is used */
 	_Alignas(16) uint8_t message[ASS_MAILBOX_SIZE];
 };
@@ -35,6 +37,48 @@ static_assert(ASS_HANDOFF_SIZE + sizeof(struct ass_state) <=
 	       CONFIG_SMM_ASS_SMRAM_SIZE, "ASS state does not fit in its SMRAM");
 
 static struct ass_state *ass;
+static struct ass_capsule_service capsule_service;
+
+#if CONFIG(DRIVERS_EFI_UPDATE_CAPSULES)
+uint32_t ass_capsule_write(uint32_t offset, const struct ass_capsule_range *ranges,
+	uint32_t count, uint8_t *image, bool check_only)
+{
+	static_assert(FMAP_SECTION_SMMSTORE_START % ASS_CAPSULE_BLOCK_SIZE == 0 &&
+		       FMAP_SECTION_SMMSTORE_SIZE % ASS_CAPSULE_BLOCK_SIZE == 0,
+		       "Authenticated variable store must occupy whole capsule erase blocks");
+	/* Neither a signed BIOS fallback nor a public command may replace live variables. */
+	if (offset >= FMAP_SECTION_SMMSTORE_START &&
+	    offset < FMAP_SECTION_SMMSTORE_START + FMAP_SECTION_SMMSTORE_SIZE)
+		return ASS_STATUS_SUCCESS;
+	if (!ass_soc_flash_allowed())
+		return ASS_STATUS_DEVICE_ERROR;
+	const struct region block = region_create(offset, ASS_CAPSULE_BLOCK_SIZE);
+	const bool protected = ass_soc_range_write_protected(&block);
+	const struct region_device *flash = boot_device_rw();
+
+	if (protected)
+		return ass_capsule_program_block(flash, offset, ranges, count, image,
+				ass->owner.capsule_blocks[1], false) == CB_SUCCESS ?
+			ASS_STATUS_SUCCESS : ASS_STATUS_DEVICE_ERROR;
+	if (check_only) {
+		uint8_t last;
+
+		/* The board may map only part of the flash, in whole blocks. */
+		return rdev_readat(flash, &last, region_last(&block), 1) == 1 ?
+			ASS_STATUS_SUCCESS : ASS_STATUS_DEVICE_ERROR;
+	}
+	struct ass_spi_window window;
+
+	if (!ass_soc_spi_begin(&window))
+		return ASS_STATUS_DEVICE_ERROR;
+	const enum cb_err ret = ass_capsule_program_block(flash, offset, ranges, count, image,
+		ass->owner.capsule_blocks[1], true);
+	/* Programming has not succeeded if write protection stayed open. */
+	if (!ass_soc_spi_end(&window))
+		return ASS_STATUS_DEVICE_ERROR;
+	return ret == CB_SUCCESS ? ASS_STATUS_SUCCESS : ASS_STATUS_DEVICE_ERROR;
+}
+#endif
 
 static bool store_allowed(const struct region_device *rdev, size_t offset, size_t size)
 {
@@ -145,6 +189,17 @@ enum cb_err ass_finalize(void)
 		       status);
 		return CB_ERR;
 	}
+#if CONFIG(DRIVERS_EFI_UPDATE_CAPSULES)
+	/* The operating system runs after S3, so it gets no capsule service. */
+	if (!resume) {
+		capsule_service = (struct ass_capsule_service) {
+			.transaction = &ass->capsule, .image = ass->owner.capsule_blocks[0],
+			.platform = ass_smm_capsule_platform(handoff),
+		};
+		if (!capsule_service.platform)
+			printk(BIOS_WARNING, "ASS: capsule service unavailable\n");
+	}
+#endif
 	current_state = SERVICE_READY;
 	handoff->owner_started = true;
 	return CB_SUCCESS;
@@ -161,7 +216,8 @@ uint32_t ass_communicate(void)
 	smm_get_ass_mailbox(&mailbox, &size);
 
 	const uint32_t status = ass_dispatch(&ass->owner, &ass->policy,
-		(void *)mailbox, ass->message);
+		capsule_service.platform ? &capsule_service : NULL, (void *)mailbox,
+		ass->message);
 
 	/* A request that left the write window open has not completed. */
 	return ass_soc_request_allowed() ? status : ASS_STATUS_DEVICE_ERROR;
