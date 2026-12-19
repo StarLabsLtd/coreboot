@@ -31,7 +31,7 @@ ass-srcs := src/drivers/efi/efivars.c src/commonlib/region.c tests/stubs/console
 	$(addprefix $(ass-dir)/,$(addsuffix .c, \
 	banks keys names owner policy signature store store_prepare variables))
 
-tests-y += ass-store-test ass-store-fc-test
+tests-y += ass-store-test ass-store-fc-test ass-convert-test
 ass-store-test-srcs += tests/drivers/ass-store.c $(ass-srcs)
 ass-store-test-cflags += $(ass-cflags)
 ass-store-test-config += $(ass-config)
@@ -39,3 +39,7 @@ ass-store-test-config += $(ass-config)
 ass-store-fc-test-srcs := $(ass-store-test-srcs)
 ass-store-fc-test-cflags := $(ass-cflags)
 ass-store-fc-test-config := $(ass-config) CONFIG_SECURITY_FAIL_CLOSED=1
+
+ass-convert-test-srcs += tests/drivers/ass-convert.c $(ass-dir)/convert.c $(ass-srcs)
+ass-convert-test-cflags += $(ass-cflags)
+ass-convert-test-config += $(ass-config) CONFIG_ASS_CONVERT_EDK2_VS=1
