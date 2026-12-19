@@ -21,4 +21,7 @@ smm-y += signature.c
 smm-y += smi.c
 smm-y += store.c
 smm-y += variables.c
+ifneq ($(CONFIG_SOC_INTEL_COMMON_BLOCK_SMM),y)
+smm-y += plain_flash.c
+endif
 endif

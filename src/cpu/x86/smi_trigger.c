@@ -46,7 +46,7 @@ enum cb_err apm_control(u8 cmd)
 
 	/* Now raise the SMI. */
 	u32 ret = call_smm(cmd, 0, NULL);
-	if (CONFIG(SOC_INTEL_COMMON_BLOCK_SMM) &&
+	if ((CONFIG(SOC_INTEL_COMMON_BLOCK_SMM) || CONFIG(ASS)) &&
 	    cmd == APM_CNT_FINALIZE && ret) {
 		printk(BIOS_ERR, "APMC command 0x%02x failed.\n", cmd);
 		if (CONFIG(SECURITY_FAIL_CLOSED))
