@@ -14,6 +14,7 @@ ramstage-y += store_prepare.c
 smm-y += banks.c
 smm-y += keys.c
 smm-y += names.c
+smm-y += policy.c
 smm-y += signature.c
 smm-y += store.c
 endif
