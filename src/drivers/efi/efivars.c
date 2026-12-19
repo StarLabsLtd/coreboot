@@ -699,6 +699,8 @@ static enum cb_err walk_variables(struct region_device *rdev,
 
 	do {
 		const size_t offset = cursor.offset;
+		/* A write cut short after the match doesn't change the match */
+		const bool lookup_done = stopped && check == CHECK_UNUSED_NEXT_HEADER;
 		struct region_device current;
 		struct efi_record record;
 		enum efi_record_status status = efi_record_read(&cursor, &record);
@@ -709,14 +711,19 @@ static enum cb_err walk_variables(struct region_device *rdev,
 		if (status == EFI_RECORD_NO_HEADER) {
 			enum cb_err ret = check_unused_space(&current, header_size, check);
 
+			if (ret == CB_EFI_VS_CORRUPTED_INVALID && lookup_done)
+				break;
 			if (ret != CB_SUCCESS)
 				return ret;
 			if (!stopped)
 				selected = current;
 			break;
 		}
-		if (status != EFI_RECORD_OK)
+		if (status != EFI_RECORD_OK) {
+			if (lookup_done)
+				break;
 			return CB_EFI_VS_CORRUPTED_INVALID;
+		}
 
 		VARIABLE_HEADER hdr = {
 			.State = record.state, .Attributes = record.attributes,
