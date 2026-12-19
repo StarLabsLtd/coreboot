@@ -838,18 +838,6 @@ static enum cb_err write_state(const struct region_device *rdev, size_t record, 
 			       sizeof(state));
 }
 
-/* One variable to write. The name is UTF-16 and name_size counts the terminator */
-struct efi_new_record {
-	const void *guid;
-	const void *name;
-	const void *data;
-	uint32_t name_size;
-	uint32_t data_size;
-	uint32_t attributes;
-};
-
-#define EFI_NO_RECORD SIZE_MAX
-
 static enum cb_err append_record(const struct region_device *rdev, bool auth_format,
 				 size_t offset, const struct efi_new_record *new)
 {
@@ -857,7 +845,7 @@ static enum cb_err append_record(const struct region_device *rdev, bool auth_for
 	uint8_t header[sizeof(AUTHENTICATED_VARIABLE_HEADER)];
 
 	efi_record_format_header(header, auth_format, new->attributes, new->name_size,
-				 new->data_size, new->guid, NULL);
+				 new->data_size, new->guid, new->timestamp);
 	if (efi_region_write(rdev, offset, header, header_size) != CB_SUCCESS ||
 	    write_state(rdev, offset, VAR_HEADER_VALID_ONLY) != CB_SUCCESS ||
 	    efi_region_write(rdev, offset + header_size, new->name,
@@ -869,26 +857,27 @@ static enum cb_err append_record(const struct region_device *rdev, bool auth_for
 }
 
 /* Until the new record is complete, a reader still finds the old one. */
-static enum cb_err efi_record_replace(const struct region_device *rdev, bool auth_format,
+enum cb_err efi_record_replace(const struct region_device *rdev, bool auth_format,
 			       size_t old, size_t end, const struct efi_new_record *new)
 {
 	const uint8_t transition = VAR_IN_DELETED_TRANSITION & VAR_ADDED;
 	enum cb_err ret;
 	size_t size;
 
-	if (!efi_variable_record_bounds(record_header_size(auth_format),
-					new->name_size, new->data_size, &size) ||
-	    end > region_device_sz(rdev) || size > region_device_sz(rdev) - end)
+	if (new && (!efi_variable_record_bounds(record_header_size(auth_format),
+						new->name_size, new->data_size, &size) ||
+		    end > region_device_sz(rdev) || size > region_device_sz(rdev) - end))
 		return CB_EFI_STORE_FULL;
 	if (old != EFI_NO_RECORD) {
 		ret = write_state(rdev, old, transition);
 		if (ret != CB_SUCCESS)
 			return ret;
 	}
-	ret = append_record(rdev, auth_format, end, new);
-	if (ret != CB_SUCCESS)
-		return ret;
-
+	if (new) {
+		ret = append_record(rdev, auth_format, end, new);
+		if (ret != CB_SUCCESS)
+			return ret;
+	}
 	return old == EFI_NO_RECORD ? CB_SUCCESS :
 		write_state(rdev, old, VAR_DELETED & transition);
 }
