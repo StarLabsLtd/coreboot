@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 
+#include <commonlib/endian.h>
 #include <stdint.h>
 #include <string.h>
 #include <console/console.h>
@@ -567,6 +568,84 @@ static bool variable_state_is_valid(uint8_t state)
 		state == (VAR_DELETED & VAR_IN_DELETED_TRANSITION & VAR_ADDED);
 }
 
+static size_t record_header_size(bool authenticated)
+{
+	return authenticated ? sizeof(AUTHENTICATED_VARIABLE_HEADER) : sizeof(VARIABLE_HEADER);
+}
+
+static size_t record_fields(bool authenticated)
+{
+	return authenticated ? offsetof(AUTHENTICATED_VARIABLE_HEADER, NameSize) :
+		offsetof(VARIABLE_HEADER, NameSize);
+}
+
+/* EFI variable records have no internal padding and end on a four-byte boundary. */
+static bool efi_variable_record_bounds(size_t header, size_t name, size_t data,
+	size_t *length)
+{
+	size_t end;
+
+	if (__builtin_add_overflow(header, name, &end) ||
+	    __builtin_add_overflow(end, data, &end) ||
+	    __builtin_add_overflow(end, 3, &end))
+		return false;
+	*length = end & ~(size_t)3;
+	return true;
+}
+
+struct efi_record_cursor {
+	const struct region_device *region;
+	size_t size;
+	size_t offset;
+	bool authenticated;
+};
+
+enum efi_record_status {
+	EFI_RECORD_OK,
+	EFI_RECORD_NO_HEADER,
+	EFI_RECORD_BAD_BOUNDS,
+	EFI_RECORD_CORRUPT,
+	EFI_RECORD_IO_ERROR,
+};
+
+struct efi_record {
+	size_t size;
+	uint32_t name_size;
+	uint32_t data_size;
+	uint32_t attributes;
+	uint8_t guid[16];
+	uint8_t state;
+};
+
+static enum efi_record_status efi_record_read(struct efi_record_cursor *cursor,
+	struct efi_record *record)
+{
+	const bool authenticated = cursor->authenticated;
+	const size_t header = record_header_size(authenticated);
+	const size_t fields = record_fields(authenticated);
+	uint8_t buffer[sizeof(AUTHENTICATED_VARIABLE_HEADER)];
+
+	if (cursor->offset > cursor->size || header > cursor->size - cursor->offset)
+		return EFI_RECORD_NO_HEADER;
+	if (rdev_readat(cursor->region, buffer, cursor->offset, header) != header)
+		return EFI_RECORD_IO_ERROR;
+	if (read_le16(buffer) != VARIABLE_DATA)
+		return EFI_RECORD_NO_HEADER;
+	*record = (struct efi_record) {
+		.state = buffer[2], .attributes = read_le32(buffer + 4),
+		.name_size = read_le32(buffer + fields),
+		.data_size = read_le32(buffer + fields + 4),
+	};
+	memcpy(record->guid, buffer + fields + 8, sizeof(record->guid));
+	if (record->name_size < sizeof(CHAR16) || record->name_size % sizeof(CHAR16) ||
+	    !efi_variable_record_bounds(header, record->name_size, record->data_size,
+					&record->size) ||
+	    record->size > cursor->size - cursor->offset)
+		return EFI_RECORD_BAD_BOUNDS;
+	cursor->offset += record->size;
+	return variable_state_is_valid(buffer[2]) ? EFI_RECORD_OK : EFI_RECORD_CORRUPT;
+}
+
 /*
  * How much of the unused space after the last record to check. A lookup only
  * needs to know that no partially written record follows, like the EDK2
@@ -606,107 +685,83 @@ static enum cb_err walk_variables(struct region_device *rdev,
 				  void *walker_arg, bool *full,
 				  enum unused_space_check check)
 {
-	AUTHENTICATED_VARIABLE_HEADER auth_hdr;
-	size_t header_size, var_size;
-	VARIABLE_HEADER hdr;
-	CHAR16 terminator;
-	bool stop;
-	bool walker_stopped = false;
-	bool walker_done = false;
-	enum cb_err ret;
-	enum cb_err walker_ret = CB_EFI_OPTION_NOT_FOUND;
-	struct region_device stopped_rdev;
+	struct efi_record_cursor cursor = {
+		.region = rdev, .size = region_device_sz(rdev),
+		.authenticated = auth_format,
+	};
+	const size_t header_size = record_header_size(auth_format);
+	bool stopped = false, found_added = false;
+	enum cb_err result = CB_EFI_OPTION_NOT_FOUND;
+	struct region_device selected;
 
 	if (full)
 		*full = false;
 
-	if (auth_format)
-		header_size = sizeof(AUTHENTICATED_VARIABLE_HEADER);
-	else
-		header_size = sizeof(VARIABLE_HEADER);
-
 	do {
-		if (region_device_sz(rdev) < header_size) {
-			ret = check_unused_space(rdev, header_size, check);
-			if (ret != CB_SUCCESS)
-				return ret;
-			if (walker_stopped)
-				*rdev = stopped_rdev;
-			return walker_ret;
-		}
-		if (auth_format) {
-			if (rdev_readat(rdev, &auth_hdr, 0, sizeof(auth_hdr))
-					!= sizeof(auth_hdr))
-				return CB_EFI_ACCESS_ERROR;
-			hdr.Reserved = auth_hdr.Reserved;
-			hdr.StartId = auth_hdr.StartId;
-			hdr.State = auth_hdr.State;
-			hdr.Attributes = auth_hdr.Attributes;
-			hdr.NameSize = auth_hdr.NameSize;
-			hdr.DataSize = auth_hdr.DataSize;
-			memcpy(&hdr.VendorGuid, &auth_hdr.VendorGuid, sizeof(hdr.VendorGuid));
-		} else if (rdev_readat(rdev, &hdr, 0, sizeof(hdr)) != sizeof(hdr)) {
+		const size_t offset = cursor.offset;
+		struct region_device current;
+		struct efi_record record;
+		enum efi_record_status status = efi_record_read(&cursor, &record);
+
+		if (status == EFI_RECORD_IO_ERROR ||
+		    rdev_chain(&current, rdev, offset, cursor.size - offset))
 			return CB_EFI_ACCESS_ERROR;
-		}
-		if (hdr.StartId != VARIABLE_DATA) {
-			ret = check_unused_space(rdev, header_size, check);
+		if (status == EFI_RECORD_NO_HEADER) {
+			enum cb_err ret = check_unused_space(&current, header_size, check);
+
 			if (ret != CB_SUCCESS)
 				return ret;
-			if (walker_stopped)
-				*rdev = stopped_rdev;
-			return walker_ret;
+			if (!stopped)
+				selected = current;
+			break;
 		}
-		if (!variable_state_is_valid(hdr.State))
+		if (status != EFI_RECORD_OK)
 			return CB_EFI_VS_CORRUPTED_INVALID;
+
+		VARIABLE_HEADER hdr = {
+			.State = record.state, .Attributes = record.attributes,
+			.NameSize = record.name_size, .DataSize = record.data_size,
+		};
+		memcpy(&hdr.VendorGuid, record.guid, sizeof(hdr.VendorGuid));
 
 		printk(BIOS_SPEW, "Found variable with state %02x and ", hdr.State);
 		print_guid(BIOS_SPEW, &hdr.VendorGuid);
 		printk(BIOS_SPEW, "\n");
 
-		if (hdr.NameSize > SIZE_MAX - header_size)
-			return CB_EFI_VS_CORRUPTED_INVALID;
-		var_size = header_size + hdr.NameSize;
-		if (hdr.DataSize > SIZE_MAX - var_size)
-			return CB_EFI_VS_CORRUPTED_INVALID;
-		var_size += hdr.DataSize;
-		if (var_size > SIZE_MAX - (HEADER_ALIGNMENT - 1))
-			return CB_EFI_VS_CORRUPTED_INVALID;
-		var_size = ALIGN_UP(var_size, HEADER_ALIGNMENT);
-		if (!var_size || var_size > region_device_sz(rdev))
-			return CB_EFI_VS_CORRUPTED_INVALID;
-		if (hdr.NameSize < sizeof(terminator) || hdr.NameSize % sizeof(terminator))
-			return CB_EFI_VS_CORRUPTED_INVALID;
 		/* The header is written before its state, name and data. */
 		if (hdr.State != UINT8_MAX && hdr.State != VAR_HEADER_VALID_ONLY) {
-			if (rdev_readat(rdev, &terminator, header_size + hdr.NameSize -
-					 sizeof(terminator), sizeof(terminator)) != sizeof(terminator))
+			CHAR16 terminator;
+			if (rdev_readat(&current, &terminator, header_size + hdr.NameSize -
+			    sizeof(terminator), sizeof(terminator)) != sizeof(terminator))
 				return CB_EFI_ACCESS_ERROR;
 			if (terminator)
 				return CB_EFI_VS_CORRUPTED_INVALID;
 
-			if (!walker_done) {
-				stop = false;
-				ret = walker(rdev, &hdr, header_size, walker_arg, &stop);
+			if (!found_added) {
+				bool stop = false;
+				enum cb_err ret =
+					walker(&current, &hdr, header_size, walker_arg, &stop);
+
 				if (ret != CB_SUCCESS && !stop)
 					return ret;
 				if (stop) {
-					stopped_rdev = *rdev;
-					walker_stopped = true;
-					walker_ret = ret;
-					walker_done = hdr.State == VAR_ADDED;
+					selected = current;
+					stopped = true;
+					result = ret;
+					found_added = hdr.State == VAR_ADDED;
 				}
 			}
 		}
-		if (var_size == region_device_sz(rdev)) {
+		if (cursor.offset == cursor.size) {
 			if (full)
 				*full = true;
-			if (walker_stopped)
-				*rdev = stopped_rdev;
-			return walker_ret;
+			if (!stopped)
+				selected = current;
+			break;
 		}
-		if (rdev_chain(rdev, rdev, var_size, region_device_sz(rdev) - var_size))
-			return CB_EFI_ACCESS_ERROR;
 	} while (true);
+	*rdev = selected;
+	return result;
 }
 
 static enum cb_err efi_fv_init(struct region_device *rdev, bool *auth_format)
