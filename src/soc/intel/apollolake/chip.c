@@ -5,6 +5,7 @@
 #include <bootstate.h>
 #include <console/console.h>
 #include <cpu/x86/mp.h>
+#include <cpu/x86/smm.h>
 #include <device/mmio.h>
 #include <device/device.h>
 #include <device/pci.h>
@@ -936,3 +937,13 @@ void soc_load_logo_by_fsp(FSPS_UPD *supd)
 }
 
 BOOT_STATE_INIT_ENTRY(BS_PRE_DEVICE, BS_ON_ENTRY, spi_flash_init_cb, NULL);
+
+/* ASS starts when SMM is finalized. */
+static void finalize_smm(void *unused)
+{
+	if (CONFIG(ASS))
+		apm_control(APM_CNT_FINALIZE);
+}
+
+BOOT_STATE_INIT_ENTRY(BS_OS_RESUME, BS_ON_ENTRY, finalize_smm, NULL);
+BOOT_STATE_INIT_ENTRY(BS_PAYLOAD_LOAD, BS_ON_EXIT, finalize_smm, NULL);

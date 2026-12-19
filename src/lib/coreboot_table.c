@@ -26,6 +26,7 @@
 #include <inttypes.h>
 #include <spi_flash.h>
 #include <smmstore.h>
+#include <efi_variable_service.h>
 #include <types.h>
 #include <version.h>
 
@@ -635,8 +636,9 @@ static uintptr_t write_coreboot_table(uintptr_t rom_table_end)
 
 	add_cbmem_pointers(head);
 
-	/* SMMSTORE */
-	if (CONFIG(SMMSTORE) && !CONFIG(ASS))
+	if (CONFIG(ASS))
+		lb_efi_variable_service(head);
+	else if (CONFIG(SMMSTORE))
 		lb_smmstorev2(head);
 
 	/* Non-PCI SDHCI controller list for payloads */

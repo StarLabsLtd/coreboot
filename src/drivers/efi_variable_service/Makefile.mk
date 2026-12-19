@@ -6,6 +6,7 @@ romstage-y += banks.c
 
 # Ramstage prepares the store.
 ramstage-y += banks.c
+ramstage-y += handoff.c
 ramstage-y += names.c
 ramstage-y += store.c
 ramstage-y += store_prepare.c
@@ -17,6 +18,7 @@ smm-y += names.c
 smm-y += owner.c
 smm-y += policy.c
 smm-y += signature.c
+smm-y += smi.c
 smm-y += store.c
 smm-y += variables.c
 endif
