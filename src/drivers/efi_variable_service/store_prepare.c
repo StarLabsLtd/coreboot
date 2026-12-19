@@ -39,6 +39,14 @@ static enum cb_err create_store(struct ass_workspace *ws)
 {
 	enum cb_err ret;
 
+	if (CONFIG(ASS_CONVERT_EDK2_VS)) {
+		ret = ass_convert(ws);
+		/* The EDK2 store lies in bank 0 and stays valid until bank 1 is. */
+		if (ret == CB_SUCCESS)
+			return ass_bank_write(ws->region, 1, 1, ws->next.bytes, &ws->bank);
+		if (ret != CB_EFI_FVH_INVALID)
+			return ret;
+	}
 	ret = ass_bank_format_blank(ws->region, &ws->bank);
 	if (ret != CB_EFI_FVH_INVALID || CONFIG(SECURITY_FAIL_CLOSED))
 		return ret;

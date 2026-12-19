@@ -24,3 +24,19 @@ config ASS
 	  ASS does not set the platform's BIOS write protection. The
 	  operating system is kept from writing the store directly only
 	  while that protection is on.
+
+config ASS_CONVERT_EDK2_VS
+	bool "Convert EDK2 variable stores"
+	depends on ASS
+	default y
+	help
+	  ASS divides SMMSTORE into two banks and keeps its variable store in
+	  one of them. EDK2 lays the region out differently. With this option,
+	  a store that EDK2 wrote is converted on the first boot and keeps its
+	  variables. One that does not fit in the bank is dropped and logged.
+	  SMMSTORE must be a multiple of 128 KiB.
+
+	  Without this option, ASS erases such a store on that boot and starts
+	  an empty one, or refuses it with SECURITY_FAIL_CLOSED. Erasing it
+	  loses every variable, including the Secure Boot keys and the boot
+	  order.

@@ -10,6 +10,7 @@ ramstage-y += handoff.c
 ramstage-y += names.c
 ramstage-y += store.c
 ramstage-y += store_prepare.c
+ramstage-$(CONFIG_ASS_CONVERT_EDK2_VS) += convert.c
 
 # SMM serves it.
 smm-y += banks.c

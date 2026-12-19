@@ -102,6 +102,7 @@ enum efi_record_status {
 };
 
 struct efi_record {
+	size_t header_size;
 	size_t size;
 	uint32_t name_size;
 	uint32_t data_size;
