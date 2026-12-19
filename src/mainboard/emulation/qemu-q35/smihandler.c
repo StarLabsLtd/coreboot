@@ -1,9 +1,11 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 
+#include <boot_device.h>
 #include <cpu/amd/amd64_save_state.h>
 #include <cpu/x86/legacy_save_state.h>
 #include <cpu/x86/save_state.h>
 #include <cpu/x86/smm.h>
+#include <efi_variable_service.h>
 #include <elog.h>
 #include <smmstore.h>
 #include <southbridge/intel/common/pmbase.h>
@@ -282,6 +284,21 @@ static void mainboard_smi_store(void)
 	set_save_state_reg(RAX, node, &ret, sizeof(ret));
 }
 
+static void mainboard_smi_ass(u8 cmd)
+{
+	const int node = get_apmc_node(cmd);
+	u32 ret;
+
+	if (cmd == APM_CNT_FINALIZE) {
+		boot_device_init();
+		ret = ass_finalize() != CB_SUCCESS;
+	} else {
+		ret = ass_communicate();
+	}
+	if (node >= 0)
+		set_save_state_reg(RAX, node, &ret, sizeof(ret));
+}
+
 static int mainboard_finalized = 0;
 
 void cpu_smi_handler(void)
@@ -304,6 +321,12 @@ void cpu_smi_handler(void)
 
 		southbridge_finalize_all();
 		mainboard_finalized = 1;
+		if (CONFIG(ASS))
+			mainboard_smi_ass(reg8);
+		break;
+	case APM_CNT_EFI_VARIABLE_SERVICE:
+		if (CONFIG(ASS))
+			mainboard_smi_ass(reg8);
 		break;
 	case APM_CNT_ELOG_GSMI:
 		if (CONFIG(ELOG_GSMI))

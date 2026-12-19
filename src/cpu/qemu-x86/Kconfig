@@ -35,6 +35,7 @@ endchoice
 config SMM_TSEG_SIZE
 	hex
 	depends on SMM_TSEG
+	default 0x800000 if ASS
 	default 0x100000
 
 config MAX_CPUS

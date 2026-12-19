@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 
+#include <bootstate.h>
 #include <device/device.h>
 #include <device/pci.h>
 #include <device/pci_ops.h>
@@ -69,3 +70,12 @@ struct device_operations nb_operations = {
 	.enable_resources = pci_dev_enable_resources,
 	.init             = qemu_nb_init,
 };
+
+static void start_ass(void *unused)
+{
+	if (CONFIG(ASS))
+		apm_control(APM_CNT_FINALIZE);
+}
+
+BOOT_STATE_INIT_ENTRY(BS_OS_RESUME, BS_ON_ENTRY, start_ass, NULL);
+BOOT_STATE_INIT_ENTRY(BS_PAYLOAD_LOAD, BS_ON_EXIT, start_ass, NULL);

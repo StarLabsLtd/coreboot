@@ -3,8 +3,8 @@
 /*
  * The platform hooks for flash that SMM can always write. With AMD ROM Armor, only the
  * PSP writes the flash, and it takes commands only from SMM. Without it, SMM uses the SPI
- * controller at the address that it read before the payload ran. There is no write window
- * to open and no SPI controller address to seal.
+ * controller at the address that it read before the payload ran. QEMU has no protection
+ * at all. None has a write window to open or an SPI controller address to seal.
  */
 
 #include <boot_device.h>
