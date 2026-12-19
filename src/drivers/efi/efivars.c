@@ -45,12 +45,11 @@ struct efi_fv_initial_image {
 	VARIABLE_STORE_HEADER store;
 };
 
-static enum cb_err region_can_complete_initialization(
-	const struct region_device *rdev, const struct efi_fv_initial_image *image,
-	size_t image_size)
+enum cb_err efi_region_can_complete(const struct region_device *rdev, const void *image,
+				    size_t image_size)
 {
 	uint8_t buf[64];
-	const uint8_t *expected = (const uint8_t *)image;
+	const uint8_t *expected = image;
 	const uint8_t *mapping;
 	size_t offset = 0;
 	enum cb_err ret = CB_SUCCESS;
@@ -154,6 +153,47 @@ static enum cb_err region_is_erased(const struct region_device *rdev, size_t siz
 	return CB_SUCCESS;
 }
 
+static void format_headers(struct efi_fv_initial_image *image, size_t region_size,
+			   size_t block_size, size_t variable_store_size)
+{
+	uint16_t checksum = 0;
+
+	memset(image, 0, sizeof(*image));
+	image->volume.fv.FileSystemGuid = EfiSystemNvDataFvGuid;
+	image->volume.fv.FvLength = region_size;
+	image->volume.fv.Signature = EFI_FVH_SIGNATURE;
+	image->volume.fv.Attributes = EFI_FVB2_READ_ENABLED_CAP | EFI_FVB2_READ_STATUS |
+		EFI_FVB2_WRITE_ENABLED_CAP | EFI_FVB2_WRITE_STATUS |
+		EFI_FVB2_STICKY_WRITE | EFI_FVB2_MEMORY_MAPPED | EFI_FVB2_ERASE_POLARITY;
+	image->volume.fv.HeaderLength = sizeof(image->volume);
+	image->volume.fv.Revision = EFI_FVH_REVISION;
+	image->volume.fv.BlockMap[0].NumBlocks = region_size / block_size;
+	image->volume.fv.BlockMap[0].Length = block_size;
+
+	for (size_t i = 0; i < sizeof(image->volume) / sizeof(uint16_t); i++)
+		checksum += ((const uint16_t *)&image->volume)[i];
+	image->volume.fv.Checksum = -checksum;
+
+	image->store.Signature = EfiAuthenticatedVariableGuid;
+	image->store.Size = variable_store_size;
+	image->store.Format = VARIABLE_STORE_FORMATTED;
+	image->store.State = VARIABLE_STORE_HEALTHY;
+}
+
+void efi_fv_format_bank(void *header, size_t size, size_t block_size, uint32_t counter,
+			bool complete)
+{
+	struct efi_fv_initial_image image;
+
+	_Static_assert(offsetof(struct efi_fv_initial_image, store) + sizeof(image.store) ==
+		       EFI_FV_PREFIX_SIZE, "EFI FV prefix size");
+	format_headers(&image, size, block_size, size - sizeof(image.volume));
+	image.store.Reserved1 = counter;
+	if (!complete)
+		image.store.State = UINT8_MAX;
+	memcpy(header, &image, EFI_FV_PREFIX_SIZE);
+}
+
 enum cb_err efi_fv_initialize(const struct region_device *rdev, size_t block_size)
 {
 	struct efi_fv_initial_image image;
@@ -161,7 +201,6 @@ enum cb_err efi_fv_initialize(const struct region_device *rdev, size_t block_siz
 	size_t variable_store_size;
 	size_t number_of_blocks;
 	const size_t image_size = sizeof(image.volume) + sizeof(image.store);
-	uint16_t checksum = 0;
 	enum cb_err ret;
 
 	if (!block_size || block_size > UINT32_MAX || region_size % block_size)
@@ -178,28 +217,9 @@ enum cb_err efi_fv_initialize(const struct region_device *rdev, size_t block_siz
 	if (variable_store_size > UINT32_MAX)
 		return CB_ERR_ARG;
 
-	memset(&image, 0, sizeof(image));
-	image.volume.fv.FileSystemGuid = EfiSystemNvDataFvGuid;
-	image.volume.fv.FvLength = region_size;
-	image.volume.fv.Signature = EFI_FVH_SIGNATURE;
-	image.volume.fv.Attributes = EFI_FVB2_READ_ENABLED_CAP | EFI_FVB2_READ_STATUS |
-		EFI_FVB2_WRITE_ENABLED_CAP | EFI_FVB2_WRITE_STATUS |
-		EFI_FVB2_STICKY_WRITE | EFI_FVB2_MEMORY_MAPPED | EFI_FVB2_ERASE_POLARITY;
-	image.volume.fv.HeaderLength = sizeof(image.volume);
-	image.volume.fv.Revision = EFI_FVH_REVISION;
-	image.volume.fv.BlockMap[0].NumBlocks = number_of_blocks;
-	image.volume.fv.BlockMap[0].Length = block_size;
+	format_headers(&image, region_size, block_size, variable_store_size);
 
-	for (size_t i = 0; i < sizeof(image.volume) / sizeof(uint16_t); i++)
-		checksum += ((const uint16_t *)&image.volume)[i];
-	image.volume.fv.Checksum = -checksum;
-
-	image.store.Signature = EfiAuthenticatedVariableGuid;
-	image.store.Size = variable_store_size;
-	image.store.Format = VARIABLE_STORE_FORMATTED;
-	image.store.State = VARIABLE_STORE_HEALTHY;
-
-	ret = region_can_complete_initialization(rdev, &image, image_size);
+	ret = efi_region_can_complete(rdev, &image, image_size);
 	if (ret != CB_SUCCESS)
 		return ret;
 
