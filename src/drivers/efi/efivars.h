@@ -115,4 +115,21 @@ enum efi_record_status efi_record_read(struct efi_record_cursor *cursor,
 void efi_record_format_header(void *header, bool authenticated, uint32_t attributes,
 	uint32_t name_size, uint32_t data_size, const void *guid, const uint8_t *timestamp);
 
+/* One variable to write. The name is UTF-16 and name_size counts the terminator */
+struct efi_new_record {
+	const void *guid;
+	const void *name;
+	const void *data;
+	const void *timestamp;
+	uint32_t name_size;
+	uint32_t data_size;
+	uint32_t attributes;
+};
+
+#define EFI_NO_RECORD SIZE_MAX
+
+/* Append new at end, which must be blank, and delete old; either may be NULL/EFI_NO_RECORD */
+enum cb_err efi_record_replace(const struct region_device *rdev, bool auth_format,
+			       size_t old, size_t end, const struct efi_new_record *new);
+
 #endif /* _EDK2_OPTION_H_ */

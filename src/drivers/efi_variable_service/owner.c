@@ -1,0 +1,421 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+
+/*
+ * The variables as SMM serves them. A write appends a record to the bank in use. When that
+ * is full, the other bank takes a compacted copy, but only until the operating system starts.
+ */
+
+#include <console/console.h>
+#include <drivers/efi/efivars.h>
+#include <string.h>
+#include <Guid/ImageAuthentication.h>
+
+#include "ass_owner.h"
+#include "ass_signature.h"
+
+/* Space kept free for the OS to write to until the next boot */
+#define OS_VARIABLE_RESERVE (ASS_BANK_SIZE / 2)
+
+static const uint8_t no_timestamp[16];
+
+static uint32_t load(struct ass_owner *owner)
+{
+	if (ass_bank_find(&owner->region, &owner->bank) != CB_SUCCESS ||
+	    ass_store_load(&owner->stored, &owner->bank.rdev) != CB_SUCCESS)
+		return ASS_STATUS_DEVICE_ERROR;
+	owner->failed = false;
+	return ASS_STATUS_SUCCESS;
+}
+
+/* After a failed write, follow what the flash holds. */
+static uint32_t settle(struct ass_owner *owner)
+{
+	return owner->failed ? load(owner) : ASS_STATUS_SUCCESS;
+}
+
+uint32_t ass_owner_open(struct ass_owner *owner)
+{
+	if (region_device_sz(&owner->region) != 2 * ASS_BANK_SIZE)
+		return ASS_STATUS_INVALID_PARAMETER;
+	ass_store_init(&owner->stored, owner->stored_bytes, sizeof(owner->stored_bytes));
+	ass_store_init(&owner->temporary, owner->temporary_bytes,
+		       sizeof(owner->temporary_bytes));
+	ass_store_init(&owner->spare, owner->spare_bytes, sizeof(owner->spare_bytes));
+	return load(owner);
+}
+
+/* Pack a store, leaving out one variable and adding another. Either may be NULL. */
+static uint32_t rewrite(struct ass_owner *owner, struct ass_store *store,
+			const struct ass_var *old, const struct ass_var *new)
+{
+	ass_store_compact(&owner->spare, store, old);
+	if (new && !ass_store_add(&owner->spare, new))
+		return ASS_STATUS_OUT_OF_RESOURCES;
+	if (store == &owner->stored &&
+	    ass_bank_write(&owner->region, !owner->bank.index, owner->bank.counter + 1,
+			   owner->spare.bytes, &owner->bank) != CB_SUCCESS) {
+		owner->failed = true;
+		return ASS_STATUS_DEVICE_ERROR;
+	}
+	memcpy(store->bytes, owner->spare.bytes, store->size);
+	store->used = owner->spare.used;
+	store->clean = true;
+	return ASS_STATUS_SUCCESS;
+}
+
+/* Replace old with new. Either may be NULL. */
+static uint32_t replace(struct ass_owner *owner, struct ass_store *store,
+			const struct ass_var *old, const struct ass_var *new)
+{
+	if (!store->clean || (new && !ass_store_fits(store, new)))
+		return owner->runtime ? ASS_STATUS_OUT_OF_RESOURCES :
+			rewrite(owner, store, old, new);
+
+	if (store == &owner->stored) {
+		struct efi_new_record record;
+
+		if (new)
+			record = (struct efi_new_record) {
+				.guid = new->guid, .name = new->name, .data = new->data,
+				.timestamp = new->timestamp, .name_size = new->name_size,
+				.data_size = new->data_size, .attributes = new->attributes,
+			};
+		if (efi_record_replace(&owner->bank.rdev, true,
+				       old ? old->offset : EFI_NO_RECORD, store->used,
+				       new ? &record : NULL) != CB_SUCCESS) {
+			owner->failed = true;
+			return ASS_STATUS_DEVICE_ERROR;
+		}
+	}
+	if (new)
+		ass_store_add(store, new);
+	if (old)
+		ass_store_remove(store, old);
+	return ASS_STATUS_SUCCESS;
+}
+
+static size_t free_space(const struct ass_store *store, bool after_rewrite)
+{
+	size_t offset = 0, used = EFI_FV_PREFIX_SIZE, size;
+	struct ass_var var;
+
+	if (!after_rewrite)
+		return store->clean ? store->size - store->used : 0;
+	while (ass_store_next(store, &offset, &var))
+		if (efi_variable_record_bounds(sizeof(AUTHENTICATED_VARIABLE_HEADER),
+					       var.name_size, var.data_size, &size))
+			used += size;
+	return store->size - used;
+}
+
+uint32_t ass_owner_ready(struct ass_owner *owner)
+{
+	struct ass_store *store = &owner->stored;
+	uint32_t status = settle(owner);
+
+	owner->ready = true;
+	if (status)
+		return status;
+	if (store->clean && (free_space(store, false) >= OS_VARIABLE_RESERVE ||
+			     free_space(store, true) == free_space(store, false)))
+		return ASS_STATUS_SUCCESS;
+	return rewrite(owner, store, NULL, NULL);
+}
+
+static bool secure_boot(const struct ass_owner *owner)
+{
+	struct ass_var var;
+
+	if (owner->runtime)
+		return owner->secure_boot;
+	if (!ass_store_find_known(&owner->stored, ASS_PK, &var))
+		return false;
+	return !ass_store_find_known(&owner->stored, ASS_SECURE_BOOT_ENABLE, &var) ||
+		var.data_size != 1 || *(const uint8_t *)var.data;
+}
+
+void ass_owner_enter_runtime(struct ass_owner *owner)
+{
+	settle(owner);
+	owner->secure_boot = secure_boot(owner);
+	owner->ready = true;
+	owner->runtime = true;
+}
+
+/* The value of a derived variable, in static memory */
+static void derive(const struct ass_owner *owner, enum ass_known known, struct ass_var *var)
+{
+	static const EFI_GUID signature_support[] = {
+		EFI_CERT_SHA1_GUID, EFI_CERT_SHA256_GUID, EFI_CERT_SHA384_GUID,
+		EFI_CERT_SHA512_GUID, EFI_CERT_RSA2048_GUID, EFI_CERT_X509_GUID,
+	};
+	static const uint8_t flags[] = { 0, 1 };
+	const struct ass_known_name *name = &ass_known_names[known];
+	struct ass_var key;
+	bool flag = false;
+
+	*var = (struct ass_var) {
+		.guid = (const uint8_t *)&name->guid, .name = name->name,
+		.name_size = name->name_size, .attributes = VARIABLE_ATTRIBUTE_BS_RT,
+	};
+	if (known == ASS_SIGNATURE_SUPPORT) {
+		var->data = signature_support;
+		var->data_size = sizeof(signature_support);
+		return;
+	}
+	if (known == ASS_SETUP_MODE) {
+		flag = !ass_store_find_known(&owner->stored, ASS_PK, &key);
+	} else if (known == ASS_SECURE_BOOT) {
+		flag = secure_boot(owner);
+	} else if (known == ASS_CUSTOM_MODE) {
+		flag = owner->custom_mode;
+		var->attributes = EFI_VARIABLE_NON_VOLATILE | EFI_VARIABLE_BOOTSERVICE_ACCESS;
+	}
+	/* VendorKeys stays 0: the user can change the keys. */
+	var->data = &flags[flag];
+	var->data_size = 1;
+}
+
+static bool find(struct ass_owner *owner, const void *guid, const void *name,
+		 size_t name_size, struct ass_var *var, struct ass_store **store)
+{
+	*store = &owner->stored;
+	if (ass_store_find(*store, guid, name, name_size, var))
+		return true;
+	*store = &owner->temporary;
+	return ass_store_find(*store, guid, name, name_size, var);
+}
+
+uint32_t ass_owner_get(struct ass_owner *owner, const void *guid, const void *name,
+		       size_t name_size, struct ass_var *var)
+{
+	const enum ass_known known = ass_identify(guid, name, name_size);
+	const uint32_t status = settle(owner);
+	struct ass_store *store;
+
+	if (status)
+		return status;
+	if (ass_is_derived(known))
+		derive(owner, known, var);
+	else if (!find(owner, guid, name, name_size, var, &store))
+		return ASS_STATUS_NOT_FOUND;
+	return ASS_STATUS_SUCCESS;
+}
+
+uint32_t ass_owner_next(struct ass_owner *owner, const void *guid, const void *name,
+			size_t name_size, struct ass_var *var)
+{
+	const struct ass_store *stores[] = { &owner->stored, &owner->temporary };
+	const uint32_t status = settle(owner);
+	bool found = name_size == sizeof(uint16_t);
+	size_t i = ASS_SETUP_MODE, offset = 0;
+
+	if (status)
+		return status;
+	while (i <= ASS_CUSTOM_MODE + ARRAY_SIZE(stores)) {
+		if (i <= ASS_CUSTOM_MODE) {
+			derive(owner, i++, var);
+		} else if (!ass_store_next(stores[i - ASS_CUSTOM_MODE - 1], &offset, var)) {
+			offset = 0;
+			i++;
+			continue;
+		} else if (ass_is_derived(ass_identify(var->guid, var->name,
+						       var->name_size))) {
+			continue;
+		}
+		if (owner->runtime && !(var->attributes & EFI_VARIABLE_RUNTIME_ACCESS))
+			continue;
+		if (found)
+			return ASS_STATUS_SUCCESS;
+		found = var->name_size == name_size && !memcmp(var->guid, guid, 16) &&
+			!memcmp(var->name, name, name_size);
+	}
+	return found ? ASS_STATUS_NOT_FOUND : ASS_STATUS_INVALID_PARAMETER;
+}
+
+uint32_t ass_owner_query(struct ass_owner *owner, uint32_t attributes,
+			 struct ass_params_query *result)
+{
+	const struct ass_store *store = attributes & EFI_VARIABLE_NON_VOLATILE ?
+		&owner->stored : &owner->temporary;
+	const uint32_t status = settle(owner);
+	size_t available;
+
+	if (status)
+		return status;
+	if (attributes & ~ASS_ATTR_SUPPORTED)
+		return ASS_STATUS_UNSUPPORTED;
+	if (!(attributes & EFI_VARIABLE_BOOTSERVICE_ACCESS) ||
+	    (owner->runtime && !(attributes & EFI_VARIABLE_RUNTIME_ACCESS)))
+		return ASS_STATUS_INVALID_PARAMETER;
+
+	available = free_space(store, !owner->runtime);
+	result->maximum_storage = store->size - EFI_FV_PREFIX_SIZE;
+	result->remaining_storage = available;
+	result->maximum_variable = MIN(ASS_MAX_DATA_SIZE, available -
+		MIN(available, sizeof(AUTHENTICATED_VARIABLE_HEADER)));
+	return ASS_STATUS_SUCCESS;
+}
+
+static uint32_t set_key(struct ass_owner *owner, enum ass_known key,
+			const struct ass_var *request)
+{
+	struct ass_store *store = &owner->stored;
+	const struct ass_known_name *name;
+	struct ass_signed update;
+	struct ass_var pk, old, new, enable;
+	const uint8_t on = 1;
+	bool enable_exists;
+	uint32_t status;
+
+	/* Only the payload can change keys, in Setup Mode or Custom Mode, until ReadyToBoot */
+	if (owner->ready || (!owner->custom_mode && ass_store_find_known(store, ASS_PK, &pk)))
+		return ASS_STATUS_SECURITY_VIOLATION;
+
+	const bool exists = ass_store_find_known(store, key, &old);
+	status = ass_key_check(key, request->attributes, request->data, request->data_size,
+			       &update);
+	if (status)
+		return status;
+	if (!update.payload.size) {
+		if (request->attributes & EFI_VARIABLE_APPEND_WRITE)
+			return ASS_STATUS_SUCCESS;
+		if (!exists)
+			return ASS_STATUS_NOT_FOUND;
+	}
+
+	status = ass_key_result(exists ? &old : NULL, key, request->attributes, &update,
+				owner->value, &new);
+	if (status)
+		return status;
+	if (exists && new.data_size == old.data_size &&
+	    !memcmp(new.data, old.data, new.data_size) &&
+	    !ass_timestamp_compare(new.timestamp, old.timestamp))
+		return ASS_STATUS_SUCCESS;
+	enable_exists = ass_store_find_known(store, ASS_SECURE_BOOT_ENABLE, &enable);
+
+	if (key == ASS_PK && !new.data_size && enable_exists) {
+		/* The next platform key turns Secure Boot on again. */
+		status = replace(owner, store, &enable, NULL);
+		if (status)
+			return status;
+		ass_store_find_known(store, key, &old);
+	}
+	status = replace(owner, store, exists ? &old : NULL, new.data_size ? &new : NULL);
+	if (status || key != ASS_PK || !new.data_size || enable_exists)
+		return status;
+
+	/* A missing SecureBootEnable means the same, but firmware menus expect to find it. */
+	name = &ass_known_names[ASS_SECURE_BOOT_ENABLE];
+	new = (struct ass_var) {
+		.guid = (const uint8_t *)&name->guid, .name = name->name,
+		.name_size = name->name_size, .data = &on, .data_size = sizeof(on),
+		.timestamp = no_timestamp, .attributes = EFI_VARIABLE_NON_VOLATILE |
+							 EFI_VARIABLE_BOOTSERVICE_ACCESS,
+	};
+	if (replace(owner, store, NULL, &new))
+		printk(BIOS_WARNING, "ASS: SecureBootEnable was not stored\n");
+	return ASS_STATUS_SUCCESS;
+}
+
+/* The two switches of the firmware's Secure Boot menu. */
+static uint32_t check_switch(const struct ass_owner *owner, const struct ass_var *request)
+{
+	if (owner->ready)
+		return ASS_STATUS_SECURITY_VIOLATION;
+	if (request->attributes != (EFI_VARIABLE_NON_VOLATILE |
+				    EFI_VARIABLE_BOOTSERVICE_ACCESS) ||
+	    request->data_size != 1 || *(const uint8_t *)request->data > 1)
+		return ASS_STATUS_INVALID_PARAMETER;
+	return ASS_STATUS_SUCCESS;
+}
+
+static uint32_t set_ordinary(struct ass_owner *owner, const struct ass_var *request,
+			     bool firmware)
+{
+	const uint32_t access = EFI_VARIABLE_BOOTSERVICE_ACCESS | EFI_VARIABLE_RUNTIME_ACCESS;
+	const bool append = request->attributes & EFI_VARIABLE_APPEND_WRITE;
+	const bool delete = !(request->attributes & access) ||
+		(!request->data_size && !append);
+	struct ass_var old, new = *request;
+	struct ass_store *store;
+	const bool exists = find(owner, request->guid, request->name, request->name_size,
+				 &old, &store);
+
+	if (request->attributes & EFI_VARIABLE_TIME_BASED_AUTHENTICATED_WRITE_ACCESS)
+		return ASS_STATUS_UNSUPPORTED;
+	new.attributes &= ~EFI_VARIABLE_APPEND_WRITE;
+	new.timestamp = no_timestamp;
+	if (exists) {
+		if (old.attributes & EFI_VARIABLE_TIME_BASED_AUTHENTICATED_WRITE_ACCESS)
+			return ASS_STATUS_WRITE_PROTECTED;
+		if (owner->runtime && !firmware &&
+		    (store == &owner->temporary ||
+		     !(old.attributes & EFI_VARIABLE_RUNTIME_ACCESS)))
+			return ASS_STATUS_WRITE_PROTECTED;
+		if (delete)
+			return replace(owner, store, &old, NULL);
+		if (new.attributes != old.attributes)
+			return ASS_STATUS_INVALID_PARAMETER;
+	} else {
+		if (delete)
+			return ASS_STATUS_NOT_FOUND;
+		if (owner->runtime && !firmware &&
+		    (new.attributes & VARIABLE_ATTRIBUTE_NV_BS_RT) != VARIABLE_ATTRIBUTE_NV_BS_RT)
+			return ASS_STATUS_INVALID_PARAMETER;
+		store = new.attributes & EFI_VARIABLE_NON_VOLATILE ?
+			&owner->stored : &owner->temporary;
+	}
+	if (append) {
+		if (!new.data_size)
+			return ASS_STATUS_SUCCESS;
+		if (exists) {
+			if (old.data_size > sizeof(owner->value) ||
+			    new.data_size > sizeof(owner->value) - old.data_size ||
+			    /* The result must still fit in the mailbox to be read. */
+			    new.name_size + old.data_size + new.data_size > ASS_MAX_VARIABLE)
+				return ASS_STATUS_OUT_OF_RESOURCES;
+			memcpy(owner->value, old.data, old.data_size);
+			memcpy(owner->value + old.data_size, new.data, new.data_size);
+			new.data = owner->value;
+			new.data_size += old.data_size;
+		}
+	}
+	if (exists && new.data_size == old.data_size &&
+	    !memcmp(new.data, old.data, new.data_size))
+		return ASS_STATUS_SUCCESS;
+	return replace(owner, store, exists ? &old : NULL, &new);
+}
+
+uint32_t ass_owner_set(struct ass_owner *owner, const struct ass_var *request, bool firmware)
+{
+	const uint32_t attributes = request->attributes;
+	const enum ass_known known = ass_identify(request->guid, request->name,
+						  request->name_size);
+	uint32_t status = settle(owner);
+
+	if (status)
+		return status;
+	if (attributes & EFI_VARIABLE_AUTHENTICATED_WRITE_ACCESS)
+		return ASS_STATUS_UNSUPPORTED;
+	if ((attributes & ~ASS_ATTR_SUPPORTED) ||
+	    request->data_size > ASS_MAX_DATA_SIZE ||
+	    ((attributes & EFI_VARIABLE_RUNTIME_ACCESS) &&
+	     !(attributes & EFI_VARIABLE_BOOTSERVICE_ACCESS)) ||
+	    (attributes & VARIABLE_ATTRIBUTE_NV_BS_RT) == EFI_VARIABLE_NON_VOLATILE)
+		return ASS_STATUS_INVALID_PARAMETER;
+	if (ass_is_key(known))
+		return set_key(owner, known, request);
+	if (known == ASS_CUSTOM_MODE || known == ASS_SECURE_BOOT_ENABLE) {
+		status = check_switch(owner, request);
+		if (status)
+			return status;
+	}
+	if (known == ASS_CUSTOM_MODE) {
+		owner->custom_mode = *(const uint8_t *)request->data;
+		return ASS_STATUS_SUCCESS;
+	}
+	if (ass_is_derived(known))
+		return ASS_STATUS_WRITE_PROTECTED;
+	return set_ordinary(owner, request, firmware);
+}
