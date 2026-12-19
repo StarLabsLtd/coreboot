@@ -175,3 +175,34 @@ bool fv_parse(struct mem_range_t fv, struct mem_range_t *var_store,
 	var_store->length = volume_size - sizeof(*var_store_hdr);
 	return true;
 }
+
+void fv_select_bank(struct mem_range_t *region)
+{
+	const size_t size = region->length / 2;
+	struct mem_range_t selected = *region;
+	uint32_t counter = 0;
+
+	if (size < sizeof(EFI_FIRMWARE_VOLUME_HEADER) + sizeof(EFI_FV_BLOCK_MAP_ENTRY) +
+			   sizeof(VARIABLE_STORE_HEADER))
+		return;
+
+	for (int i = 0; i < 2; ++i) {
+		struct mem_range_t bank = { .start = region->start + i * size, .length = size };
+		const EFI_FIRMWARE_VOLUME_HEADER *vol_hdr = (void *)bank.start;
+		struct mem_range_t var_store;
+		bool is_auth_var_store;
+
+		// The volume of any other store is as large as the region.
+		if (vol_hdr->Signature != EFI_FVH_SIGNATURE || vol_hdr->FvLength != size ||
+		    !fv_parse(bank, &var_store, &is_auth_var_store))
+			continue;
+
+		const VARIABLE_STORE_HEADER *hdr = (void *)(bank.start + vol_hdr->HeaderLength);
+		// The newer store has the higher counter, which may wrap.
+		if (selected.length == size && (int32_t)(hdr->Reserved1 - counter) <= 0)
+			continue;
+		selected = bank;
+		counter = hdr->Reserved1;
+	}
+	*region = selected;
+}

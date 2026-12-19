@@ -41,6 +41,8 @@ bool storage_open(const char store_file[], struct storage_t *storage, bool rw)
 		storage->region.length = area->size;
 	}
 
+	fv_select_bank(&storage->region);
+
 	bool is_auth_var_store;
 	if (!fv_parse(storage->region, &storage->store_area, &is_auth_var_store)) {
 		if (!rw) {

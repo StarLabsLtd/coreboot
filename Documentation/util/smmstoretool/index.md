@@ -19,6 +19,10 @@ region must be a multiple of 64 KiB (the block size assumed by this tool and
 the default SMMSTORE logical block size), and the variable storage itself will
 be 64 KiB in size.  That's the way EDK2 typically makes use of it.
 
+Firmware built with `CONFIG_ASS` keeps a store in each half of the region.  The
+tool finds the one in use and updates it in place.  It does not create such a
+store, and the firmware erases one created here on its first boot.
+
 Unlike online editing which mostly appends new variable entries each storage
 update with this tool drops all deleted or incomplete entries.
 
