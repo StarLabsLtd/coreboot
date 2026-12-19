@@ -26,6 +26,7 @@
 #define APM_CNT_FINALIZE	0xcb
 #define APM_CNT_LEGACY		0xcc
 #define APM_CNT_SMM_DISABLE	0xcd
+#define APM_CNT_EFI_VARIABLE_SERVICE	0xe7
 #define APM_CNT_ROM_ARMOR	0xea
 #define APM_CNT_MBI_UPDATE	0xeb
 #define APM_CNT_SMMINFO		0xec
@@ -100,6 +101,9 @@ struct smm_runtime {
 	int smm_log_level;
 	uintptr_t smmstore_com_buffer_base;
 	size_t smmstore_com_buffer_size;
+	uintptr_t ass_mailbox;
+	size_t ass_mailbox_size;
+	bool ass_s3_resume;
 #if CONFIG(SMM_OPAL_S3_SCRATCH_CBMEM)
 	uintptr_t opal_s3_scratch_base;
 	size_t opal_s3_scratch_size;
@@ -219,6 +223,8 @@ enum {
 	SMM_SUBREGION_HANDLER,
 	/* Persistent OPAL S3 state area. */
 	SMM_SUBREGION_OPAL_S3_STATE,
+	/* Authorised SMM Service. */
+	SMM_SUBREGION_ASS,
 	/* SMM cache region. */
 	SMM_SUBREGION_CACHE,
 	/* Chipset specific area. */
@@ -255,6 +261,8 @@ bool smm_pci_resource_store_fill_resources(struct smm_pci_resource_info *slots, 
 void smm_pci_resource_store_init(struct smm_runtime *smm_runtime);
 
 void smm_get_smmstore_com_buffer(uintptr_t *base, size_t *size);
+void smm_get_ass_mailbox(uintptr_t *base, size_t *size);
+bool smm_ass_is_s3_resume(void);
 #if CONFIG(SMM_OPAL_S3_SCRATCH_CBMEM)
 void smm_get_opal_s3_scratch_buffer(uintptr_t *base, size_t *size);
 #endif
