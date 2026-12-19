@@ -8,6 +8,7 @@ romstage-y += banks.c
 ramstage-y += banks.c
 ramstage-y += names.c
 ramstage-y += store.c
+ramstage-y += store_prepare.c
 
 # SMM serves it.
 smm-y += banks.c
