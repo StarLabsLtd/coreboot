@@ -17,3 +17,25 @@ opensil-memory-test-srcs += tests/drivers/opensil-memory-test.c
 opensil-memory-test-srcs += src/drivers/amd/opensil/memmap.c tests/stubs/console.c
 opensil-memory-test-config += CONFIG_OPENSIL_MAX_HOLES=18
 opensil-memory-test-cflags += -include tests/drivers/include/opensil-memory-msr.h
+
+ass-dir := src/drivers/efi_variable_service
+# EFIAPI is a calling convention of the firmware build, not of the host.
+ass-edk2-cflags := -DEFIAPI= $(addprefix -I src/vendorcode/intel/edk2/UDK2017/, \
+	MdePkg/Include MdePkg/Include/Ia32 MdeModulePkg/Include)
+
+ass-cflags := -I $(ass-dir) -I tests/drivers/ass/include $(ass-edk2-cflags)
+ass-config := CONFIG_ASS=1 CONFIG_USE_UEFI_VARIABLE_STORE=1 CONFIG_OPTION_BACKEND_NONE=0 \
+	CONFIG_SMMSTORE_BLOCK_SIZE=4096
+# Everything but the SMI handler.
+ass-srcs := src/drivers/efi/efivars.c src/commonlib/region.c tests/stubs/console.c \
+	$(addprefix $(ass-dir)/,$(addsuffix .c, \
+	banks keys names owner policy signature store store_prepare variables))
+
+tests-y += ass-store-test ass-store-fc-test
+ass-store-test-srcs += tests/drivers/ass-store.c $(ass-srcs)
+ass-store-test-cflags += $(ass-cflags)
+ass-store-test-config += $(ass-config)
+
+ass-store-fc-test-srcs := $(ass-store-test-srcs)
+ass-store-fc-test-cflags := $(ass-cflags)
+ass-store-fc-test-config := $(ass-config) CONFIG_SECURITY_FAIL_CLOSED=1
