@@ -11,6 +11,8 @@ ramstage-y += store.c
 
 # SMM serves it.
 smm-y += banks.c
+smm-y += keys.c
 smm-y += names.c
+smm-y += signature.c
 smm-y += store.c
 endif
