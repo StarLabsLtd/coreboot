@@ -54,4 +54,14 @@ enum cb_err efi_fv_set_option(const struct region_device *rdev,
 
 enum cb_err efi_fv_print_options(const struct region_device *rdev);
 
+#define EFI_FV_PREFIX_SIZE 100U
+
+/* Encode a bank's headers; the counter orders the banks and only a complete one has the mark */
+void efi_fv_format_bank(void *header, size_t size, size_t block_size, uint32_t counter,
+			bool complete);
+
+/* Check that the region holds the start of image, or part of it, and is blank after */
+enum cb_err efi_region_can_complete(const struct region_device *rdev, const void *image,
+				    size_t image_size);
+
 #endif /* _EDK2_OPTION_H_ */
