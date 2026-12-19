@@ -4,6 +4,7 @@
 #include <stdint.h>
 #include <string.h>
 #include <console/console.h>
+#include <efi_variable_service.h>
 
 #include <Uefi/UefiBaseType.h>
 #include <Uefi/UefiMultiPhase.h>
@@ -89,7 +90,7 @@ enum cb_err efi_region_can_complete(const struct region_device *rdev, const void
 	return CB_SUCCESS;
 }
 
-static bool efi_region_matches(const struct region_device *rdev, size_t start,
+bool efi_region_matches(const struct region_device *rdev, size_t start,
 			const void *expected, size_t expected_size)
 {
 	uint8_t buf[64];
@@ -108,8 +109,8 @@ static bool efi_region_matches(const struct region_device *rdev, size_t start,
 	return true;
 }
 
-static enum cb_err efi_region_write(const struct region_device *rdev, size_t offset,
-				   const void *data, size_t size)
+enum cb_err efi_region_write(const struct region_device *rdev, size_t offset,
+			     const void *data, size_t size)
 {
 	return rdev_writeat(rdev, data, offset, size) == size &&
 		efi_region_matches(rdev, offset, data, size) ?
@@ -798,6 +799,10 @@ static enum cb_err efi_fv_init(struct region_device *rdev, bool *auth_format)
 {
 	EFI_FIRMWARE_VOLUME_HEADER fv_hdr;
 	enum cb_err ret;
+
+	/* With no valid bank, the region may still hold a readable EDK2 store */
+	if (CONFIG(ASS) && ass_bank_select(rdev, rdev) == CB_EFI_ACCESS_ERROR)
+		return CB_EFI_ACCESS_ERROR;
 
 	ret = validate_fv_header(rdev, &fv_hdr);
 	if (ret != CB_SUCCESS) {

@@ -63,5 +63,10 @@ void efi_fv_format_bank(void *header, size_t size, size_t block_size, uint32_t c
 /* Check that the region holds the start of image, or part of it, and is blank after */
 enum cb_err efi_region_can_complete(const struct region_device *rdev, const void *image,
 				    size_t image_size);
+bool efi_region_matches(const struct region_device *rdev, size_t start,
+			const void *expected, size_t expected_size);
+/* Write to the region and read it back. */
+enum cb_err efi_region_write(const struct region_device *rdev, size_t offset,
+			     const void *data, size_t size);
 
 #endif /* _EDK2_OPTION_H_ */
