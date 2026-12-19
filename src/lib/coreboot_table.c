@@ -636,7 +636,7 @@ static uintptr_t write_coreboot_table(uintptr_t rom_table_end)
 	add_cbmem_pointers(head);
 
 	/* SMMSTORE */
-	if (CONFIG(SMMSTORE))
+	if (CONFIG(SMMSTORE) && !CONFIG(ASS))
 		lb_smmstorev2(head);
 
 	/* Non-PCI SDHCI controller list for payloads */
