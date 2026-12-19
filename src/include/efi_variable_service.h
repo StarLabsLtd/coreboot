@@ -12,6 +12,10 @@ struct region_device;
 uint32_t ass_communicate(void);
 enum cb_err ass_finalize(void);
 
+enum cb_err ass_set_uint(const char *name, uint32_t value);
+/* CB_ERR_NOT_IMPLEMENTED means the boot-time owner cannot serve this read. */
+enum cb_err ass_get_uint(const char *name, uint32_t *value);
+
 /*
  * Narrow a region that holds two banks to the one in use. Without a valid bank, return
  * CB_EFI_FVH_INVALID and leave the region as it was.
