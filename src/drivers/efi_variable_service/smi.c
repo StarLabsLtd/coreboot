@@ -1,0 +1,186 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+
+/*
+ * Entry points from the SMI handler: start the service at SMM finalization,
+ * serve a mailbox request, and read or write a coreboot option.
+ */
+
+#include <boot_device.h>
+#include <commonlib/region.h>
+#include <console/console.h>
+#include <cpu/x86/smm.h>
+#include <drivers/efi/efivars.h>
+#include <efi_variable_service.h>
+#include <fmap_config.h>
+#include <string.h>
+#include <Uefi/UefiMultiPhase.h>
+
+#include "ass_owner.h"
+#include "ass_handoff.h"
+
+enum service_state { SERVICE_NOT_INITIALIZED, SERVICE_READY, SERVICE_FAILED };
+
+static enum service_state current_state;
+static struct ass_handoff *handoff;
+
+/* Everything the service keeps in SMRAM, after the state page. */
+struct ass_state {
+	struct ass_owner owner;
+	struct ass_policy_list policy;
+	/* SMRAM copy of the request, the only one that is used */
+	_Alignas(16) uint8_t message[ASS_MAILBOX_SIZE];
+};
+
+static_assert(ASS_HANDOFF_SIZE + sizeof(struct ass_state) <=
+	       CONFIG_SMM_ASS_SMRAM_SIZE, "ASS state does not fit in its SMRAM");
+
+static struct ass_state *ass;
+
+static bool store_allowed(const struct region_device *rdev, size_t offset, size_t size)
+{
+	return ass_soc_flash_allowed() && boot_device_rw() &&
+		offset <= region_device_sz(rdev) && size <= region_device_sz(rdev) - offset;
+}
+
+static ssize_t store_readat(const struct region_device *rdev, void *data, size_t offset,
+			    size_t size)
+{
+	return store_allowed(rdev, offset, size) ?
+		rdev_readat(boot_device_rw(), data, handoff->store_offset + offset, size) : -1;
+}
+
+static ssize_t store_writeat(const struct region_device *rdev, const void *data, size_t offset,
+			     size_t size)
+{
+	struct ass_spi_window window;
+	ssize_t ret;
+
+	if (!store_allowed(rdev, offset, size) || !ass_soc_spi_begin(&window))
+		return -1;
+	ret = rdev_writeat(boot_device_rw(), data, handoff->store_offset + offset, size);
+	/* A write has not succeeded if write protection stayed open. */
+	return ass_soc_spi_end(&window) ? ret : -1;
+}
+
+static ssize_t store_eraseat(const struct region_device *rdev, size_t offset, size_t size)
+{
+	struct ass_spi_window window;
+	ssize_t ret;
+
+	if (!store_allowed(rdev, offset, size) || !ass_soc_spi_begin(&window))
+		return -1;
+	ret = rdev_eraseat(boot_device_rw(), handoff->store_offset + offset, size);
+	return ass_soc_spi_end(&window) ? ret : -1;
+}
+
+static const struct region_device_ops store_ops = {
+	.readat = store_readat,
+	.writeat = store_writeat,
+	.eraseat = store_eraseat,
+};
+
+/*
+ * The state page from ramstage is followed by the service's own SMRAM. The page
+ * may be stale after a reset, so ramstage must also have handed over this boot's
+ * mailbox.
+ */
+static int get_handoff(void)
+{
+	uintptr_t base, mailbox;
+	size_t size, mailbox_size;
+
+	smm_get_ass_mailbox(&mailbox, &mailbox_size);
+	if (!mailbox || mailbox_size != ASS_MAILBOX_SIZE ||
+	    smm_subregion(SMM_SUBREGION_ASS, &base, &size) ||
+	    !base || size < ASS_HANDOFF_SIZE + sizeof(*ass) ||
+	    size - 1 > UINT32_MAX - base)
+		return -1;
+	handoff = (void *)base;
+	ass = (void *)(base + ASS_HANDOFF_SIZE);
+	if (handoff->signature != ASS_HANDOFF_SIGNATURE ||
+	    handoff->mailbox != mailbox)
+		return -1;
+	return 0;
+}
+
+static uint32_t start_owner(bool resume)
+{
+	const struct region_device region = REGION_DEV_INIT(&store_ops, 0, handoff->store_size);
+	struct ass_owner *owner = &ass->owner;
+
+	if (resume) {
+		if (!handoff->owner_started)
+			return ASS_STATUS_DEVICE_ERROR;
+		/* SMRAM still matches the flash, which hasn't changed since */
+		owner->region = region;
+		ass_owner_enter_runtime(owner);
+		return ASS_STATUS_SUCCESS;
+	}
+	memset(ass, 0, offsetof(struct ass_state, message));
+	owner->region = region;
+	return ass_owner_open(owner);
+}
+
+enum cb_err ass_finalize(void)
+{
+	const bool resume = smm_ass_is_s3_resume();
+
+	if (current_state == SERVICE_READY)
+		return CB_SUCCESS;
+	if (current_state == SERVICE_FAILED)
+		return CB_ERR;
+	current_state = SERVICE_FAILED;
+	if (get_handoff()) {
+		printk(BIOS_ERR, "ASS: no handoff from ramstage for this boot\n");
+		return CB_ERR;
+	}
+	if (!ass_soc_seal_spi_bar(&handoff->spi_bar, resume)) {
+		printk(BIOS_ERR, "ASS: the flash controller is unusable\n");
+		return CB_ERR;
+	}
+	const uint32_t status = start_owner(resume);
+
+	if (status) {
+		printk(BIOS_ERR, "ASS: store did not %s: 0x%x\n", resume ? "resume" : "open",
+		       status);
+		return CB_ERR;
+	}
+	current_state = SERVICE_READY;
+	handoff->owner_started = true;
+	return CB_SUCCESS;
+}
+
+uint32_t ass_communicate(void)
+{
+	uintptr_t mailbox;
+	size_t size;
+
+	/* Finalization checked the mailbox that ramstage handed over. */
+	if (current_state != SERVICE_READY || !ass_soc_request_allowed())
+		return ASS_STATUS_DEVICE_ERROR;
+	smm_get_ass_mailbox(&mailbox, &size);
+
+	const uint32_t status = ass_dispatch(&ass->owner, &ass->policy,
+		(void *)mailbox, ass->message);
+
+	/* A request that left the write window open has not completed. */
+	return ass_soc_request_allowed() ? status : ASS_STATUS_DEVICE_ERROR;
+}
+
+enum cb_err ass_get_uint(const char *name, uint32_t *value)
+{
+	if (!name || !value)
+		return CB_ERR_ARG;
+	/* Before the service starts, the caller reads the flash instead. */
+	if (current_state != SERVICE_READY)
+		return CB_ERR_NOT_IMPLEMENTED;
+	return ass_option(&ass->owner, &ass->policy, name, value, false);
+}
+
+enum cb_err ass_set_uint(const char *name, uint32_t value)
+{
+	if (!name || current_state != SERVICE_READY ||
+	    !ass_soc_request_allowed())
+		return CB_EFI_ACCESS_ERROR;
+	return ass_option(&ass->owner, &ass->policy, name, &value, true);
+}

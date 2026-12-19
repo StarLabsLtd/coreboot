@@ -4,16 +4,26 @@
 #define EFI_VARIABLE_SERVICE_H
 
 #include <commonlib/bsd/cb_err.h>
+#include <commonlib/helpers.h>
+#include <commonlib/region.h>
 #include <types.h>
 
-struct region_device;
+struct lb_header;
+struct smm_runtime;
+
+#define ASS_REVISION		1
+/* The first page of the ASS SMRAM holds what ramstage hands to SMM. */
+#define ASS_HANDOFF_SIZE	(4 * KiB)
+
+void ass_load(struct smm_runtime *runtime);
+void lb_efi_variable_service(struct lb_header *header);
 
 /* Serve the request in the mailbox and return its EFI status for the caller's EAX. */
 uint32_t ass_communicate(void);
 enum cb_err ass_finalize(void);
 
 enum cb_err ass_set_uint(const char *name, uint32_t value);
-/* CB_ERR_NOT_IMPLEMENTED means the boot-time owner cannot serve this read. */
+/* CB_ERR_NOT_IMPLEMENTED means that the service has not started. */
 enum cb_err ass_get_uint(const char *name, uint32_t *value);
 
 /*
