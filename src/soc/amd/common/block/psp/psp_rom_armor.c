@@ -1,54 +1,11 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 
 #include <amdblocks/psp.h>
-#include <boot_device.h>
 #include <bootstate.h>
-#include <cpu/x86/cache.h>
-#include <cpu/x86/mp.h>
 #include <cpu/x86/smm.h>
 #include <smm_call.h>
+#include "psp_def.h"
 #include "psp_rom_armor_apmc.h"
-
-/* Keep each access within one of the separate ROM2 and ROM3 windows. */
-static size_t mmap_chunk_size(size_t offset, size_t len)
-{
-	return MIN(len, 4 * KiB - offset % (4 * KiB));
-}
-
-static ssize_t psp_rom_armor_mmap_readat(const struct region_device *rd, void *buf,
-					  size_t offset, size_t len)
-{
-	const struct region_device *flash = boot_device_ro();
-
-	for (size_t done = 0; done < len;) {
-		size_t addr = offset + done;
-		size_t chunk = mmap_chunk_size(addr, len - done);
-
-		if (rdev_readat(flash, (uint8_t *)buf + done, addr, chunk) != chunk)
-			return -1;
-		done += chunk;
-	}
-	return len;
-}
-
-/* The PSP writes the flash behind the CPU cache; drop stale lines of the mapping. */
-static void psp_rom_armor_invalidate_mmap(size_t offset, size_t len)
-{
-	const struct region_device *flash = boot_device_ro();
-
-	while (len) {
-		size_t chunk = mmap_chunk_size(offset, len);
-		void *mapping = rdev_mmap(flash, offset, chunk);
-
-		if (mapping) {
-			clflush_region((uintptr_t)mapping, chunk);
-			rdev_munmap(flash, mapping);
-		}
-		offset += chunk;
-		len -= chunk;
-	}
-	mfence();
-}
 
 static ssize_t rom_armor_ramstage_writeat(const struct region_device *rd, const void *buf,
 					  size_t offset, size_t len)
@@ -69,7 +26,10 @@ static ssize_t rom_armor_ramstage_writeat(const struct region_device *rd, const 
 	}
 
 	ret = call_smm(APM_CNT_ROM_ARMOR, ROM_ARMOR_APM_CMD_WRITE, &params);
-	/* A failed write may still have changed part of the range. */
+	/*
+	 * A failed write may still have changed part of the range. Another core may have
+	 * handled the SMI, and its flush doesn't reach this one.
+	 */
 	psp_rom_armor_invalidate_mmap(offset, len);
 
 	if (ret != ROM_ARMOR_RET_SUCCESS) {

@@ -280,4 +280,11 @@ int psp_rom_armor_spi_transaction(const struct mbox_rom_armor_flash_command *cmd
  */
 int psp_rom_armor_enter_smm_mode(const bool allow_capsule_update, size_t *flash_size);
 
+struct region_device;
+/* ROM Armor 3 reads the flash through its memory mapping. */
+ssize_t psp_rom_armor_mmap_readat(const struct region_device *rd, void *buf,
+				  size_t offset, size_t len);
+/* The PSP writes the flash behind the CPU cache; drop stale lines of the mapping. */
+void psp_rom_armor_invalidate_mmap(size_t offset, size_t len);
+
 #endif /* __AMD_PSP_DEF_H__ */
