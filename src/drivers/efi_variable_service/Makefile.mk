@@ -6,7 +6,11 @@ romstage-y += banks.c
 
 # Ramstage prepares the store.
 ramstage-y += banks.c
+ramstage-y += names.c
+ramstage-y += store.c
 
 # SMM serves it.
 smm-y += banks.c
+smm-y += names.c
+smm-y += store.c
 endif
