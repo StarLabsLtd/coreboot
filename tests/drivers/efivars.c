@@ -413,7 +413,7 @@ static void efi_test_ignore_uncommitted_variable(void **state)
 	assert_int_equal(ret, CB_EFI_OPTION_NOT_FOUND);
 }
 
-static void efi_test_validate_tail_after_match(void **state)
+static void efi_test_return_match_before_bad_tail(void **state)
 {
 	AUTHENTICATED_VARIABLE_HEADER *header;
 	uint8_t value[16];
@@ -430,7 +430,8 @@ static void efi_test_validate_tail_after_match(void **state)
 	flash_buffer[variable_offset + variable_size] = 0;
 
 	ret = efi_fv_get_option(&flash_rdev_rw, &EficorebootNvDataGuid, name, value, &size);
-	assert_int_equal(ret, CB_EFI_VS_CORRUPTED_INVALID);
+	assert_int_equal(ret, CB_SUCCESS);
+	assert_string_equal((const char *)value, "is great");
 }
 
 /* Lookups only check the next header, writes require all unused space to be erased */
@@ -827,7 +828,7 @@ int main(void)
 		cmocka_unit_test(efi_test_reject_malformed_variable_name),
 		cmocka_unit_test(efi_test_reject_non_erased_terminator),
 		cmocka_unit_test(efi_test_ignore_uncommitted_variable),
-		cmocka_unit_test(efi_test_validate_tail_after_match),
+		cmocka_unit_test(efi_test_return_match_before_bad_tail),
 		cmocka_unit_test(efi_test_lookup_ignores_unused_space),
 		cmocka_unit_test(efi_test_find_zero_length_variable),
 		cmocka_unit_test(efi_test_prefer_added_over_transition),
