@@ -21,7 +21,8 @@ be 64 KiB in size.  That's the way EDK2 typically makes use of it.
 
 Firmware built with `CONFIG_ASS` keeps a store in each half of the region.  The
 tool finds the one in use and updates it in place.  It does not create such a
-store, and the firmware erases one created here on its first boot.
+store: the firmware converts the one created here on its first boot, unless it
+was built without `CONFIG_ASS_CONVERT_EDK2_VS`, in which case it erases it.
 
 Unlike online editing which mostly appends new variable entries each storage
 update with this tool drops all deleted or incomplete entries.

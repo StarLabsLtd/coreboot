@@ -73,10 +73,17 @@ is locked. SMM then loads it. Ramstage:
 2. rewrites the store if it holds an unfinished or damaged record. A
    variable in a damaged record is lost.
 
-If neither bank is valid, ramstage starts an empty store. All variables
-that the region held are lost, including the Secure Boot keys and the boot
-order. With `SECURITY_FAIL_CLOSED`, it does so only if the region is blank.
-Otherwise it leaves the region alone and the service does not start.
+If neither bank is valid, ramstage looks for a store that EDK2 wrote. With
+`ASS_CONVERT_EDK2_VS`, which is the default, it writes that store's
+variables to the second bank. The old store stays valid until the new one
+is complete. The region must be a multiple of 128 KiB, or the build fails.
+A variable that does not fit in the bank is dropped and logged.
+
+If there is no such store, or the option is off, ramstage starts an empty
+store. All variables that the region held are lost, including the Secure
+Boot keys and the boot order. With `SECURITY_FAIL_CLOSED`, it does so only
+if the region is blank. Otherwise it leaves the region alone and the
+service does not start.
 
 Other firmware does not know the two banks and may erase the store. The
 variables are then lost.
@@ -88,9 +95,9 @@ logs the failure and the service does not start. The exception is SMM
 code access checking: without it, ASS logs a message and still starts. With
 `SECURITY_FAIL_CLOSED`, a failed check stops boot.
 
-ASS logs why it did not start, when it erased a store, and when it could
-not be read or written. It never logs a variable's name or data. Messages
-from SMM need `DEBUG_SMI`.
+ASS logs why it did not start, when it converted or erased a store, and
+when it could not be read or written. It never logs a variable's name
+or data. Messages from SMM need `DEBUG_SMI`.
 
 | Service state | Entered | Requests |
 |---|---|---|

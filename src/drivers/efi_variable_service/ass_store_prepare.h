@@ -17,9 +17,15 @@ struct ass_workspace {
 	struct ass_store next;		/* The store that replaces it */
 
 	_Alignas(16) uint8_t banks[2][ASS_BANK_SIZE];
+#if CONFIG(ASS_CONVERT_EDK2_VS)
+	uint8_t spare[ASS_BANK_SIZE];	/* The second half of an EDK2 store */
+#endif
 };
 
 /* Leave region with one valid bank and no interrupted write; ws need not be initialised */
 enum cb_err ass_open(const struct region_device *region, struct ass_workspace *ws);
+
+/* Fill next from an EDK2 store. CB_EFI_FVH_INVALID means that the region holds none. */
+enum cb_err ass_convert(struct ass_workspace *ws);
 
 #endif

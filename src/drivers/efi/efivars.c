@@ -608,7 +608,7 @@ enum efi_record_status efi_record_read(struct efi_record_cursor *cursor,
 	if (read_le16(bytes) != VARIABLE_DATA)
 		return EFI_RECORD_NO_HEADER;
 	*record = (struct efi_record) {
-		.state = bytes[2], .attributes = read_le32(bytes + 4),
+		.header_size = header, .state = bytes[2], .attributes = read_le32(bytes + 4),
 		.name_size = read_le32(bytes + fields),
 		.data_size = read_le32(bytes + fields + 4),
 	};
