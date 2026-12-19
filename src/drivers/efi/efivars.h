@@ -69,4 +69,50 @@ bool efi_region_matches(const struct region_device *rdev, size_t start,
 enum cb_err efi_region_write(const struct region_device *rdev, size_t offset,
 			     const void *data, size_t size);
 
+/* EFI variable records have no internal padding and end on a four-byte boundary. */
+static inline bool efi_variable_record_bounds(size_t header, size_t name, size_t data,
+	size_t *length)
+{
+	size_t end;
+
+	if (__builtin_add_overflow(header, name, &end) ||
+	    __builtin_add_overflow(end, data, &end) ||
+	    __builtin_add_overflow(end, 3, &end))
+		return false;
+	*length = end & ~(size_t)3;
+	return true;
+}
+
+/* A cursor walks the records of a region or of a read-only RAM image */
+struct efi_record_cursor {
+	const struct region_device *region;
+	const uint8_t *image;
+	size_t size;
+	size_t offset;
+	bool authenticated;
+};
+
+enum efi_record_status {
+	EFI_RECORD_OK,
+	EFI_RECORD_NO_HEADER,
+	EFI_RECORD_BAD_BOUNDS,
+	/* No writer leaves this state, and the cursor has moved past the record */
+	EFI_RECORD_CORRUPT,
+	EFI_RECORD_IO_ERROR,
+};
+
+struct efi_record {
+	size_t size;
+	uint32_t name_size;
+	uint32_t data_size;
+	uint32_t attributes;
+	uint8_t guid[16];
+	uint8_t state;
+};
+
+enum efi_record_status efi_record_read(struct efi_record_cursor *cursor,
+	struct efi_record *record);
+void efi_record_format_header(void *header, bool authenticated, uint32_t attributes,
+	uint32_t name_size, uint32_t data_size, const void *guid, const uint8_t *timestamp);
+
 #endif /* _EDK2_OPTION_H_ */

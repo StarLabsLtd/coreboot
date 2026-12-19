@@ -588,83 +588,52 @@ static size_t record_fields(bool authenticated)
 		offsetof(VARIABLE_HEADER, NameSize);
 }
 
-/* EFI variable records have no internal padding and end on a four-byte boundary. */
-static bool efi_variable_record_bounds(size_t header, size_t name, size_t data,
-	size_t *length)
-{
-	size_t end;
-
-	if (__builtin_add_overflow(header, name, &end) ||
-	    __builtin_add_overflow(end, data, &end) ||
-	    __builtin_add_overflow(end, 3, &end))
-		return false;
-	*length = end & ~(size_t)3;
-	return true;
-}
-
-struct efi_record_cursor {
-	const struct region_device *region;
-	size_t size;
-	size_t offset;
-	bool authenticated;
-};
-
-enum efi_record_status {
-	EFI_RECORD_OK,
-	EFI_RECORD_NO_HEADER,
-	EFI_RECORD_BAD_BOUNDS,
-	EFI_RECORD_CORRUPT,
-	EFI_RECORD_IO_ERROR,
-};
-
-struct efi_record {
-	size_t size;
-	uint32_t name_size;
-	uint32_t data_size;
-	uint32_t attributes;
-	uint8_t guid[16];
-	uint8_t state;
-};
-
-static enum efi_record_status efi_record_read(struct efi_record_cursor *cursor,
+enum efi_record_status efi_record_read(struct efi_record_cursor *cursor,
 	struct efi_record *record)
 {
 	const bool authenticated = cursor->authenticated;
 	const size_t header = record_header_size(authenticated);
 	const size_t fields = record_fields(authenticated);
 	uint8_t buffer[sizeof(AUTHENTICATED_VARIABLE_HEADER)];
+	const uint8_t *bytes = buffer;
 
 	if (cursor->offset > cursor->size || header > cursor->size - cursor->offset)
 		return EFI_RECORD_NO_HEADER;
-	if (rdev_readat(cursor->region, buffer, cursor->offset, header) != header)
-		return EFI_RECORD_IO_ERROR;
-	if (read_le16(buffer) != VARIABLE_DATA)
+	if (cursor->region) {
+		if (rdev_readat(cursor->region, buffer, cursor->offset, header) != header)
+			return EFI_RECORD_IO_ERROR;
+	} else {
+		bytes = cursor->image + cursor->offset;
+	}
+	if (read_le16(bytes) != VARIABLE_DATA)
 		return EFI_RECORD_NO_HEADER;
 	*record = (struct efi_record) {
-		.state = buffer[2], .attributes = read_le32(buffer + 4),
-		.name_size = read_le32(buffer + fields),
-		.data_size = read_le32(buffer + fields + 4),
+		.state = bytes[2], .attributes = read_le32(bytes + 4),
+		.name_size = read_le32(bytes + fields),
+		.data_size = read_le32(bytes + fields + 4),
 	};
-	memcpy(record->guid, buffer + fields + 8, sizeof(record->guid));
+	memcpy(record->guid, bytes + fields + 8, sizeof(record->guid));
 	if (record->name_size < sizeof(CHAR16) || record->name_size % sizeof(CHAR16) ||
 	    !efi_variable_record_bounds(header, record->name_size, record->data_size,
 					&record->size) ||
 	    record->size > cursor->size - cursor->offset)
 		return EFI_RECORD_BAD_BOUNDS;
 	cursor->offset += record->size;
-	return variable_state_is_valid(buffer[2]) ? EFI_RECORD_OK : EFI_RECORD_CORRUPT;
+	return variable_state_is_valid(bytes[2]) ? EFI_RECORD_OK : EFI_RECORD_CORRUPT;
 }
 
-static void efi_record_format_header(void *header, bool authenticated, uint32_t attributes,
-	uint32_t name_size, uint32_t data_size, const void *guid)
+void efi_record_format_header(void *header, bool authenticated, uint32_t attributes,
+	uint32_t name_size, uint32_t data_size, const void *guid, const uint8_t *timestamp)
 {
 	uint8_t *bytes = header;
 	const size_t fields = record_fields(authenticated);
 
-	memset(bytes, 0xff, record_header_size(authenticated));
+	memset(bytes, timestamp ? 0 : 0xff, record_header_size(authenticated));
 	write_le16(bytes, VARIABLE_DATA);
 	bytes[2] = 0xff;
 	write_le32(bytes + 4, attributes);
+	if (timestamp)
+		memcpy(bytes + 16, timestamp, 16);
 	write_le32(bytes + fields, name_size);
 	write_le32(bytes + fields + 4, data_size);
 	memcpy(bytes + fields + 8, guid, sizeof(EFI_GUID));
@@ -888,7 +857,7 @@ static enum cb_err append_record(const struct region_device *rdev, bool auth_for
 	uint8_t header[sizeof(AUTHENTICATED_VARIABLE_HEADER)];
 
 	efi_record_format_header(header, auth_format, new->attributes, new->name_size,
-				 new->data_size, new->guid);
+				 new->data_size, new->guid, NULL);
 	if (efi_region_write(rdev, offset, header, header_size) != CB_SUCCESS ||
 	    write_state(rdev, offset, VAR_HEADER_VALID_ONLY) != CB_SUCCESS ||
 	    efi_region_write(rdev, offset + header_size, new->name,
