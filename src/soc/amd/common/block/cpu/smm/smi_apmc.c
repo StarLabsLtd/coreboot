@@ -6,8 +6,12 @@
 #include <amdblocks/smi.h>
 #include <amdblocks/smm.h>
 #include <arch/io.h>
+#include <console/console.h>
 #include <cpu/amd/amd64_save_state.h>
+#include <cpu/amd/msr.h>
 #include <cpu/x86/smm.h>
+#include <delay.h>
+#include <efi_variable_service.h>
 #include <elog.h>
 #include <soc/smi.h>
 #include <smmstore.h>
@@ -25,7 +29,10 @@ static inline u16 get_io_address(u32 info)
 		SMM_IO_TRAP_PORT_ADDRESS_MASK);
 }
 
-static void *find_save_state(int cmd)
+/* How long to wait for the CPU that raised the SMI to enter SMM. */
+#define ISSUER_TIMEOUT_US 1000
+
+static amd64_smm_state_save_area_t *find_issuer(int cmd)
 {
 	unsigned int core;
 	amd64_smm_state_save_area_t *state;
@@ -34,7 +41,7 @@ static void *find_save_state(int cmd)
 
 	/* Check all nodes looking for the one that issued the IO */
 	for (core = 0; core < CONFIG_MAX_CPUS; core++) {
-		state = smm_get_save_state(core);
+		state = smm_get_current_save_state(core);
 		if (!state)
 			continue;
 		smm_io_trap = state->smm_io_trap_offset;
@@ -53,6 +60,17 @@ static void *find_save_state(int cmd)
 			return state;
 	}
 	return NULL;
+}
+
+static void *find_save_state(int cmd)
+{
+	amd64_smm_state_save_area_t *state = find_issuer(cmd);
+
+	for (int elapsed = 0; !state && elapsed < ISSUER_TIMEOUT_US; elapsed++) {
+		udelay(1);
+		state = find_issuer(cmd);
+	}
+	return state;
 }
 
 void handle_smi_gsmi(void)
@@ -112,6 +130,41 @@ static void handle_smi_rom_armor(void)
 	io_smi->rax = rom_armor_exec(sub_command, (void *)(uintptr_t)reg_ebx);
 }
 
+/* ASS keeps its state in SMRAM, so SMRAM must be closed to everything but SMM. */
+static bool smram_locked(void)
+{
+	const msr_t addr = rdmsr(SMM_ADDR_MSR);
+	const msr_t mask = rdmsr(SMM_MASK_MSR);
+	uintptr_t base;
+	size_t size;
+
+	smm_region(&base, &size);
+	/* Bits 16:0 of the mask hold the valid bits and the memory types. */
+	return is_smm_locked() && (mask.lo & SMM_TSEG_VALID) && addr.raw == base &&
+	       ALIGN_DOWN(mask.lo, 128 * KiB) == (uint32_t)~(size - 1);
+}
+
+static void handle_smi_finalize(void)
+{
+	amd64_smm_state_save_area_t *io_smi = find_save_state(APM_CNT_FINALIZE);
+	enum cb_err ret = CB_ERR;
+
+	if (smram_locked())
+		ret = ass_finalize();
+	else
+		printk(BIOS_ERR, "ASS: SMRAM is not locked\n");
+	if (io_smi)
+		io_smi->rax = ret == CB_SUCCESS ? 0 : 1;
+}
+
+static void handle_smi_ass(void)
+{
+	amd64_smm_state_save_area_t *io_smi = find_save_state(APM_CNT_EFI_VARIABLE_SERVICE);
+
+	if (io_smi)
+		io_smi->rax = ass_communicate();
+}
+
 void fch_apmc_smi_handler(void)
 {
 	const uint8_t cmd = apm_get_apmc();
@@ -137,6 +190,14 @@ void fch_apmc_smi_handler(void)
 	case APM_CNT_ROM_ARMOR:
 		if (CONFIG(SOC_AMD_COMMON_BLOCK_PSP_ROM_ARMOR3))
 			handle_smi_rom_armor();
+		break;
+	case APM_CNT_FINALIZE:
+		if (CONFIG(ASS))
+			handle_smi_finalize();
+		break;
+	case APM_CNT_EFI_VARIABLE_SERVICE:
+		if (CONFIG(ASS))
+			handle_smi_ass();
 		break;
 	case APM_CNT_SMMINFO:
 		psp_notify_smm();

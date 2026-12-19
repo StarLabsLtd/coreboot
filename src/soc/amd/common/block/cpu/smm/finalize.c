@@ -8,6 +8,7 @@
 #include <console/console.h>
 #include <cpu/x86/mp.h>
 #include <cpu/x86/msr.h>
+#include <cpu/x86/smm.h>
 #include <types.h>
 
 static void late_smm_lock(void *unused)
@@ -33,6 +34,10 @@ static void soc_finalize(void *unused)
 {
 	if (CONFIG(SOC_AMD_COMMON_LATE_SMM_LOCKING))
 		late_smm_finalize();
+
+	/* ASS must take over the flash before the payload runs. */
+	if (CONFIG(ASS))
+		apm_control(APM_CNT_FINALIZE);
 
 	if (!acpi_is_wakeup_s3()) {
 		acpi_clear_pm_gpe_status();
