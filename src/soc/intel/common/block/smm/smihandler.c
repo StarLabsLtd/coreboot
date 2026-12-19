@@ -281,19 +281,22 @@ static void southbridge_smi_gsmi(
 	save_state_ops->set_reg(RAX, node, &ret, sizeof(ret));
 }
 
+#define INSMM_STS_REG 0xfed30880
+#define INSMM_STS (1 << 0)
+
 static void set_insmm_sts(const bool enable_writes)
 {
 	if (!CONFIG(HAVE_INSMM_STS))
 		return;
 
 	msr_t msr = {
-		.lo = read32p(0xfed30880),
+		.lo = read32p(INSMM_STS_REG),
 		.hi = 0,
 	};
 	if (enable_writes)
-		msr.lo |= 1;
+		msr.lo |= INSMM_STS;
 	else
-		msr.lo &= ~1;
+		msr.lo &= ~INSMM_STS;
 
 	wrmsr(MSR_SPCL_CHIPSET_USAGE, msr);
 }
