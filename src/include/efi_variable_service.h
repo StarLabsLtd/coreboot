@@ -4,13 +4,41 @@
 #define EFI_VARIABLE_SERVICE_H
 
 #include <commonlib/bsd/cb_err.h>
+#include <types.h>
 
 struct region_device;
+
+/* Serve the request in the mailbox and return its EFI status for the caller's EAX. */
+uint32_t ass_communicate(void);
+enum cb_err ass_finalize(void);
 
 /*
  * Narrow a region that holds two banks to the one in use. Without a valid bank, return
  * CB_EFI_FVH_INVALID and leave the region as it was.
  */
 enum cb_err ass_bank_select(const struct region_device *region, struct region_device *bank);
+
+/* SoC hooks, so that ASS reads no SoC register itself */
+
+/* What ass_soc_spi_end() must restore. */
+struct ass_spi_window {
+	bool restore_wp;
+	bool was_in_smm;
+};
+/* Open SPI flash for writing. Return false if it must not be written. */
+bool ass_soc_spi_begin(struct ass_spi_window *window);
+/* Return false if SPI write protection could not be restored. */
+bool ass_soc_spi_end(const struct ass_spi_window *window);
+/* Refuse flash access once SPI BAR0 holds an address that was not sealed. */
+bool ass_soc_flash_allowed(void);
+/* False once the service has stopped answering the mailbox. */
+bool ass_soc_request_allowed(void);
+/*
+ * Check SPI BAR0 and seal it, so that flash access stops if it moves. After S3 the
+ * cold boot's address is accepted too, as the OS restores it.
+ */
+bool ass_soc_seal_spi_bar(uint32_t *retained, bool resume);
+/* Return bar if it is a sealed address or nothing is sealed yet, else the sealed one. */
+uintptr_t ass_soc_sealed_spi_bar(uintptr_t bar);
 
 #endif
