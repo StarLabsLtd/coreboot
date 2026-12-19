@@ -2,3 +2,4 @@
 
 romstage-y += cache.c
 ramstage-y += cache.c
+smm-y += cache.c

@@ -9,7 +9,6 @@
 /* ROM Armor APM sub-commands */
 enum rom_armor_apm_cmd {
 	ROM_ARMOR_APM_CMD_INIT = 1,
-	ROM_ARMOR_APM_CMD_READ = 2,
 	ROM_ARMOR_APM_CMD_WRITE = 3,
 	ROM_ARMOR_APM_CMD_ERASE = 4,
 	ROM_ARMOR_APM_CMD_SHUTDOWN = 5,
@@ -27,12 +26,6 @@ enum rom_armor_apm_result {
 /* Parameter structures for ROM Armor operations */
 struct rom_armor_params_init {
 	bool capsule_update;	/* 1 for capsule update/recovery mode, 0 otherwise */
-};
-
-struct rom_armor_params_read {
-	void *buf;
-	size_t offset;
-	size_t size;
 };
 
 struct rom_armor_params_write {
