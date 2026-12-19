@@ -23,6 +23,9 @@ _Static_assert(FMAP_SECTION_SMMSTORE_SIZE >= SMMSTORE_MIN_SIZE,
 _Static_assert(FMAP_SECTION_SMMSTORE_SIZE >= SMM_BLOCK_SIZE,
 	       "SMMSTORE FMAP region must fit at least one logical block");
 
+_Static_assert(!CONFIG(ASS) || SMM_BLOCK_SIZE == 4096,
+	       "ASS needs 4 KiB SMMSTORE blocks");
+
 static int smmstore_use_full_flash;
 static int has_capsules = -1;
 
