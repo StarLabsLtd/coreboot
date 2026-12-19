@@ -51,7 +51,6 @@ struct ass_owner {
 
 	uint8_t mor_lock;
 	uint8_t mor_key[8];
-	bool mor_sealed;
 	bool mor_absent;
 
 	_Alignas(16) uint8_t stored_bytes[ASS_BANK_SIZE];
@@ -75,5 +74,15 @@ uint32_t ass_owner_query(struct ass_owner *owner, uint32_t attributes,
 			 struct ass_params_query *result);
 /* Write or delete a variable; firmware's own options can be written at any time */
 uint32_t ass_owner_set(struct ass_owner *owner, const struct ass_var *request, bool firmware);
+
+enum cb_err ass_option(struct ass_owner *owner, const struct ass_policy_list *policy,
+	const char *name, uint32_t *value, bool write);
+
+/*
+ * Serve the request in the mailbox and return its status. The copy is
+ * ASS_MAILBOX_SIZE bytes of SMRAM, aligned for uint64_t.
+ */
+uint32_t ass_dispatch(struct ass_owner *owner, struct ass_policy_list *policy,
+	struct ass_mailbox *mailbox, void *copy);
 
 #endif

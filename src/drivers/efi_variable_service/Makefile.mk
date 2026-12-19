@@ -18,4 +18,5 @@ smm-y += owner.c
 smm-y += policy.c
 smm-y += signature.c
 smm-y += store.c
+smm-y += variables.c
 endif

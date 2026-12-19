@@ -127,6 +127,7 @@ struct efi_new_record {
 };
 
 #define EFI_NO_RECORD SIZE_MAX
+#define EFI_MAX_OPTION_NAME 128
 
 /* Append new at end, which must be blank, and delete old; either may be NULL/EFI_NO_RECORD */
 enum cb_err efi_record_replace(const struct region_device *rdev, bool auth_format,

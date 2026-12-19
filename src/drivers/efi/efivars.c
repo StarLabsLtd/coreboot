@@ -882,8 +882,6 @@ enum cb_err efi_record_replace(const struct region_device *rdev, bool auth_forma
 		write_state(rdev, old, VAR_DELETED & transition);
 }
 
-#define EFI_MAX_OPTION_NAME 128
-
 /*
  * efi_fv_set_option
  * - writes size bytes read from the buffer pointed to by *data
