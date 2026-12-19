@@ -25,4 +25,5 @@ smm-y += variables.c
 ifneq ($(CONFIG_SOC_INTEL_COMMON_BLOCK_SMM),y)
 smm-y += plain_flash.c
 endif
+smm-$(CONFIG_DRIVERS_EFI_UPDATE_CAPSULES) += capsule.c
 endif
