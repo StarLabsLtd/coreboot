@@ -54,5 +54,14 @@ bool ass_soc_request_allowed(void);
 bool ass_soc_seal_spi_bar(uint32_t *retained, bool resume);
 /* Return bar if it is a sealed address or nothing is sealed yet, else the sealed one. */
 uintptr_t ass_soc_sealed_spi_bar(uintptr_t bar);
+/* Report whether a protected range register covers any part of the range. */
+bool ass_soc_range_write_protected(const struct region *range);
+/* The BIOS region of the installed flash. */
+struct region ass_soc_bios_region(void);
+/*
+ * Find the BIOS region that a flash image declares in its descriptor. image holds
+ * the first 4 KiB of the flash image. Return false if it declares none.
+ */
+bool ass_soc_image_bios_region(const uint8_t *image, struct region *bios);
 
 #endif
