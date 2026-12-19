@@ -9,6 +9,7 @@
 #include <types.h>
 
 #include "ass_banks.h"
+#include "ass_capsule.h"
 #include "ass_store.h"
 
 /* Volatile variables never reach the flash, so give them twice the room EDK2 does */
@@ -55,7 +56,13 @@ struct ass_owner {
 
 	_Alignas(16) uint8_t stored_bytes[ASS_BANK_SIZE];
 	_Alignas(16) uint8_t temporary_bytes[ASS_TEMPORARY_SIZE];
-	_Alignas(16) uint8_t spare_bytes[ASS_BANK_SIZE];
+	union {
+		_Alignas(16) uint8_t spare_bytes[ASS_BANK_SIZE];
+#if CONFIG(DRIVERS_EFI_UPDATE_CAPSULES)
+		/* A block of the capsule image, and of the flash. */
+		uint8_t capsule_blocks[2][ASS_CAPSULE_BLOCK_SIZE];
+#endif
+	};
 	_Alignas(16) uint8_t value[ASS_MAX_DATA_SIZE];
 };
 
@@ -75,14 +82,21 @@ uint32_t ass_owner_query(struct ass_owner *owner, uint32_t attributes,
 /* Write or delete a variable; firmware's own options can be written at any time */
 uint32_t ass_owner_set(struct ass_owner *owner, const struct ass_var *request, bool firmware);
 
+/* What ass_dispatch() needs to serve the capsule commands. */
+struct ass_capsule_service {
+	struct ass_capsule_transaction *transaction;
+	const struct ass_capsule_platform *platform;
+	uint8_t *image;
+};
+
 enum cb_err ass_option(struct ass_owner *owner, const struct ass_policy_list *policy,
 	const char *name, uint32_t *value, bool write);
 
 /*
- * Serve the request in the mailbox and return its status. The copy is
- * ASS_MAILBOX_SIZE bytes of SMRAM, aligned for uint64_t.
+ * Serve a request from its SMRAM copy, ASS_MAILBOX_SIZE bytes aligned for uint64_t.
+ * Capsule commands are unsupported without a capsule service.
  */
 uint32_t ass_dispatch(struct ass_owner *owner, struct ass_policy_list *policy,
-	struct ass_mailbox *mailbox, void *copy);
+	const struct ass_capsule_service *capsule, struct ass_mailbox *mailbox, void *copy);
 
 #endif

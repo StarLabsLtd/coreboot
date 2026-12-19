@@ -72,4 +72,10 @@ uint32_t ass_capsule_dispatch(struct ass_capsule_transaction *transaction,
 	const struct ass_owner *owner, const struct ass_capsule_platform *platform,
 	uint32_t command, void *data, size_t size, uint8_t *image, size_t *response);
 
+struct ass_handoff;
+
+/* Set up the capsule limits from the handoff and the installed flash */
+const struct ass_capsule_platform *ass_smm_capsule_platform(
+	const struct ass_handoff *handoff);
+
 #endif

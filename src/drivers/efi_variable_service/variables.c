@@ -13,6 +13,7 @@
 #include <Guid/GlobalVariable.h>
 #include <Guid/ImageAuthentication.h>
 
+#include "ass_capsule.h"
 #include "ass_owner.h"
 
 static const EFI_GUID global_guid = EFI_GLOBAL_VARIABLE;
@@ -366,7 +367,7 @@ enum cb_err ass_option(struct ass_owner *owner, const struct ass_policy_list *po
  * request into SMRAM and use only the copy.
  */
 uint32_t ass_dispatch(struct ass_owner *owner, struct ass_policy_list *policy,
-	struct ass_mailbox *mailbox, void *copy)
+	const struct ass_capsule_service *capsule, struct ass_mailbox *mailbox, void *copy)
 {
 	const volatile struct ass_mailbox *header = mailbox;
 	const uint32_t command = header->command;
@@ -374,6 +375,8 @@ uint32_t ass_dispatch(struct ass_owner *owner, struct ass_policy_list *policy,
 	size_t response = 0;
 	uint32_t status;
 
+	if (!CONFIG(DRIVERS_EFI_UPDATE_CAPSULES))
+		capsule = NULL;
 	if (size > ASS_MAILBOX_SIZE - sizeof(*mailbox))
 		return ASS_STATUS_INVALID_PARAMETER;
 	memcpy(copy, mailbox->data, size);
@@ -397,6 +400,11 @@ uint32_t ass_dispatch(struct ass_owner *owner, struct ass_policy_list *policy,
 		/* ReadyToBoot ends the registration of policies. */
 		status = owner->ready ? ASS_STATUS_WRITE_PROTECTED :
 			ass_policy_add(policy, copy, size);
+		break;
+	case ASS_CMD_CAPSULE_INFO ... ASS_CMD_CAPSULE_CLOSE:
+		status = capsule ? ass_capsule_dispatch(capsule->transaction, owner,
+			capsule->platform, command, copy, size, capsule->image, &response) :
+			ASS_STATUS_UNSUPPORTED;
 		break;
 	default:
 		status = ASS_STATUS_UNSUPPORTED;

@@ -8,6 +8,7 @@
  */
 
 #include <boot_device.h>
+#include <commonlib/region.h>
 #include <efi_variable_service.h>
 
 bool ass_soc_spi_begin(struct ass_spi_window *window)
@@ -34,4 +35,25 @@ bool ass_soc_request_allowed(void)
 bool ass_soc_seal_spi_bar(uint32_t *retained, bool resume)
 {
 	return ass_soc_flash_allowed();
+}
+
+/* The PSP refuses a write that its policy does not allow, but does not list the ranges. */
+bool ass_soc_range_write_protected(const struct region *range)
+{
+	return false;
+}
+
+/* There is no flash descriptor. coreboot owns the whole flash. */
+struct region ass_soc_bios_region(void)
+{
+	const struct region_device *flash = boot_device_rw();
+
+	if (!flash || region_device_sz(flash) != CONFIG_ROM_SIZE)
+		return region_create(0, 0);
+	return region_create(0, CONFIG_ROM_SIZE);
+}
+
+bool ass_soc_image_bios_region(const uint8_t *image, struct region *bios)
+{
+	return false;
 }

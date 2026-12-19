@@ -15,6 +15,8 @@ struct ass_handoff {
 	uint32_t spi_bar;		/* Physical address of SPI BAR0 on the cold boot */
 	uint32_t store_offset;		/* Offset of the store in the boot device */
 	uint32_t store_size;		/* Size of the store in bytes */
+	uint32_t capsule_ram_end;	/* Top of the RAM a capsule may lie in, or 0 */
+	uint8_t capsule_guid[16];	/* Image GUID a capsule must carry */
 	bool owner_started;		/* A cold boot opened the store; resume needs it */
 };
 
