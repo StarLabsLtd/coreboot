@@ -20,6 +20,7 @@ struct var_t {
 	size_t name_size; // in bytes
 	uint8_t *data;
 	size_t data_size; // in bytes
+	bool in_transition; // a write marked it as about to be deleted
 	struct var_t *next;
 };
 

@@ -17,6 +17,17 @@ static size_t get_var_hdr_size(bool is_auth_var_store)
 	return sizeof(VARIABLE_HEADER);
 }
 
+static struct var_t *find_same(struct var_store_t *vs, const struct var_t *var)
+{
+	for (struct var_t *v = vs->vars; v != NULL; v = v->next) {
+		if (v != var && v->name_size == var->name_size &&
+		    memcmp(v->name, var->name, v->name_size) == 0 &&
+		    memcmp(&v->guid, &var->guid, sizeof(v->guid)) == 0)
+			return v;
+	}
+	return NULL;
+}
+
 struct var_store_t vs_load(struct mem_range_t vs_data, bool is_auth_var_store)
 {
 	uint8_t *var_hdr = vs_data.start;
@@ -26,8 +37,7 @@ struct var_store_t vs_load(struct mem_range_t vs_data, bool is_auth_var_store)
 		.vars = NULL,
 	};
 
-	struct var_t *last_var = NULL;
-
+	struct var_t **tail = &vs.vars;
 	const size_t var_hdr_size = get_var_hdr_size(is_auth_var_store);
 	while (var_hdr + var_hdr_size < vs_data.start + vs_data.length) {
 		uint16_t start_id;
@@ -68,7 +78,9 @@ struct var_store_t vs_load(struct mem_range_t vs_data, bool is_auth_var_store)
 		if (start_id != VARIABLE_DATA)
 			break;
 
-		if (state != VAR_ADDED)
+		// If power failed during a write, the old value may be all there is.
+		var.in_transition = state == (VAR_ADDED & VAR_IN_DELETED_TRANSITION);
+		if (state != VAR_ADDED && !var.in_transition)
 			continue;
 
 		if (var.data_size == UINT32_MAX ||
@@ -85,13 +97,16 @@ struct var_store_t vs_load(struct mem_range_t vs_data, bool is_auth_var_store)
 		var.data = xmalloc(var.data_size);
 		memcpy(var.data, data, var.data_size);
 
-		struct var_t *var_node = xmalloc(sizeof(*var_node));
-		*var_node = var;
-		if (last_var != NULL)
-			last_var->next = var_node;
-		else if (vs.vars == NULL)
-			vs.vars = var_node;
-		last_var = var_node;
+		*tail = xmalloc(sizeof(var));
+		**tail = var;
+		tail = &(*tail)->next;
+	}
+
+	/* Only interrupted writes need a search. Keep the last if none is complete. */
+	for (struct var_t *v = vs.vars, *next; v; v = next) {
+		next = v->next;
+		if (v->in_transition && find_same(&vs, v))
+			vs_delete(&vs, v);
 	}
 
 	return vs;
