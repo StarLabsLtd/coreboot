@@ -331,6 +331,34 @@ write to them, so the operating system can never change a key. ASS checks only
 the layout of the signature lists, and the payload must check that the
 certificates are usable.
 
+### Keys in CBFS
+
+With `ASS_SECURE_BOOT_KEYS`, the build puts PK, KEK, db and dbx into CBFS as
+`secureboot/PK` and the others, and ASS serves them as the keys. A firmware
+update then brings new keys and revocations to every system that uses them.
+`VendorKeys` reads 1 while they are in use. `ASS_SECURE_BOOT_PK`,
+`ASS_SECURE_BOOT_KEK`, `ASS_SECURE_BOOT_DB` and `ASS_SECURE_BOOT_DBX` name the
+files to build them from. By default these are Microsoft's, from the submodule
+in `3rdparty/secureboot_objects`. The default dbx is Microsoft's last update
+signed with the 2011 KEK, plus the entries that its 2023 update adds. The four
+results must fit in 64 KiB, or the build fails.
+
+When the payload changes one of these keys, ASS first stores all of them, and
+the stored keys are used from then on. The NV|BS variable `CustomKeys`, in the
+Custom Mode namespace, records the choice: 1 for stored keys, 0 for those
+from CBFS. The payload sets it to 0 before ReadyToBoot to return to the keys in
+CBFS, and ASS then deletes the stored ones. On the first boot of this firmware
+a store has no `CustomKeys`. It keeps its keys if its PK, KEK or db holds an
+entry that the same variable in CBFS lacks. An entry of its KEK may be in db in
+CBFS instead. Otherwise it goes to the keys in CBFS, which also brings back
+entries that the user had removed, replaces its dbx and deletes its dbt: the
+store doesn't show which changes came from the user. Firmware built without the
+keys deletes `CustomKeys`, so that its payload can enrol its own.
+
+The payload decides whether Secure Boot starts on. If there is no
+`SecureBootEnable` while the keys in CBFS are in use, Secure Boot is on, so a
+payload that wants it off writes 0 early on that boot.
+
 ## Platforms
 
 ASS uses only code that is common to the SoCs of a vendor, so there is no
@@ -370,8 +398,9 @@ Phoenix laptop, the Star Labs StarFighter, whose board code is not in this tree.
 
 ## Cost
 
-ASS reserves 960 KiB of SMRAM (`SMM_ASS_SMRAM_SIZE`) and keeps it across S3.
-With an `SMMSTORE` of 512 KiB it holds:
+ASS reserves 960 KiB of SMRAM (`SMM_ASS_SMRAM_SIZE`) and keeps it across S3,
+or 1 MiB with the keys in CBFS, which adds a 64 KiB copy of them. With an
+`SMMSTORE` of 512 KiB it holds:
 
 | Size | Use |
 |---:|---|

@@ -460,6 +460,158 @@ static void unsigned_keys(void **unused)
 	assert_int_equal(cycles, 0);
 }
 
+static bool listed(enum ass_known known)
+{
+	const struct ass_known_name *name = &ass_known_names[known];
+	struct ass_var var = { .guid = (const uint8_t *)&guid, .name = u"", .name_size = 2 };
+	unsigned int seen = 0;
+
+	while (!ass_owner_next(&owner, var.guid, var.name, var.name_size, &var))
+		seen += var.name_size == name->name_size &&
+			!memcmp(var.name, name->name, name->name_size);
+	assert_true(seen <= 1);
+	return seen;
+}
+
+static uint32_t set_custom_keys(uint8_t value)
+{
+	const struct ass_known_name *name = &ass_known_names[ASS_CUSTOM_KEYS];
+	const struct ass_var var = {
+		.guid = (const uint8_t *)&name->guid, .name = name->name,
+		.name_size = name->name_size, .data = &value, .data_size = 1,
+		.attributes = NV_BS,
+	};
+
+	return ass_owner_set(&owner, &var, false);
+}
+
+static bool stored(enum ass_known known)
+{
+	struct ass_var var;
+
+	return ass_store_find_known(&owner.stored, known, &var);
+}
+
+/* The keys from CBFS serve until the payload changes one, and come back on a reset. */
+static void cbfs_keys_until_changed(void **unused)
+{
+	/* The certificate that change_key() enrols, with a different owner. */
+	static const uint8_t pk[] = {
+		0xa1, 0x59, 0xc0, 0xa5, 0xe4, 0x94, 0xa7, 0x4a, 0x87, 0xb5, 0xab, 0x15,
+		0x5c, 0x2b, 0xf0, 0x72, 49, 0, 0, 0, 0, 0, 0, 0, 21, 0, 0, 0,
+		[28] = 0x77, [44] = 0x30, 0x82, 0x00, 0x01, 0x00,
+	};
+	uint8_t other[sizeof(pk)];
+	const uint8_t on = 1;
+	const struct ass_known_name *custom = &ass_known_names[ASS_CUSTOM_MODE];
+	const struct ass_var custom_mode = {
+		.guid = (const uint8_t *)&custom->guid, .name = custom->name,
+		.name_size = custom->name_size, .data = &on, .data_size = 1,
+		.attributes = NV_BS,
+	};
+	static const EFI_GUID pkcs7 = EFI_CERT_TYPE_PKCS7_GUID;
+	uint8_t request[40 + sizeof(pk)];
+	const struct ass_known_name *kek = &ass_known_names[ASS_KEK];
+	const struct ass_var same_kek = {
+		.guid = (const uint8_t *)&kek->guid, .name = kek->name,
+		.name_size = kek->name_size, .data = request, .data_size = sizeof(request),
+		.attributes = ASS_KEY_ATTRIBUTES,
+	};
+	struct ass_var var;
+
+	cbfs_keys[ASS_PK] = (struct ass_span) { pk, sizeof(pk) };
+	cbfs_keys[ASS_KEK] = cbfs_keys[ASS_PK];
+	boot();
+	assert_int_equal(ass_owner_get(&owner, &ass_known_names[ASS_PK].guid, u"PK", 6, &var),
+			 ASS_STATUS_SUCCESS);
+	assert_true(var.data_size == sizeof(pk) && !memcmp(var.data, pk, sizeof(pk)));
+	assert_int_equal(ass_owner_get(&owner, &ass_known_names[ASS_VENDOR_KEYS].guid,
+				       u"VendorKeys", 22, &var), ASS_STATUS_SUCCESS);
+	assert_int_equal(*(const uint8_t *)var.data, 1);
+	assert_true(listed(ASS_PK) && listed(ASS_KEK) && !listed(ASS_DB));
+	assert_false(stored(ASS_PK));
+	/* The payload decides whether Secure Boot starts on. */
+	assert_false(ass_store_find_known(&owner.stored, ASS_SECURE_BOOT_ENABLE, &var));
+	assert_int_equal(ass_owner_ready(&owner), ASS_STATUS_SUCCESS);
+	assert_int_equal(change_key(ASS_DB, 2025, false), ASS_STATUS_SECURITY_VIOLATION);
+
+	/* Writing the key that CBFS holds changes nothing, and the keys stay in CBFS. */
+	boot();
+	assert_int_equal(ass_owner_set(&owner, &custom_mode, false), ASS_STATUS_SUCCESS);
+	memset(request, 0, 40);
+	write_le32(request + 16, 24);
+	write_le16(request + 20, 0x0200);
+	write_le16(request + 22, WIN_CERT_TYPE_EFI_GUID);
+	memcpy(request + 24, &pkcs7, sizeof(pkcs7));
+	memcpy(request + 40, pk, sizeof(pk));
+	assert_int_equal(ass_owner_set(&owner, &same_kek, false), ASS_STATUS_SUCCESS);
+	assert_false(stored(ASS_PK) || stored(ASS_KEK));
+
+	/* Changing one key stores them all. */
+	assert_int_equal(change_key(ASS_DB, 2025, false), ASS_STATUS_SUCCESS);
+	boot();
+	assert_true(stored(ASS_PK) && stored(ASS_KEK) && stored(ASS_DB));
+	assert_true(listed(ASS_DB));
+
+	/* A reset drops them. */
+	assert_int_equal(set_custom_keys(0), ASS_STATUS_SUCCESS);
+	boot();
+	assert_false(stored(ASS_PK) || stored(ASS_KEK) || stored(ASS_DB));
+	assert_true(listed(ASS_PK) && !listed(ASS_DB));
+
+	/* Older firmware enrolled the same platform key: the keys from CBFS take over. */
+	cbfs_keys[ASS_PK].size = 0;
+	blank_flash(NULL);
+	boot();
+	assert_int_equal(change_key(ASS_PK, 2024, false), ASS_STATUS_SUCCESS);
+	cbfs_keys[ASS_PK].size = sizeof(pk);
+	boot();
+	assert_false(stored(ASS_PK));
+
+	/* A certificate that CBFS holds in db may be in KEK in the store. */
+	cbfs_keys[ASS_PK].size = 0;
+	cbfs_keys[ASS_KEK].size = 0;
+	cbfs_keys[ASS_DB] = (struct ass_span) { pk, sizeof(pk) };
+	blank_flash(NULL);
+	boot();
+	assert_int_equal(change_key(ASS_KEK, 2024, false), ASS_STATUS_SUCCESS);
+	assert_int_equal(change_key(ASS_PK, 2024, false), ASS_STATUS_SUCCESS);
+	cbfs_keys[ASS_PK].size = sizeof(pk);
+	boot();
+	assert_false(stored(ASS_PK) || stored(ASS_KEK));
+
+	/* One in db that CBFS holds only in KEK keeps them all. */
+	cbfs_keys[ASS_PK].size = 0;
+	cbfs_keys[ASS_DB].size = 0;
+	blank_flash(NULL);
+	boot();
+	assert_int_equal(change_key(ASS_DB, 2024, false), ASS_STATUS_SUCCESS);
+	assert_int_equal(change_key(ASS_PK, 2024, false), ASS_STATUS_SUCCESS);
+	cbfs_keys[ASS_KEK] = (struct ass_span) { pk, sizeof(pk) };
+	cbfs_keys[ASS_PK].size = sizeof(pk);
+	boot();
+	assert_true(stored(ASS_PK) && stored(ASS_DB));
+
+	/* So does a different platform key. */
+	memcpy(other, pk, sizeof(pk));
+	other[sizeof(other) - 1] = 1;
+	cbfs_keys[ASS_PK] = (struct ass_span) { other, sizeof(other) };
+	blank_flash(NULL);
+	cbfs_keys[ASS_PK].size = 0;
+	boot();
+	assert_int_equal(change_key(ASS_PK, 2024, false), ASS_STATUS_SUCCESS);
+	cbfs_keys[ASS_PK].size = sizeof(other);
+	boot();
+	assert_true(stored(ASS_PK));
+	assert_int_equal(set_custom_keys(0), ASS_STATUS_SUCCESS);
+	assert_false(stored(ASS_PK));
+
+	/* Firmware without the keys deletes CustomKeys. */
+	memset(cbfs_keys, 0, sizeof(cbfs_keys));
+	boot();
+	assert_false(ass_store_find_known(&owner.stored, ASS_CUSTOM_KEYS, &var));
+}
+
 /* Firmware may make a variable read-only, but only before ReadyToBoot. */
 static void policies(void **unused)
 {
@@ -553,6 +705,7 @@ int main(void)
 		cmocka_unit_test_setup(damaged_records, blank_flash),
 		cmocka_unit_test_setup(default_keys, blank_flash),
 		cmocka_unit_test_setup(unsigned_keys, blank_flash),
+		cmocka_unit_test_setup(cbfs_keys_until_changed, blank_flash),
 		cmocka_unit_test_setup(policies, blank_flash),
 		cmocka_unit_test_setup(hostile_mailbox, blank_flash),
 	};

@@ -142,10 +142,14 @@ static int blank_flash(void **unused)
 	return 0;
 }
 
+/* The keys that ramstage found in CBFS. */
+static struct ass_span cbfs_keys[ASS_DBX + 1];
+
 /* Start the service in SMM, on the store as it is. */
 static uint32_t start_owner(void)
 {
 	memset(&owner, 0, sizeof(owner));
+	memcpy(owner.keys, cbfs_keys, sizeof(owner.keys));
 	assert_int_equal(rdev_chain_full(&owner.region, &region), 0);
 	return ass_owner_open(&owner);
 }

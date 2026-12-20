@@ -31,6 +31,8 @@ const struct ass_known_name ass_known_names[ASS_UNKNOWN] = {
 	[ASS_VENDOR_KEYS] = NAME(EFI_GLOBAL_VARIABLE, u"VendorKeys"),
 	[ASS_CUSTOM_MODE] = NAME(CUSTOM_MODE_GUID, u"CustomMode"),
 	[ASS_SECURE_BOOT_ENABLE] = NAME(SECURE_BOOT_ENABLE_GUID, u"SecureBootEnable"),
+	/* 1 once the stored keys replace those from CBFS. */
+	[ASS_CUSTOM_KEYS] = NAME(CUSTOM_MODE_GUID, u"CustomKeys"),
 	[ASS_MOR] = NAME(MEMORY_ONLY_RESET_CONTROL_GUID, u"MemoryOverwriteRequestControl"),
 	[ASS_MOR_LOCK] = NAME(MEMORY_OVERWRITE_REQUEST_CONTROL_LOCK_GUID,
 			      u"MemoryOverwriteRequestControlLock"),
