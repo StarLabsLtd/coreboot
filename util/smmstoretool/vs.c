@@ -47,6 +47,7 @@ struct var_store_t vs_load(struct mem_range_t vs_data, bool is_auth_var_store)
 			var.name_size = auth_hdr->NameSize;
 			var.data_size = auth_hdr->DataSize;
 			var.guid = auth_hdr->VendorGuid;
+			var.timestamp = auth_hdr->TimeStamp;
 		} else {
 			const VARIABLE_HEADER *no_auth_hdr = (void *)var_data;
 
@@ -111,7 +112,7 @@ static void store_var(const struct var_t *var, bool is_auth_var_store, uint8_t *
 		hdr.DataSize = var->data_size;
 
 		hdr.MonotonicCount = 0;
-		memset(&hdr.TimeStamp, 0, sizeof(hdr.TimeStamp));
+		hdr.TimeStamp = var->timestamp;
 		//hdr.PubKeyIndex = 0;
 
 		memcpy(data, &hdr, sizeof(hdr));

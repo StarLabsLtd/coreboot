@@ -15,6 +15,7 @@ struct var_t {
 	uint8_t reserved;
 	uint32_t attrs;
 	EFI_GUID guid;
+	EFI_TIME timestamp; // only in an authenticated store
 	CHAR16 *name;
 	size_t name_size; // in bytes
 	uint8_t *data;
