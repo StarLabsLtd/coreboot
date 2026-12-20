@@ -139,8 +139,10 @@ bool ass_signature_lists_valid(const void *data, size_t size, bool platform_key)
 	return !first;
 }
 
+/* Compare from byte skip of each signature: ASS_SIGNATURE_OWNER ignores its owner. */
 static bool signature_present(const void *data, size_t size,
-			      const struct ass_signature_list *from, const uint8_t *signature)
+			      const struct ass_signature_list *from, const uint8_t *signature,
+			      size_t skip)
 {
 	struct ass_span lists = { data, size };
 	struct ass_signature_list list;
@@ -150,10 +152,31 @@ static bool signature_present(const void *data, size_t size,
 		    list.signature_size != from->signature_size)
 			continue;
 		for (size_t i = 0; i < list.count; i++)
-			if (!memcmp(ass_signature(&list, i), signature, list.signature_size))
+			if (!memcmp(ass_signature(&list, i) + skip, signature + skip,
+				    list.signature_size - skip))
 				return true;
 	}
 	return false;
+}
+
+bool ass_signature_lists_known(const void *data, size_t size, const struct ass_span *known,
+			       size_t count)
+{
+	struct ass_span lists = { data, size };
+	struct ass_signature_list list;
+
+	while (ass_signature_list_next(&lists, &list))
+		for (size_t i = 0; i < list.count; i++) {
+			size_t k = 0;
+
+			while (k < count && !signature_present(known[k].data, known[k].size, &list,
+							       ass_signature(&list, i),
+							       ASS_SIGNATURE_OWNER))
+				k++;
+			if (k == count)
+				return false;
+		}
+	return !lists.size;
 }
 
 bool ass_signature_lists_append(uint8_t *data, size_t capacity, size_t *size,
@@ -170,7 +193,7 @@ bool ass_signature_lists_append(uint8_t *data, size_t capacity, size_t *size,
 		for (size_t i = 0; i < list.count; i++) {
 			const uint8_t *signature = ass_signature(&list, i);
 
-			if (signature_present(data, old_size, &list, signature))
+			if (signature_present(data, old_size, &list, signature, 0))
 				continue;
 			if (end > capacity || list.signature_size > capacity - end)
 				return false;

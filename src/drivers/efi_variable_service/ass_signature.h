@@ -37,6 +37,9 @@ static inline const uint8_t *ass_signature(const struct ass_signature_list *list
 bool ass_signature_list_next(struct ass_span *lists, struct ass_signature_list *list);
 /* Check the layout of one or more lists; a platform key must be a single certificate */
 bool ass_signature_lists_valid(const void *data, size_t size, bool platform_key);
+/* Whether known has every signature in data, whoever is named as their owner */
+bool ass_signature_lists_known(const void *data, size_t size, const struct ass_span *known,
+			       size_t count);
 /* Add the signatures that data does not hold yet. Returns false if they do not fit. */
 bool ass_signature_lists_append(uint8_t *data, size_t capacity, size_t *size,
 				const struct ass_span *added);

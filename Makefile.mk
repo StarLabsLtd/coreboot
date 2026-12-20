@@ -255,6 +255,9 @@ $(info Updating git submodules.)
 forgetthis:=$(shell git submodule update --init $(quiet_errors))
 # Checkout Cmocka repository
 forgetthis:=$(shell git submodule update --init --checkout 3rdparty/cmocka $(quiet_errors))
+ifeq ($(CONFIG_ASS_SECURE_BOOT_KEYS),y)
+forgetthis:=$(shell git submodule update --init --checkout 3rdparty/secureboot_objects $(quiet_errors))
+endif
 ifeq ($(CONFIG_USE_BLOBS),y)
 # These items are necessary because each has update=none in .gitmodules.  They are ignored
 # until expressly requested and enabled with --checkout

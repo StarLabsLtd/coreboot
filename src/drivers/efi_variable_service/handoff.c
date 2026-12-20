@@ -2,6 +2,7 @@
 
 #include <acpi/acpi.h>
 #include <boot/coreboot_tables.h>
+#include <cbfs.h>
 #include <cbmem.h>
 #include <commonlib/bsd/ass_mailbox.h>
 #include <commonlib/coreboot_tables.h>
@@ -18,6 +19,25 @@
 #include "ass_handoff.h"
 
 static uintptr_t mailbox;
+
+static void load_keys(struct ass_handoff *handoff)
+{
+	static const char *const names[] = {
+		"secureboot/PK", "secureboot/KEK", "secureboot/db", "secureboot/dbx",
+	};
+	size_t used = 0;
+
+	static_assert(ARRAY_SIZE(names) == ARRAY_SIZE(handoff->key_size), "one name a key");
+	for (size_t i = 0; i < ARRAY_SIZE(names); i++) {
+		handoff->key_size[i] = cbfs_load(names[i], handoff->keys + used,
+						 sizeof(handoff->keys) - used);
+		used += handoff->key_size[i];
+		/* Only the PK must be there, the rest can be empty */
+		if (!handoff->key_size[i])
+			printk(i ? BIOS_INFO : BIOS_ERR,
+			       "ASS: %s did not load from CBFS\n", names[i]);
+	}
+}
 
 static bool prepare_handoff(struct ass_handoff *handoff, uintptr_t address)
 {
@@ -57,6 +77,8 @@ static bool prepare_handoff(struct ass_handoff *handoff, uintptr_t address)
 	if (parse_uuid(handoff->capsule_guid, CONFIG_DRIVERS_EFI_MAIN_FW_GUID))
 		handoff->capsule_ram_end = 0;
 #endif
+	if (CONFIG(ASS_SECURE_BOOT_KEYS))
+		load_keys(handoff);
 	return true;
 }
 
@@ -95,7 +117,7 @@ void ass_load(struct smm_runtime *runtime)
 	}
 	handoff = (void *)base;
 	static_assert(sizeof(*handoff) <= ASS_HANDOFF_SIZE,
-		"ASS metadata exceeds its reserved page");
+		"ASS metadata exceeds the room reserved for it");
 	if (resume) {
 		if (handoff->signature != ASS_HANDOFF_SIGNATURE ||
 		    handoff->mailbox != mailbox) {

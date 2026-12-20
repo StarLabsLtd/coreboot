@@ -162,6 +162,14 @@ static uint32_t start_owner(bool resume)
 	}
 	memset(ass, 0, offsetof(struct ass_state, message));
 	owner->region = region;
+	for (size_t i = 0, used = 0; i < ARRAY_SIZE(handoff->key_size); i++) {
+		const size_t size = handoff->key_size[i];
+
+		if (size > sizeof(handoff->keys) - used)
+			break;
+		owner->keys[i] = (struct ass_span) { handoff->keys + used, size };
+		used += size;
+	}
 	return ass_owner_open(owner);
 }
 

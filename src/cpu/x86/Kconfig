@@ -223,6 +223,7 @@ config SMM_OPAL_S3_STATE_SMRAM_SIZE
 
 config SMM_ASS_SMRAM_SIZE
 	hex
+	default 0x100000 if ASS_SECURE_BOOT_KEYS
 	default 0xf0000 if ASS
 	default 0x0
 	help

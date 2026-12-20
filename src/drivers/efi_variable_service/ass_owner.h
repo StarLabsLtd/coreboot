@@ -43,6 +43,9 @@ struct ass_owner {
 	struct ass_store temporary;	/* Variables that are not in flash */
 	struct ass_store spare;		/* Where either of them is rewritten */
 
+	/* PK, KEK, db and dbx from CBFS. Without a PK, only stored keys are used. */
+	struct ass_span keys[ASS_DBX + 1];
+
 	bool ready;			/* ReadyToBoot has passed */
 	bool runtime;			/* The operating system has started */
 	/* A write to flash failed, so stored may differ from the bank. */

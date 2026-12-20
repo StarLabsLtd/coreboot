@@ -33,17 +33,6 @@ static uint32_t settle(struct ass_owner *owner)
 	return owner->failed ? load(owner) : ASS_STATUS_SUCCESS;
 }
 
-uint32_t ass_owner_open(struct ass_owner *owner)
-{
-	if (region_device_sz(&owner->region) != 2 * ASS_BANK_SIZE)
-		return ASS_STATUS_INVALID_PARAMETER;
-	ass_store_init(&owner->stored, owner->stored_bytes, sizeof(owner->stored_bytes));
-	ass_store_init(&owner->temporary, owner->temporary_bytes,
-		       sizeof(owner->temporary_bytes));
-	ass_store_init(&owner->spare, owner->spare_bytes, sizeof(owner->spare_bytes));
-	return load(owner);
-}
-
 /* Pack a store, leaving out one variable and adding another. Either may be NULL. */
 static uint32_t rewrite(struct ass_owner *owner, struct ass_store *store,
 			const struct ass_var *old, const struct ass_var *new)
@@ -94,6 +83,126 @@ static uint32_t replace(struct ass_owner *owner, struct ass_store *store,
 	return ASS_STATUS_SUCCESS;
 }
 
+/*
+ * The keys from CBFS are used until the payload changes one. A store from older firmware
+ * has no CustomKeys. It keeps its keys if its PK, KEK or db has an entry that the same
+ * variable in CBFS lacks. A KEK entry may also be in CBFS's db, because older payloads put
+ * Microsoft's option ROM CA in KEK. The operating system updates dbx, so that says nothing.
+ */
+static bool standard_keys(const struct ass_owner *owner)
+{
+	struct ass_var var;
+
+	if (!owner->keys[ASS_PK].size)
+		return false;
+	if (ass_store_find_known(&owner->stored, ASS_CUSTOM_KEYS, &var))
+		return var.data_size != 1 || !*(const uint8_t *)var.data;
+	for (enum ass_known i = ASS_PK; i <= ASS_DB; i++)
+		if (ass_store_find_known(&owner->stored, i, &var) &&
+		    !ass_signature_lists_known(var.data, var.data_size, &owner->keys[i],
+					       i == ASS_KEK ? 2 : 1))
+			return false;
+	return true;
+}
+
+static bool find_key(const struct ass_owner *owner, enum ass_known key, struct ass_var *var)
+{
+	const struct ass_known_name *name = &ass_known_names[key];
+
+	if (!standard_keys(owner))
+		return ass_store_find_known(&owner->stored, key, var);
+	if (key > ASS_DBX || !owner->keys[key].size)
+		return false;
+	*var = (struct ass_var) {
+		.guid = (const uint8_t *)&name->guid, .name = name->name,
+		.name_size = name->name_size, .data = owner->keys[key].data,
+		.data_size = owner->keys[key].size, .timestamp = no_timestamp,
+		.attributes = ASS_KEY_ATTRIBUTES,
+	};
+	return true;
+}
+
+static uint32_t set_custom_keys(struct ass_owner *owner, uint8_t value)
+{
+	const struct ass_known_name *name = &ass_known_names[ASS_CUSTOM_KEYS];
+	const struct ass_var new = {
+		.guid = (const uint8_t *)&name->guid, .name = name->name,
+		.name_size = name->name_size, .data = &value, .data_size = sizeof(value),
+		.timestamp = no_timestamp,
+		.attributes = EFI_VARIABLE_NON_VOLATILE | EFI_VARIABLE_BOOTSERVICE_ACCESS,
+	};
+	struct ass_var old;
+	const bool exists = ass_store_find_known(&owner->stored, ASS_CUSTOM_KEYS, &old);
+
+	if (exists && old.data_size == 1 && *(const uint8_t *)old.data == value)
+		return ASS_STATUS_SUCCESS;
+	return replace(owner, &owner->stored, exists ? &old : NULL, &new);
+}
+
+/* Store a copy of the keys from CBFS, so that the payload can change them. */
+static uint32_t take_keys(struct ass_owner *owner)
+{
+	struct ass_var key, old;
+	uint32_t status;
+
+	for (enum ass_known i = ASS_PK; i <= ASS_DBX; i++) {
+		if (!find_key(owner, i, &key))
+			continue;
+		status = replace(owner, &owner->stored,
+				 ass_store_find_known(&owner->stored, i, &old) ? &old : NULL, &key);
+		if (status)
+			return status;
+	}
+	return set_custom_keys(owner, 1);
+}
+
+/* Go back to the keys from CBFS. CustomKeys goes first, so that a power cut finishes it. */
+static uint32_t drop_keys(struct ass_owner *owner)
+{
+	struct ass_var key;
+	uint32_t status = set_custom_keys(owner, 0);
+
+	for (enum ass_known i = ASS_PK; !status && i <= ASS_DBT; i++)
+		if (ass_store_find_known(&owner->stored, i, &key))
+			status = replace(owner, &owner->stored, &key, NULL);
+	return status;
+}
+
+uint32_t ass_owner_open(struct ass_owner *owner)
+{
+	uint32_t status;
+
+	if (region_device_sz(&owner->region) != 2 * ASS_BANK_SIZE)
+		return ASS_STATUS_INVALID_PARAMETER;
+	ass_store_init(&owner->stored, owner->stored_bytes, sizeof(owner->stored_bytes));
+	ass_store_init(&owner->temporary, owner->temporary_bytes,
+		       sizeof(owner->temporary_bytes));
+	ass_store_init(&owner->spare, owner->spare_bytes, sizeof(owner->spare_bytes));
+	for (enum ass_known i = ASS_PK; i <= ASS_DBX; i++) {
+		if (owner->keys[i].size && !ass_signature_lists_valid(owner->keys[i].data,
+						owner->keys[i].size, i == ASS_PK)) {
+			printk(BIOS_ERR, "ASS: %s in CBFS is not a signature list\n", i == ASS_PK ?
+			       "PK" : i == ASS_KEK ? "KEK" : i == ASS_DB ? "db" : "dbx");
+			owner->keys[i].size = 0;
+		}
+	}
+	status = load(owner);
+	if (status)
+		return status;
+	if (!owner->keys[ASS_PK].size) {
+		/* Without keys in CBFS, a CustomKeys left from them would stop the payload's own */
+		struct ass_var var;
+
+		if (ass_store_find_known(&owner->stored, ASS_CUSTOM_KEYS, &var) &&
+		    replace(owner, &owner->stored, &var, NULL))
+			printk(BIOS_WARNING, "ASS: CustomKeys was not removed\n");
+		return settle(owner);
+	}
+	if (standard_keys(owner) ? drop_keys(owner) : set_custom_keys(owner, 1))
+		printk(BIOS_WARNING, "ASS: the stored Secure Boot keys were not settled\n");
+	return settle(owner);
+}
+
 static size_t free_space(const struct ass_store *store, bool after_rewrite)
 {
 	size_t offset = 0, used = EFI_FV_PREFIX_SIZE, size;
@@ -128,7 +237,7 @@ static bool secure_boot(const struct ass_owner *owner)
 
 	if (owner->runtime)
 		return owner->secure_boot;
-	if (!ass_store_find_known(&owner->stored, ASS_PK, &var))
+	if (!find_key(owner, ASS_PK, &var))
 		return false;
 	return !ass_store_find_known(&owner->stored, ASS_SECURE_BOOT_ENABLE, &var) ||
 		var.data_size != 1 || *(const uint8_t *)var.data;
@@ -164,14 +273,15 @@ static void derive(const struct ass_owner *owner, enum ass_known known, struct a
 		return;
 	}
 	if (known == ASS_SETUP_MODE) {
-		flag = !ass_store_find_known(&owner->stored, ASS_PK, &key);
+		flag = !find_key(owner, ASS_PK, &key);
 	} else if (known == ASS_SECURE_BOOT) {
 		flag = secure_boot(owner);
+	} else if (known == ASS_VENDOR_KEYS) {
+		flag = standard_keys(owner);
 	} else if (known == ASS_CUSTOM_MODE) {
 		flag = owner->custom_mode;
 		var->attributes = EFI_VARIABLE_NON_VOLATILE | EFI_VARIABLE_BOOTSERVICE_ACCESS;
 	}
-	/* VendorKeys stays 0: the user can change the keys. */
 	var->data = &flags[flag];
 	var->data_size = 1;
 }
@@ -197,6 +307,8 @@ uint32_t ass_owner_get(struct ass_owner *owner, const void *guid, const void *na
 		return status;
 	if (ass_is_derived(known))
 		derive(owner, known, var);
+	else if (ass_is_key(known) && standard_keys(owner))
+		return find_key(owner, known, var) ? ASS_STATUS_SUCCESS : ASS_STATUS_NOT_FOUND;
 	else if (!find(owner, guid, name, name_size, var, &store))
 		return ASS_STATUS_NOT_FOUND;
 	return ASS_STATUS_SUCCESS;
@@ -207,21 +319,28 @@ uint32_t ass_owner_next(struct ass_owner *owner, const void *guid, const void *n
 {
 	const struct ass_store *stores[] = { &owner->stored, &owner->temporary };
 	const uint32_t status = settle(owner);
+	const bool standard = standard_keys(owner);
 	bool found = name_size == sizeof(uint16_t);
-	size_t i = ASS_SETUP_MODE, offset = 0;
+	size_t i = standard ? ASS_PK : ASS_SETUP_MODE, offset = 0;
+	enum ass_known known;
 
 	if (status)
 		return status;
+	/* The keys from CBFS, the derived variables, then the stores. */
 	while (i <= ASS_CUSTOM_MODE + ARRAY_SIZE(stores)) {
-		if (i <= ASS_CUSTOM_MODE) {
+		if (ass_is_key(i)) {
+			if (!find_key(owner, i++, var))
+				continue;
+		} else if (i <= ASS_CUSTOM_MODE) {
 			derive(owner, i++, var);
 		} else if (!ass_store_next(stores[i - ASS_CUSTOM_MODE - 1], &offset, var)) {
 			offset = 0;
 			i++;
 			continue;
-		} else if (ass_is_derived(ass_identify(var->guid, var->name,
-						       var->name_size))) {
-			continue;
+		} else {
+			known = ass_identify(var->guid, var->name, var->name_size);
+			if (ass_is_derived(known) || (standard && ass_is_key(known)))
+				continue;
 		}
 		if (owner->runtime && !(var->attributes & EFI_VARIABLE_RUNTIME_ACCESS))
 			continue;
@@ -265,14 +384,14 @@ static uint32_t set_key(struct ass_owner *owner, enum ass_known key,
 	struct ass_signed update;
 	struct ass_var pk, old, new, enable;
 	const uint8_t on = 1;
-	bool enable_exists;
+	bool enable_exists, taken = false;
 	uint32_t status;
 
 	/* Only the payload can change keys, in Setup Mode or Custom Mode, until ReadyToBoot */
-	if (owner->ready || (!owner->custom_mode && ass_store_find_known(store, ASS_PK, &pk)))
+	if (owner->ready || (!owner->custom_mode && find_key(owner, ASS_PK, &pk)))
 		return ASS_STATUS_SECURITY_VIOLATION;
 
-	const bool exists = ass_store_find_known(store, key, &old);
+	bool exists = find_key(owner, key, &old);
 	status = ass_key_check(key, request->attributes, request->data, request->data_size,
 			       &update);
 	if (status)
@@ -283,27 +402,36 @@ static uint32_t set_key(struct ass_owner *owner, enum ass_known key,
 		if (!exists)
 			return ASS_STATUS_NOT_FOUND;
 	}
+	if (standard_keys(owner)) {
+		status = take_keys(owner);
+		if (status)
+			return status;
+		exists = ass_store_find_known(store, key, &old);
+		taken = true;
+	}
 
 	status = ass_key_result(exists ? &old : NULL, key, request->attributes, &update,
 				owner->value, &new);
 	if (status)
-		return status;
+		goto unchanged;
 	if (exists && new.data_size == old.data_size &&
 	    !memcmp(new.data, old.data, new.data_size) &&
 	    !ass_timestamp_compare(new.timestamp, old.timestamp))
-		return ASS_STATUS_SUCCESS;
+		goto unchanged;
 	enable_exists = ass_store_find_known(store, ASS_SECURE_BOOT_ENABLE, &enable);
 
 	if (key == ASS_PK && !new.data_size && enable_exists) {
 		/* The next platform key turns Secure Boot on again. */
 		status = replace(owner, store, &enable, NULL);
 		if (status)
-			return status;
+			goto unchanged;
 		ass_store_find_known(store, key, &old);
 	}
 	status = replace(owner, store, exists ? &old : NULL, new.data_size ? &new : NULL);
-	if (status || key != ASS_PK || !new.data_size || enable_exists)
-		return status;
+	if (status)
+		goto unchanged;
+	if (key != ASS_PK || !new.data_size || enable_exists)
+		return ASS_STATUS_SUCCESS;
 
 	/* A missing SecureBootEnable means the same, but firmware menus expect to find it. */
 	name = &ass_known_names[ASS_SECURE_BOOT_ENABLE];
@@ -316,6 +444,12 @@ static uint32_t set_key(struct ass_owner *owner, enum ass_known key,
 	if (replace(owner, store, NULL, &new))
 		printk(BIOS_WARNING, "ASS: SecureBootEnable was not stored\n");
 	return ASS_STATUS_SUCCESS;
+
+unchanged:
+	/* Keys taken from CBFS for a write that changed nothing go back to CBFS */
+	if (taken && !owner->failed && drop_keys(owner))
+		printk(BIOS_WARNING, "ASS: the stored Secure Boot keys were not settled\n");
+	return status;
 }
 
 /* The two switches of the firmware's Secure Boot menu. */
@@ -406,7 +540,10 @@ uint32_t ass_owner_set(struct ass_owner *owner, const struct ass_var *request, b
 		return ASS_STATUS_INVALID_PARAMETER;
 	if (ass_is_key(known))
 		return set_key(owner, known, request);
-	if (known == ASS_CUSTOM_MODE || known == ASS_SECURE_BOOT_ENABLE) {
+	if (known == ASS_CUSTOM_KEYS && !owner->keys[ASS_PK].size)
+		return ASS_STATUS_UNSUPPORTED;
+	if (known == ASS_CUSTOM_MODE || known == ASS_SECURE_BOOT_ENABLE ||
+	    known == ASS_CUSTOM_KEYS) {
 		status = check_switch(owner, request);
 		if (status)
 			return status;
@@ -414,6 +551,11 @@ uint32_t ass_owner_set(struct ass_owner *owner, const struct ass_var *request, b
 	if (known == ASS_CUSTOM_MODE) {
 		owner->custom_mode = *(const uint8_t *)request->data;
 		return ASS_STATUS_SUCCESS;
+	}
+	if (known == ASS_CUSTOM_KEYS) {
+		if (!*(const uint8_t *)request->data)
+			return drop_keys(owner);
+		return standard_keys(owner) ? take_keys(owner) : ASS_STATUS_SUCCESS;
 	}
 	if (ass_is_derived(known))
 		return ASS_STATUS_WRITE_PROTECTED;

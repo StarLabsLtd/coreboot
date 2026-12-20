@@ -12,8 +12,8 @@ struct lb_header;
 struct smm_runtime;
 
 #define ASS_REVISION		1
-/* The first page of the ASS SMRAM holds what ramstage hands to SMM. */
-#define ASS_HANDOFF_SIZE	(4 * KiB)
+/* The start of the ASS SMRAM holds what ramstage hands to SMM. */
+#define ASS_HANDOFF_SIZE	(CONFIG(ASS_SECURE_BOOT_KEYS) ? 68 * KiB : 4 * KiB)
 
 void ass_load(struct smm_runtime *runtime);
 void lb_efi_variable_service(struct lb_header *header);

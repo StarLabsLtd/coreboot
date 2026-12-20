@@ -40,3 +40,51 @@ config ASS_CONVERT_EDK2_VS
 	  an empty one, or refuses it with SECURITY_FAIL_CLOSED. Erasing it
 	  loses every variable, including the Secure Boot keys and the boot
 	  order.
+
+config ASS_SECURE_BOOT_KEYS
+	bool "Serve the Secure Boot keys from CBFS"
+	depends on ASS
+	help
+	  Build the Secure Boot keys into CBFS, and serve them as PK, KEK, db
+	  and dbx. A firmware update then brings new keys and revocations to
+	  every system that uses them.
+
+	  Changing a key from the firmware's Secure Boot menu stores the
+	  keys as variables, and those are used from then on. Resetting the
+	  keys there deletes them again.
+
+if ASS_SECURE_BOOT_KEYS
+
+config ASS_SECURE_BOOT_PK
+	string "Platform key certificate"
+	default "3rdparty/secureboot_objects/PreSignedObjects/PK/Certificate/WindowsOEMDevicesPK.der"
+	help
+	  The DER file of the platform key. The default is the one that
+	  Microsoft holds for OEM devices.
+
+config ASS_SECURE_BOOT_KEK
+	string "KEK certificates"
+	default "3rdparty/secureboot_objects/PreSignedObjects/KEK/Certificates"
+	help
+	  DER files, or directories of them, separated by spaces. The default
+	  is Microsoft's.
+
+config ASS_SECURE_BOOT_DB
+	string "db certificates"
+	default "3rdparty/secureboot_objects/PreSignedObjects/DB/Certificates"
+	help
+	  DER files, or directories of them, separated by spaces. The default
+	  is Microsoft's, which Windows and the shim that most Linux
+	  distributions boot with need. To add a certificate, list it with
+	  the default.
+
+config ASS_SECURE_BOOT_DBX
+	string "dbx updates"
+	default "3rdparty/secureboot_objects/PostSignedObjects/DBX/amd64/DBXUpdate.bin 3rdparty/secureboot_objects/PostSignedObjects/SignedByKEK2023/dbx_x64.efiauth2"
+	help
+	  Signed dbx updates or signature lists, separated by spaces. Each
+	  adds the entries that those before it lack. The default is
+	  Microsoft's last update signed with its 2011 KEK, then its newest
+	  one signed with the 2023 KEK.
+
+endif
