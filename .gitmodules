@@ -79,3 +79,8 @@
 	url = https://github.com/openSIL/openSIL.git
 	branch = turin_poc
 
+[submodule "3rdparty/secureboot_objects"]
+	path = 3rdparty/secureboot_objects
+	url = https://github.com/microsoft/secureboot_objects.git
+	update = none
+	ignore = dirty
