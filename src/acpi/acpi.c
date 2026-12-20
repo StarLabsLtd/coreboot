@@ -1599,7 +1599,7 @@ static unsigned long write_acpi_tables(const unsigned long start)
 
 		current = fw;
 		current = acpi_align_current(current);
-		if (rsdp->xsdt_address == 0) {
+		if (rsdp->revision < 2 || rsdp->xsdt_address == 0) {
 			acpi_rsdt_t *existing_rsdt = (acpi_rsdt_t *)(uintptr_t)rsdp->rsdt_address;
 
 			/*
