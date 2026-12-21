@@ -2,10 +2,13 @@
 
 #include <acpi/acpi.h>
 #include <cpu/x86/smm.h>
+#include <ec/starlabs/merlin/ec.h>
 #include <intelblocks/xhci.h>
 
 void mainboard_smi_sleep(u8 slp_typ)
 {
+	merlin_smi_sleep(slp_typ);
+
 	/*
 	 * Workaround: Reset the XHCI controller prior to S5 to avoid
 	 * XHCI preventing shutdown. Linux needs to put the XHCI into D3

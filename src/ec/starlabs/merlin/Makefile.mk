@@ -2,6 +2,7 @@
 
 ifneq ($(filter y,$(CONFIG_EC_STARLABS_ITE) $(CONFIG_EC_STARLABS_NUVOTON)),)
 ramstage-y += ssdt.c
+smm-y += smihandler.c
 endif
 
 ifeq ($(CONFIG_EC_STARLABS_ITE),y)

@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 
+#include <acpi/acpi.h>
 #include <console/console.h>
 #include <device/device.h>
 #include <device/pnp.h>
@@ -131,6 +132,12 @@ static void merlin_init(struct device *dev)
 			 get_ec_value_from_option("fan_mode", 0, fan_mode, ARRAY_SIZE(fan_mode)));
 
 	/*
+	 * If the sleep SMI did not save the hotkey settings, the EC has the only
+	 * current copy when resuming from S3.
+	 */
+	const bool restore_hotkeys = merlin_saves_hotkey_settings() || !acpi_is_wakeup_s3();
+
+	/*
 	 * Function Lock
 	 *
 	 * Setting:	fn_lock_state
@@ -141,9 +148,11 @@ static void merlin_init(struct device *dev)
 	 */
 	const uint8_t fn_lock_state[] = {UNLOCKED, LOCKED};
 
-	ec_write(ECRAM_FN_LOCK_STATE,
-		 get_ec_value_from_option(
-			 "fn_lock_state", 1, fn_lock_state, ARRAY_SIZE(fn_lock_state)));
+	if (restore_hotkeys)
+		ec_write(ECRAM_FN_LOCK_STATE,
+			 get_ec_value_from_option("fn_lock_state", 1,
+						  fn_lock_state,
+						  ARRAY_SIZE(fn_lock_state)));
 
 	/*
 	 * Trackpad State
@@ -156,9 +165,11 @@ static void merlin_init(struct device *dev)
 	 */
 	const uint8_t trackpad_state[] = {TRACKPAD_ENABLED, TRACKPAD_DISABLED};
 
-	ec_write(ECRAM_TRACKPAD_STATE,
-		 get_ec_value_from_option(
-			 "trackpad_state", 0, trackpad_state, ARRAY_SIZE(trackpad_state)));
+	if (restore_hotkeys)
+		ec_write(ECRAM_TRACKPAD_STATE,
+			 get_ec_value_from_option("trackpad_state", 0,
+						  trackpad_state,
+						  ARRAY_SIZE(trackpad_state)));
 
 	/*
 	 * Keyboard Backlight Brightness
@@ -174,11 +185,12 @@ static void merlin_init(struct device *dev)
 	const uint8_t kbl_brightness_fallback =
 		CONFIG(EC_STARLABS_KBL_LEVELS) ? KBL_LOW : KBL_ON;
 
-	ec_write(ECRAM_KBL_BRIGHTNESS,
-		 get_ec_value_from_option(
-			 "kbl_brightness",
-			 kbl_brightness_fallback,
-			 kbl_brightness, ARRAY_SIZE(kbl_brightness)));
+	if (restore_hotkeys)
+		ec_write(ECRAM_KBL_BRIGHTNESS,
+			 get_ec_value_from_option(
+				 "kbl_brightness",
+				 kbl_brightness_fallback,
+				 kbl_brightness, ARRAY_SIZE(kbl_brightness)));
 
 	/*
 	 * Keyboard Backlight State
@@ -188,11 +200,19 @@ static void merlin_init(struct device *dev)
 	 * Values:	Off, On
 	 * Default:	On
 	 *
-	 * Note:	Always enable, as the brightness level of `off` disables it.
+	 * Note:	Always enable on a normal boot, as the brightness level
+	 *		of `off` disables it.
 	 *
 	 */
+	const uint8_t kbl_state[] = {KBL_DISABLED, KBL_ENABLED};
 
-	ec_write(ECRAM_KBL_STATE, KBL_ENABLED);
+	if (merlin_saves_hotkey_settings() &&
+	    (acpi_is_wakeup_s3() || acpi_get_sleep_type() == ACPI_S4))
+		ec_write(ECRAM_KBL_STATE,
+			 get_ec_value_from_option("kbl_state", KBL_ENABLED,
+						  kbl_state, ARRAY_SIZE(kbl_state)));
+	else if (!acpi_is_wakeup_s3())
+		ec_write(ECRAM_KBL_STATE, KBL_ENABLED);
 }
 
 static struct device_operations ops = {
