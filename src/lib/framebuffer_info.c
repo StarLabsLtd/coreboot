@@ -88,6 +88,38 @@ fb_add_framebuffer_info_ex(const struct lb_framebuffer *fb)
 	return info;
 }
 
+enum cb_err fb_set_gop_format(struct lb_framebuffer *fb, uint32_t pixel_format,
+			      uint32_t pixels_per_line, uint64_t framebuffer_size)
+{
+	/* The two packed 8-bit formats in EFI_GRAPHICS_PIXEL_FORMAT. */
+	enum { GOP_RGBX = 0, GOP_BGRX = 1 };
+
+	if (pixel_format != GOP_RGBX && pixel_format != GOP_BGRX) {
+		printk(BIOS_ALERT, "Unsupported GOP pixel format %u\n", pixel_format);
+		return CB_ERR;
+	}
+
+	/* The byte stride must fit the coreboot table, including scanline padding. */
+	if (fb->x_resolution > pixels_per_line || pixels_per_line > UINT32_MAX / 4 ||
+	    (uint64_t)pixels_per_line * 4 * fb->y_resolution > framebuffer_size) {
+		printk(BIOS_ERR, "GOP framebuffer geometry exceeds its allocation\n");
+		return CB_ERR;
+	}
+
+	fb->bytes_per_line = pixels_per_line * 4;
+	fb->bits_per_pixel = 32;
+	fb->red_mask_pos = pixel_format == GOP_RGBX ? 0 : 16;
+	fb->red_mask_size = 8;
+	fb->green_mask_pos = 8;
+	fb->green_mask_size = 8;
+	fb->blue_mask_pos = pixel_format == GOP_RGBX ? 16 : 0;
+	fb->blue_mask_size = 8;
+	fb->reserved_mask_pos = 24;
+	fb->reserved_mask_size = 8;
+
+	return CB_SUCCESS;
+}
+
 /*
  * Allocates a new framebuffer info struct and fills it for 32/24/16bpp framebuffers.
  * Intended for drivers that only support reporting the current information or have a single

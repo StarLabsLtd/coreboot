@@ -16,7 +16,7 @@ struct hob_graphics_info {
 	uint32_t version;
 	uint32_t horizontal_resolution;
 	uint32_t vertical_resolution;
-	uint32_t pixel_format;		/* See enum pixel_format */
+	uint32_t pixel_format;		/* EFI_GRAPHICS_PIXEL_FORMAT */
 	uint32_t red_mask;
 	uint32_t green_mask;
 	uint32_t blue_mask;
