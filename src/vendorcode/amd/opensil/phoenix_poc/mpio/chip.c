@@ -1,6 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 
-#include <cbmem.h>
 #include <static.h>
 #include <amdblocks/ioapic.h>
 #include <device/device.h>
@@ -15,6 +14,10 @@
 #include <vendorcode/amd/opensil/opensil.h>
 #include <soc/iomap.h>
 #include <xSIM-api.h>
+
+#include <cbmem.h>
+#include <soc/opensil.h>
+#include <string.h>
 
 #include "chip.h"
 #include "../include/mpio_defs.h"
@@ -172,6 +175,41 @@ void opensil_mpio_per_device_config(struct device *dev)
 	if (mpio_port > 0)
 		mpio_data->PcieTopologyData.PortList[mpio_port - 1].Flags = 0;
 	mpio_port++;
+}
+
+const uint8_t *opensil_get_bridge_id_remap(void)
+{
+	SIL_CONTEXT ctx = {
+		.ApobBaseAddress = CONFIG_PSP_APOB_DRAM_ADDRESS,
+		.SilMemBaseAddress = (uintptr_t)cbmem_find(CBMEM_ID_AMD_OPENSIL)
+	};
+
+	if (!ctx.SilMemBaseAddress) {
+		printk(BIOS_ERR, "openSIL: Missing CBMEM entry\n");
+		return NULL;
+	}
+
+	const MPIOCLASS_PHX_INPUT_BLK *phx_data =
+		SilFindStructure(&ctx, SilId_MpioClass, MPIOCLASS_PHX_INSTANCE);
+
+	static_assert(ARRAY_SIZE(phx_data->BridgeIdRemappingTable) == MAX_BRIDGES,
+		      "Unexpected Phoenix bridge remap size");
+	if (!phx_data) {
+		printk(BIOS_ERR, "openSIL: Phoenix bridge remap unavailable\n");
+		return NULL;
+	}
+
+	const uint8_t *remap = phx_data->BridgeIdRemappingTable;
+	const size_t count = ARRAY_SIZE(phx_data->BridgeIdRemappingTable);
+	for (size_t i = 0; i < count; ++i) {
+		if (remap[i] >= count || memchr(remap, remap[i], i)) {
+			printk(BIOS_ERR, "openSIL: Invalid bridge remap[%zu] = %u\n",
+			       i, remap[i]);
+			return NULL;
+		}
+	}
+
+	return remap;
 }
 
 void opensil_mpio_global_config(void)

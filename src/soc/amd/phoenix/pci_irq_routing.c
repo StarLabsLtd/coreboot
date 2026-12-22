@@ -4,9 +4,9 @@
 #include <amdblocks/smn.h>
 #include <console/console.h>
 #include <device/pci_def.h>
+#include <soc/opensil.h>
+#include <string.h>
 #include <types.h>
-
-#define MAX_BRIDGES	20
 
 #define SMN_DEVICE_REMAP_BASE_ADDR		0x13b100b8
 #define SMN_PCI_INTERRUPT_ROUTING_BASE_ADDR	0x14300040
@@ -34,6 +34,16 @@ union ioapic_br_irq_routing {
 
 const struct pci_routing_info *get_pci_routing_table(size_t *entries)
 {
+	/* openSIL indexes the bridge remap by logical bridge ID. */
+	static const uint8_t logical_devfn[MAX_BRIDGES] = {
+		PCI_DEVFN(1, 1), PCI_DEVFN(1, 2), PCI_DEVFN(1, 3),
+		PCI_DEVFN(1, 4), PCI_DEVFN(1, 5), PCI_DEVFN(1, 6),
+		PCI_DEVFN(2, 1), PCI_DEVFN(2, 2), PCI_DEVFN(2, 3),
+		PCI_DEVFN(2, 4), PCI_DEVFN(2, 5), PCI_DEVFN(2, 6),
+		PCI_DEVFN(3, 1), PCI_DEVFN(3, 2), PCI_DEVFN(3, 3), PCI_DEVFN(3, 4),
+		PCI_DEVFN(4, 1),
+		PCI_DEVFN(8, 1), PCI_DEVFN(8, 2), PCI_DEVFN(8, 3),
+	};
 	static bool table_initialized;
 	static struct pci_routing_info routing_table[MAX_BRIDGES];
 
@@ -45,19 +55,32 @@ const struct pci_routing_info *get_pci_routing_table(size_t *entries)
 		return routing_table;
 	}
 
-	/*
-	 * For Phoenix, the logical and physical bridge numbers map 1:1, which may not be
-	 * the case for other SoCs.
-	 */
+	*entries = 0;
+	if (CONFIG(SOC_AMD_OPENSIL_STUB) || !CONFIG(SOC_AMD_OPENSIL_PHOENIX_POC))
+		return NULL;
+
+	const uint8_t *remap = opensil_get_bridge_id_remap();
+	if (!remap)
+		return NULL;
+
+	uint8_t bridge_id[MAX_BRIDGES];
 	for (size_t i = 0; i < MAX_BRIDGES; ++i) {
 		dev_remap.raw = smn_read32(SMN_DEVICE_REMAP_BASE_ADDR
 			+ sizeof(uint32_t) * i);
-		routing_table[i].devfn = (dev_remap.dev_num << 3) | dev_remap.fn_num;
+		uint8_t devfn = (dev_remap.dev_num << 3) | dev_remap.fn_num;
+		const uint8_t *bridge = memchr(logical_devfn, devfn, sizeof(logical_devfn));
+
+		if (!bridge || memchr(bridge_id, bridge - logical_devfn, i)) {
+			printk(BIOS_ERR, "Invalid or duplicate Phoenix bridge devfn %#x\n", devfn);
+			return NULL;
+		}
+		bridge_id[i] = bridge - logical_devfn;
+		routing_table[i].devfn = devfn;
 	}
 
 	for (size_t i = 0; i < MAX_BRIDGES; ++i) {
 		ioapic_routing.raw = smn_read32(SMN_PCI_INTERRUPT_ROUTING_BASE_ADDR
-			+ sizeof(uint32_t) * i);
+			+ sizeof(uint32_t) * remap[bridge_id[i]]);
 		routing_table[i].group = ioapic_routing.intr_grp;
 		routing_table[i].swizzle = ioapic_routing.intr_swz;
 		routing_table[i].bridge_irq = ioapic_routing.intr_map;
