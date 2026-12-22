@@ -9,6 +9,10 @@
 
 struct fb_info;
 
+/* Set stride and masks for a GOP mode after filling in both resolutions. */
+enum cb_err fb_set_gop_format(struct lb_framebuffer *fb, uint32_t pixel_format,
+			      uint32_t pixels_per_line, uint64_t framebuffer_size);
+
 struct fb_info *
 fb_add_framebuffer_info_ex(const struct lb_framebuffer *fb);
 
