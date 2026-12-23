@@ -3,7 +3,7 @@
 #include <soc/iomap.h>
 
 #define AWAC_GPE		0x72
-#define AWAC_WADT_AC		0x1800
+#define AWAC_WADT_AC		CONFIG_SOC_INTEL_COMMON_ACPI_TIME_ALARM_WADT_OFFSET
 #define AWAC_GCP_S4		0xb7
 #define AWAC_GCP_S5		0x1f7
 #define AWAC_AC_STATUS		1

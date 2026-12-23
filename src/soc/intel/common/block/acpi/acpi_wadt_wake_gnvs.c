@@ -7,8 +7,8 @@
 #include <soc/pm.h>
 #include <stdint.h>
 
-#define WADT_AC_REG		0x1800
-#define WADT_DC_REG		0x1804
+#define WADT_AC_REG		CONFIG_SOC_INTEL_COMMON_ACPI_TIME_ALARM_WADT_OFFSET
+#define WADT_DC_REG		(WADT_AC_REG + 4)
 #define WADT_DISABLED		((uint32_t)~0)
 #define WADT_AC_STATUS		(1 << 0)
 #define WADT_DC_STATUS		(1 << 1)

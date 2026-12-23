@@ -77,8 +77,8 @@ const struct pad_config gpio_table[] = {
 	PAD_CFG_NF(GPP_B11, NONE, DEEP, NF1),				/* PD Interrupt */
 	PAD_CFG_NF(GPP_C6, NONE, DEEP, NF1),				/* PD I2C Clock */
 	PAD_CFG_NF(GPP_C7, NONE, DEEP, NF1),				/* PD I2C Data */
-	PAD_CFG_NF(GPP_E18, NONE, DEEP, NF2),				/* TBT0 TXD */
-	PAD_CFG_NF(GPP_E19, NONE, DEEP, NF2),				/* TBT0 RXD */
+	PAD_CFG_NF(GPP_E18, NONE, DEEP, NF4),				/* TBT0 TXD */
+	PAD_CFG_NF(GPP_E19, NONE, DEEP, NF4),				/* TBT0 RXD */
 	PAD_CFG_GPO(GPP_A23, 0, DEEP),					/* Force Power */
 
 	/* High-Definition Audio */

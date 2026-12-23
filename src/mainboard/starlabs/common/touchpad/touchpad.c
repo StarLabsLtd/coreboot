@@ -558,6 +558,17 @@ static void starlabs_touchpad_prepare_settings(void *arg)
 		       starlabs_touchpad_cached_ctx.release, ret);
 	}
 
+	/* BS_PAYLOAD_BOOT does not run on S3 resume, so restore haptics here. */
+	if (acpi_is_wakeup_s3()) {
+		ret = starlabs_touchpad_retry(starlabs_touchpad_set_haptics_op,
+					      &starlabs_touchpad_cached_ctx);
+		if (ret != 0) {
+			printk(BIOS_WARNING,
+			       "Touchpad settings: resume haptics write %u failed: %d\n",
+			       starlabs_touchpad_cached_ctx.level, ret);
+		}
+	}
+
 	if (resume && starlabs_force_nvs)
 		starlabs_touchpad_refresh_force(&starlabs_touchpad_cached_ctx);
 }

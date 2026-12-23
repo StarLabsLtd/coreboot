@@ -3,11 +3,12 @@ chip soc/intel/alderlake
 	register "eist_enable"			= "true"
 	register "enable_c6dram"		= "true"
 	register "energy_efficient_turbo"	= "true"
+	register "ibecc.mode"			= "IBECC_MODE_ALL"
 	register "sagv"				= "SaGv_Enabled"
 
 	# Serial I/O
 	register "serial_io_i2c_mode" = "{
-		[PchSerialIoIndexI2C0]		= PchSerialIoSkipInit,
+		[PchSerialIoIndexI2C0]		= PchSerialIoPci,
 		[PchSerialIoIndexI2C3]		= PchSerialIoPci,
 	}"
 

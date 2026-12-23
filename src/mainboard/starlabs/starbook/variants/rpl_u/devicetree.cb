@@ -6,6 +6,7 @@ chip soc/intel/alderlake
 	register "enable_c1e"				= "true"
 	register "enable_c6dram"			= "true"
 	register "energy_efficient_turbo"		= "true"
+	register "ibecc.mode"				= "IBECC_MODE_ALL"
 	register "sagv"					= "SaGv_Enabled"
 
 	# Serial I/O
@@ -86,7 +87,7 @@ chip soc/intel/alderlake
 			end
 		end
 		device ref tbt_pcie_rp0	on  end
-		device ref tbt_pcie_rp1	on  end
+		device ref tbt_pcie_rp1	off end
 		device ref tcss_xhci	on
 			chip drivers/usb/acpi
 				device ref tcss_root_hub on

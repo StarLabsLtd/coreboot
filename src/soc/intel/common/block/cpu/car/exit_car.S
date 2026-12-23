@@ -94,7 +94,11 @@ car_nem_enhanced_teardown:
 	/* Reset CLOS selector to 0 */
 	mov	$IA32_PQR_ASSOC, %ecx
 	rdmsr
+#if CONFIG(COS_MAPPED_TO_MSB)
 	and	$~IA32_PQR_ASSOC_MASK, %edx
+#else
+	and	$~IA32_PQR_ASSOC_MASK, %eax
+#endif
 	wrmsr
 #if CONFIG(CAR_HAS_L3_PROTECTED_WAYS)
 	/* Set MSR 0xC85 L3_Protected_ways = 0x00000 */

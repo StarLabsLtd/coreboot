@@ -5,6 +5,8 @@ chip soc/amd/cezanne
 	# Memory
 	register "i2c_pad[2].rx_level"		= "I2C_PAD_RX_3_3V"
 	register "gpp_clk_config[1]"		= "GPP_CLK_REQ"	# LAN (02.1 / CLKREQ1)
+	register "gpp_clk_config[2]"		= "GPP_CLK_OFF"
+	register "gpp_clk_config[3]"		= "GPP_CLK_OFF"
 	register "gpp_clk_config[4]"		= "GPP_CLK_REQ"	# Auxiliary lane (01.2 / CLKREQ4)
 	register "gpp_clk_config[5]"		= "GPP_CLK_REQ"	# M.2 SSD (02.4 / CLKREQ5)
 	register "gpp_clk_config[6]"		= "GPP_CLK_REQ"	# WIFI (02.2 / CLKREQ6)
