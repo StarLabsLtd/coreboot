@@ -36,7 +36,7 @@ CONFIG_IFWI_STITCH_IMAGE=y
 CONFIG_IFWI_CSE_IMAGE="3rdparty/blobs/mainboard/starlabs/lite/glk/cse_image.bin"
 CONFIG_IFWI_PMCP="3rdparty/blobs/mainboard/starlabs/lite/glk/pmcp.bin"
 CONFIG_IFWI_PRIVATE_KEY="/home/sean/Documents/stitch/private.pem"
-CONFIG_IFWI_DESCRIPTOR="/home/sean/Documents/stitch/glk_ami_inputs/descriptor.bin"
+CONFIG_IFWI_DESCRIPTOR="3rdparty/blobs/mainboard/starlabs/lite/glk/descriptor.bin"
 CONFIG_IFWI_FIT_TOOL_VERSION=0x539001a00000004
 
 # FSP #
