@@ -3,7 +3,7 @@
 #ifndef STARLABS_GNVS_H
 #define STARLABS_GNVS_H
 
-#include <starlabs/efi_option_smi.h>
+#include <types.h>
 
 struct starlabs_touchpad_force_nvs {
 	uint16_t press;
@@ -12,7 +12,6 @@ struct starlabs_touchpad_force_nvs {
 };
 
 struct starlabs_device_nvs {
-	struct starlabs_dnvs_efiopt efi_option;
 	struct starlabs_touchpad_force_nvs touchpad;
 };
 

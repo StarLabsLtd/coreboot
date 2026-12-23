@@ -6,6 +6,5 @@
 #include <types.h>
 
 int variant_smi_apmc(u8 command);
-int starlabs_efi_option_smi(void);
 
 #endif

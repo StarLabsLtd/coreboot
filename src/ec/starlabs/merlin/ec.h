@@ -12,6 +12,18 @@
 struct device;
 
 void merlin_fill_ssdt(const struct device *dev);
+void merlin_smi_sleep(uint8_t slp_typ);
+void merlin_smi_apmc(uint8_t cmd);
+
+/* APMC command that _PTS sends to save the hotkey settings before a reboot. */
+#define MERLIN_APMC_SAVE_HOTKEYS	0xe2
+
+/* Whether merlin_smi_sleep() saves the hotkey settings. Only ASS writes to protected flash. */
+static inline bool merlin_saves_hotkey_settings(void)
+{
+	return CONFIG(USE_UEFI_VARIABLE_STORE) &&
+		(CONFIG(ASS) || !CONFIG(BOOTMEDIA_SMM_BWP));
+}
 
 /*
  * Define the expected value of the PNP base address that is fixed through
@@ -89,6 +101,7 @@ void merlin_fill_ssdt(const struct device *dev);
 
 /* Trackpad State */
 #define TRACKPAD_ENABLED	0x00
+#define TRACKPAD_REENABLED	0x11
 #define TRACKPAD_DISABLED	0x22
 
 /* Keyboard Brightness Levels */

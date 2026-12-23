@@ -32,5 +32,10 @@ CPPFLAGS_common += -I$(src)/mainboard/starlabs/common/include
 ramstage-$(CONFIG_ACPI_SOC_NVS) += gnvs.c
 ramstage-$(CONFIG_STARLABS_AUTOMATIC_START) += automatic_start.c
 smm-$(CONFIG_STARLABS_AUTOMATIC_START) += automatic_start.c
-smm-$(CONFIG_STARLABS_ACPI_EFI_OPTION_SMI) += smihandler.c
+
 smm-y += smi_apmc.c
+
+# The Lite has its own handler.
+ifneq ($(CONFIG_BOARD_STARLABS_LITE_SERIES),y)
+smm-y += smihandler.c
+endif
