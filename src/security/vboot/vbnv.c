@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 
 #include <assert.h>
+#include <console/console.h>
 #include <string.h>
 #include <types.h>
 #include <security/vboot/misc.h>
@@ -52,12 +53,14 @@ void regen_vbnv_crc(uint8_t *vbnv_copy)
  */
 void read_vbnv(uint8_t *vbnv_copy)
 {
-	if (CONFIG(VBOOT_VBNV_CMOS))
+	if (CONFIG(VBOOT_VBNV_CMOS)) {
 		read_vbnv_cmos(vbnv_copy);
-	else if (CONFIG(VBOOT_VBNV_FLASH))
-		read_vbnv_flash(vbnv_copy);
-	else
+	} else if (CONFIG(VBOOT_VBNV_FLASH)) {
+		if (read_vbnv_flash(vbnv_copy) && CONFIG(SECURITY_FAIL_CLOSED))
+			die("Failed to read VBNV from flash\n");
+	} else {
 		dead_code();
+	}
 
 	/* Check data for consistency */
 	if (!verify_vbnv(vbnv_copy))
@@ -68,14 +71,16 @@ void read_vbnv(uint8_t *vbnv_copy)
  * Write VBNV data to configured storage backend.
  * This assumes that the caller has updated the CRC already.
  */
-void save_vbnv(const uint8_t *vbnv_copy)
+int save_vbnv(const uint8_t *vbnv_copy)
 {
-	if (CONFIG(VBOOT_VBNV_CMOS))
+	if (CONFIG(VBOOT_VBNV_CMOS)) {
 		save_vbnv_cmos(vbnv_copy);
-	else if (CONFIG(VBOOT_VBNV_FLASH))
-		save_vbnv_flash(vbnv_copy);
-	else
+		return 0;
+	} else if (CONFIG(VBOOT_VBNV_FLASH)) {
+		return save_vbnv_flash(vbnv_copy);
+	} else {
 		dead_code();
+	}
 }
 
 /* Read the USB Device Controller(UDC) enable flag from VBNV. */

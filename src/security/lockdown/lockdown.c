@@ -5,6 +5,7 @@
 #include <console/console.h>
 #include <bootstate.h>
 #include <fmap.h>
+#include <security/lockdown/lockdown.h>
 
 /*
  * Enables read- /write protection of the bootmedia.
@@ -14,6 +15,11 @@ void boot_device_security_lockdown(void)
 	const struct region_device *rdev = NULL;
 	struct region_device dev;
 	enum bootdev_prot_type lock_type;
+
+	if (!boot_media_lock_requested()) {
+		printk(BIOS_WARNING, "BM-LOCKDOWN: bios_lock is disabled, leaving boot media unlocked\n");
+		return;
+	}
 
 	printk(BIOS_DEBUG, "BM-LOCKDOWN: Enabling boot media protection scheme ");
 
@@ -57,21 +63,29 @@ void boot_device_security_lockdown(void)
 		rdev = boot_device_ro();
 	}
 
-	if (rdev && boot_device_wp_region(rdev, lock_type) >= 0)
+	if (rdev && boot_device_wp_region(rdev, lock_type) >= 0) {
 		printk(BIOS_INFO, "BM-LOCKDOWN: Enabled bootmedia protection\n");
-	else
+	} else {
 		printk(BIOS_ERR, "BM-LOCKDOWN: Failed to enable bootmedia protection\n");
+		if (CONFIG(BOOTMEDIA_LOCK_FAILURE_FATAL))
+			die("Required boot-media protection failed\n");
+	}
 
 	if (CONFIG(BOOTMEDIA_LOCK_TOPSWAP)) {
 		/*
 		 * Additionally set a protected range for the BOOTBLOCK region
 		 */
-		if (fmap_locate_area_as_rdev("BOOTBLOCK", &dev) < 0)
+		if (fmap_locate_area_as_rdev("BOOTBLOCK", &dev) < 0) {
 			printk(BIOS_ERR, "BM-LOCKDOWN: Could not find region 'BOOTBLOCK'\n");
-		else if (boot_device_wp_region(&dev, lock_type) >= 0)
+			if (CONFIG(BOOTMEDIA_LOCK_FAILURE_FATAL))
+				die("Required BOOTBLOCK region is missing\n");
+		} else if (boot_device_wp_region(&dev, lock_type) >= 0) {
 			printk(BIOS_INFO, "BM-LOCKDOWN: Enabled bootmedia protection for BOOTBLOCK\n");
-		else
+		} else {
 			printk(BIOS_ERR, "BM-LOCKDOWN: Failed to enable bootmedia protection for BOOTBLOCK\n");
+			if (CONFIG(BOOTMEDIA_LOCK_FAILURE_FATAL))
+				die("Required BOOTBLOCK protection failed\n");
+		}
 	}
 }
 
