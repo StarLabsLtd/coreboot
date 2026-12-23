@@ -196,7 +196,7 @@ static bool cbfs_file_hash_mismatch(const void *buffer, size_t size,
 		}
 	}
 
-	if (CONFIG(TPM_MEASURED_BOOT) && !ENV_SMM) {
+	if (CONFIG(TPM_MEASURED_BOOT) && !ENV_SMM && !tspi_resume_retains_measurements()) {
 		struct vb2_hash calculated_hash;
 
 		/* No need to re-hash file if we already have it from verification. */
@@ -209,9 +209,11 @@ static bool cbfs_file_hash_mismatch(const void *buffer, size_t size,
 		}
 
 		if (!hash ||
-		    tspi_cbfs_measurement(mdata->h.filename, be32toh(mdata->h.type), hash))
+		    tspi_cbfs_measurement(mdata->h.filename, be32toh(mdata->h.type), hash)) {
 			ERROR("failed to measure '%s' into TPM log\n", mdata->h.filename);
-			/* We intentionally continue to boot on measurement errors. */
+			if (CONFIG(SECURITY_FAIL_CLOSED))
+				die("Required CBFS measurement failed\n");
+		}
 	}
 
 	return false;
