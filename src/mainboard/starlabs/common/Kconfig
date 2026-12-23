@@ -2,6 +2,25 @@
 
 if VENDOR_STARLABS
 
+if PAYLOAD_EDK2 && EDK2_REPOSITORY = "https://github.com/starlabsltd/edk2" && \
+	EDK2_BOOTSPLASH_FILE = "3rdparty/blobs/mainboard/starlabs/Logo-HiDPI.bmp" && \
+	!EDK2_CBFS_ASSETS
+
+config BMP_LOGO
+	default y
+
+config BMP_LOGO_FILE_NAME
+	default EDK2_BOOTSPLASH_FILE if BMP_LOGO
+
+config BOOT_SPLASH_HANDOFF
+	default y if BMP_LOGO && LINEAR_FRAMEBUFFER && !USE_COREBOOT_FOR_BMP_RENDERING && \
+		!PLATFORM_USES_FSP1_1
+
+config BMP_LOGO_HIDPI
+	default y if BOOT_SPLASH_HANDOFF && BMP_LOGO_FILE_NAME = EDK2_BOOTSPLASH_FILE
+
+endif
+
 config EDK2_BOOTSPLASH_FILE
 	string
 	default "3rdparty/blobs/mainboard/starlabs/Logo.bmp"
