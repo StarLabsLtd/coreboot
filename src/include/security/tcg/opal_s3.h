@@ -19,6 +19,9 @@
 /* The payload continues booting without S3 unlock for this drive. */
 #define OPAL_SMM_UNSUPPORTED_DEVICE 9
 
+/* The payload treats late enrollment as a device error. */
+#define OPAL_SMM_ENROLLMENT_CLOSED 10
+
 #define OPAL_S3_SMM_CTX_SIGNATURE 0x3353504f /* "OPS3" */
 #define OPAL_S3_SMM_CTX_VERSION   0x0001
 /*

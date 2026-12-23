@@ -9,6 +9,7 @@
 #include <device/pci_def.h>
 #include <device/pci_ops.h>
 #include <device/pci_type.h>
+#include <efi_variable_service.h>
 #include <security/tcg/opal_s3.h>
 #include <security/tcg/opal_s3_smm.h>
 #include <vendorcode/tcg/opal/opal_unlock.h>
@@ -257,11 +258,22 @@ static u32 opal_s3_set_secret(const struct opal_s3_smm_ctx *ctx)
 
 	nvme_dev = PCI_DEV(ctx->bus, ctx->dev, ctx->func);
 	if (CONFIG(ASS)) {
+		bool allowed;
+
 		/* Enroll only a drive at the BAR that firmware assigned and sealed. */
 		if (ctx->dev <= 31 && ctx->func <= 7)
 			bar = opal_s3_find_trusted_bar(nvme_dev);
 		if (!bar || opal_s3_read_bar(nvme_dev, &bar_low, &bar_high) != bar->base) {
 			ret = OPAL_SMM_UNSUPPORTED_DEVICE;
+			goto out;
+		}
+		if (ass_boot_access(&allowed) != CB_SUCCESS) {
+			ret = CONFIG(SECURITY_FAIL_CLOSED) ? OPAL_SMM_ENROLLMENT_CLOSED :
+							    OPAL_SMM_UNSUPPORTED_DEVICE;
+			goto out;
+		}
+		if (!allowed) {
+			ret = OPAL_SMM_ENROLLMENT_CLOSED;
 			goto out;
 		}
 	}

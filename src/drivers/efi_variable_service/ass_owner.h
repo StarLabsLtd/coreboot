@@ -71,6 +71,8 @@ struct ass_owner {
 
 /* Load the store that ramstage prepared. The caller has set region and zeroed the rest. */
 uint32_t ass_owner_open(struct ass_owner *owner);
+/* Reload the flash store if the preceding write failed. */
+uint32_t ass_owner_settle(struct ass_owner *owner);
 /* Make room at ReadyToBoot, as nothing is rewritten once the OS has started */
 uint32_t ass_owner_ready(struct ass_owner *owner);
 void ass_owner_enter_runtime(struct ass_owner *owner);

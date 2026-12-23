@@ -22,6 +22,9 @@ void lb_efi_variable_service(struct lb_header *header);
 uint32_t ass_communicate(void);
 enum cb_err ass_finalize(void);
 
+/* Report whether ASS is available and has yet to receive ReadyToBoot. */
+enum cb_err ass_boot_access(bool *allowed);
+
 enum cb_err ass_set_uint(const char *name, uint32_t value);
 /* CB_ERR_NOT_IMPLEMENTED means that the service has not started. */
 enum cb_err ass_get_uint(const char *name, uint32_t *value);
