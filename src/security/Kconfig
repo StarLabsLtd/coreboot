@@ -4,7 +4,10 @@ config SECURITY_FAIL_CLOSED
 	bool "Stop boot when security protection fails"
 	help
 	  Stop boot if SMM finalization, GPIO locking, early DMA protection or
-	  starting ROM Armor fails. With ASS, also stop if SPI write protection
+	  starting ROM Armor fails. With measured boot, stop on TPM setup,
+	  CBFS measurement and TPM 2.0 event log failures. With verified
+	  boot, require successful TPM setup and PCR extensions in recovery.
+	  With ASS, also stop if SPI write protection
 	  cannot be restored or the SPI BAR moves, refuse a variable store that
 	  cannot be read instead of starting an empty one, and return an error
 	  for a boot phase if a write or the memory overwrite lock fails there.

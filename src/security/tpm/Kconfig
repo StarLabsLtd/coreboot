@@ -108,6 +108,8 @@ config TPM_LOG_TPM1
 config TPM_LOG_TPM2
 	bool "TPM 2.0 format"
 	depends on TPM1 || TPM2
+	# A fixed bank cannot cover both families when vboot detects the TPM at runtime.
+	depends on !(SECURITY_FAIL_CLOSED && VBOOT && TPM1 && TPM2)
 	help
 	  Log per TPM 2.0 specification.
 	  See "TCG PC Client Platform Firmware Profile Specification".
@@ -120,14 +122,20 @@ choice
 	default TPM_HASH_SHA1 if TPM1
 	default TPM_HASH_SHA256 if TPM2
 
+# The TPM 2.0 log stores one bank. IFWI supplies SHA256 and vboot uses
+# SHA1 for TPM 1.2 or SHA256 for TPM 2.0, depending on the TPM family.
 config TPM_HASH_SHA1
 	bool "SHA1"
+	depends on !SECURITY_FAIL_CLOSED || (!IFWI_MEASURED_BOOT && (!VBOOT || TPM1))
 config TPM_HASH_SHA256
 	bool "SHA256"
+	depends on !SECURITY_FAIL_CLOSED || !VBOOT || TPM2
 config TPM_HASH_SHA384
 	bool "SHA384"
+	depends on !SECURITY_FAIL_CLOSED || (!VBOOT && !IFWI_MEASURED_BOOT)
 config TPM_HASH_SHA512
 	bool "SHA512"
+	depends on !SECURITY_FAIL_CLOSED || (!VBOOT && !IFWI_MEASURED_BOOT)
 
 endchoice
 

@@ -184,6 +184,8 @@ tpm_result_t tpm_setup(int s3flag)
 
 #if CONFIG(TPM1)
 	rc = tpm1_invoke_state_machine();
+	if (CONFIG(SECURITY_FAIL_CLOSED) && rc != TPM_SUCCESS)
+		return tpm_setup_epilogue(rc);
 #endif
 	if (CONFIG(TPM_MEASURED_BOOT))
 		rc = tspi_measure_cache_to_pcr();
@@ -281,6 +283,9 @@ tpm_result_t tpm_measure_region(const struct region_device *rdev, uint8_t pcr,
 
 	if (!rdev || !rname)
 		return TPM_CB_INVALID_ARG;
+
+	if (tspi_resume_retains_measurements())
+		return TPM_SUCCESS;
 
 	digest_len = vb2_digest_size(TPM_MEASURE_ALGO);
 	assert(digest_len <= sizeof(digest));

@@ -3,6 +3,7 @@
 #ifndef __SECURITY_TSPI_CRTM_H__
 #define __SECURITY_TSPI_CRTM_H__
 
+#include <console/console.h>
 #include <program_loading.h>
 #include <security/tpm/tspi.h>
 #include <security/tpm/tss_errors.h>
@@ -10,7 +11,17 @@
 #include <vb2_sha.h>
 
 #if CONFIG(TPM_LOG_CB)
-#  define TPM_MEASURE_ALGO (tlcl_get_family() == TPM_1 ? VB2_HASH_SHA1 : VB2_HASH_SHA256)
+static inline enum vb2_hash_algorithm tpm_cb_measure_algo(void)
+{
+	/* A new stage may measure a file before its first TPM command. */
+	if (CONFIG(SECURITY_FAIL_CLOSED) && CONFIG(VBOOT) &&
+	    tlcl_get_family() == TPM_UNKNOWN && tlcl_lib_init() != TPM_SUCCESS)
+		die("Cannot determine the TPM family for measured boot\n");
+
+	return tlcl_get_family() == TPM_1 ? VB2_HASH_SHA1 : VB2_HASH_SHA256;
+}
+
+#  define TPM_MEASURE_ALGO tpm_cb_measure_algo()
 #elif CONFIG(TPM_LOG_TPM1)
 #  define TPM_MEASURE_ALGO VB2_HASH_SHA1
 #elif CONFIG(TPM_LOG_TPM2)
