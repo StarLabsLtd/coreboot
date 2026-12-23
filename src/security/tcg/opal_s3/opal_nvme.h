@@ -37,7 +37,8 @@ enum opal_nvme_status {
  * The scratch memory must not be in SMRAM. It must be preserved across S3.
  */
 enum opal_nvme_status opal_nvme_init(struct opal_nvme *nvme, pci_devfn_t dev,
-				     void *scratch, size_t scratch_size);
+				     void *scratch, size_t scratch_size,
+				     u32 mmio_size);
 void opal_nvme_deinit(struct opal_nvme *nvme);
 
 int opal_nvme_security_send(struct opal_nvme *nvme, u8 protocol, u16 sp_specific,

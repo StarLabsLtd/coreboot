@@ -143,7 +143,8 @@ static int nvme_admin_cmd(struct opal_nvme *nvme, const struct nvme_sq_entry *cm
 }
 
 enum opal_nvme_status opal_nvme_init(struct opal_nvme *nvme, pci_devfn_t dev,
-				     void *scratch, size_t scratch_size)
+				     void *scratch, size_t scratch_size,
+				     u32 mmio_size)
 {
 	u64 regs;
 	u16 pmcap;
@@ -198,8 +199,8 @@ enum opal_nvme_status opal_nvme_init(struct opal_nvme *nvme, pci_devfn_t dev,
 	/* The completion doorbell can lie beyond the initial register range. */
 	const size_t register_size = MAX(NVME_REGS_MIN_SIZE,
 					 0x1000U + nvme->dstrd_bytes + sizeof(u32));
-	if (smm_points_to_smram(nvme->regs, register_size)) {
-		printk(BIOS_ERR, "OPAL NVMe: doorbell overlaps SMRAM or wraps\n");
+	if (register_size > mmio_size || smm_points_to_smram(nvme->regs, register_size)) {
+		printk(BIOS_ERR, "OPAL NVMe: invalid doorbell range\n");
 		pci_and_config16(dev, PCI_COMMAND, ~(PCI_COMMAND_MEMORY | PCI_COMMAND_MASTER));
 		return OPAL_NVME_INVALID_RANGE;
 	}
