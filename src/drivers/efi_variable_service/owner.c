@@ -28,7 +28,7 @@ static uint32_t load(struct ass_owner *owner)
 }
 
 /* After a failed write, follow what the flash holds. */
-static uint32_t settle(struct ass_owner *owner)
+uint32_t ass_owner_settle(struct ass_owner *owner)
 {
 	return owner->failed ? load(owner) : ASS_STATUS_SUCCESS;
 }
@@ -196,11 +196,11 @@ uint32_t ass_owner_open(struct ass_owner *owner)
 		if (ass_store_find_known(&owner->stored, ASS_CUSTOM_KEYS, &var) &&
 		    replace(owner, &owner->stored, &var, NULL))
 			printk(BIOS_WARNING, "ASS: CustomKeys was not removed\n");
-		return settle(owner);
+		return ass_owner_settle(owner);
 	}
 	if (standard_keys(owner) ? drop_keys(owner) : set_custom_keys(owner, 1))
 		printk(BIOS_WARNING, "ASS: the stored Secure Boot keys were not settled\n");
-	return settle(owner);
+	return ass_owner_settle(owner);
 }
 
 static size_t free_space(const struct ass_store *store, bool after_rewrite)
@@ -220,7 +220,7 @@ static size_t free_space(const struct ass_store *store, bool after_rewrite)
 uint32_t ass_owner_ready(struct ass_owner *owner)
 {
 	struct ass_store *store = &owner->stored;
-	uint32_t status = settle(owner);
+	uint32_t status = ass_owner_settle(owner);
 
 	owner->ready = true;
 	if (status)
@@ -245,7 +245,7 @@ static bool secure_boot(const struct ass_owner *owner)
 
 void ass_owner_enter_runtime(struct ass_owner *owner)
 {
-	settle(owner);
+	ass_owner_settle(owner);
 	owner->secure_boot = secure_boot(owner);
 	owner->ready = true;
 	owner->runtime = true;
@@ -300,7 +300,7 @@ uint32_t ass_owner_get(struct ass_owner *owner, const void *guid, const void *na
 		       size_t name_size, struct ass_var *var)
 {
 	const enum ass_known known = ass_identify(guid, name, name_size);
-	const uint32_t status = settle(owner);
+	const uint32_t status = ass_owner_settle(owner);
 	struct ass_store *store;
 
 	if (status)
@@ -318,7 +318,7 @@ uint32_t ass_owner_next(struct ass_owner *owner, const void *guid, const void *n
 			size_t name_size, struct ass_var *var)
 {
 	const struct ass_store *stores[] = { &owner->stored, &owner->temporary };
-	const uint32_t status = settle(owner);
+	const uint32_t status = ass_owner_settle(owner);
 	const bool standard = standard_keys(owner);
 	bool found = name_size == sizeof(uint16_t);
 	size_t i = standard ? ASS_PK : ASS_SETUP_MODE, offset = 0;
@@ -357,7 +357,7 @@ uint32_t ass_owner_query(struct ass_owner *owner, uint32_t attributes,
 {
 	const struct ass_store *store = attributes & EFI_VARIABLE_NON_VOLATILE ?
 		&owner->stored : &owner->temporary;
-	const uint32_t status = settle(owner);
+	const uint32_t status = ass_owner_settle(owner);
 	size_t available;
 
 	if (status)
@@ -526,7 +526,7 @@ uint32_t ass_owner_set(struct ass_owner *owner, const struct ass_var *request, b
 	const uint32_t attributes = request->attributes;
 	const enum ass_known known = ass_identify(request->guid, request->name,
 						  request->name_size);
-	uint32_t status = settle(owner);
+	uint32_t status = ass_owner_settle(owner);
 
 	if (status)
 		return status;

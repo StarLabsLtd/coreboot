@@ -231,6 +231,17 @@ uint32_t ass_communicate(void)
 	return ass_soc_request_allowed() ? status : ASS_STATUS_DEVICE_ERROR;
 }
 
+enum cb_err ass_boot_access(bool *allowed)
+{
+	if (current_state != SERVICE_READY || !ass_soc_request_allowed() ||
+	    ass_owner_settle(&ass->owner))
+		return CB_EFI_ACCESS_ERROR;
+
+	/* ReadyToBoot closes access. S3 resume enters runtime directly. */
+	*allowed = !ass->owner.ready;
+	return CB_SUCCESS;
+}
+
 enum cb_err ass_get_uint(const char *name, uint32_t *value)
 {
 	if (!name || !value)
