@@ -147,6 +147,50 @@ static int get_handoff(void)
 	return 0;
 }
 
+#if CONFIG(ASS_FLASH_RANGES)
+/* The windows, at their place in the whole flash */
+static bool window_allowed(void)
+{
+	return ass_soc_flash_allowed() && boot_device_rw();
+}
+
+static ssize_t window_readat(const struct region_device *rdev, void *data, size_t offset,
+			     size_t size)
+{
+	return window_allowed() ? rdev_readat(boot_device_rw(), data, offset, size) : -1;
+}
+
+static ssize_t window_writeat(const struct region_device *rdev, const void *data,
+			      size_t offset, size_t size)
+{
+	struct ass_spi_window window;
+	ssize_t ret;
+
+	if (!window_allowed() || !ass_soc_spi_begin(&window))
+		return -1;
+	ret = rdev_writeat(boot_device_rw(), data, offset, size);
+	return ass_soc_spi_end(&window) ? ret : -1;
+}
+
+static const struct region_device_ops window_ops = {
+	.readat = window_readat,
+	.writeat = window_writeat,
+};
+
+static void find_windows(struct ass_owner *owner)
+{
+	const struct region_device windows[ASS_WINDOWS] = {
+		REGION_DEV_INIT(&window_ops, ASS_BOOT_WINDOW_START, ASS_BOOT_WINDOW_SIZE),
+		REGION_DEV_INIT(&window_ops, ASS_RUNTIME_WINDOW_START, ASS_RUNTIME_WINDOW_SIZE),
+	};
+
+	for (size_t i = 0; i < ASS_WINDOWS; i++)
+		owner->windows[i].region = windows[i];
+}
+#else
+static void find_windows(struct ass_owner *owner) { }
+#endif
+
 static uint32_t start_owner(bool resume)
 {
 	const struct region_device region = REGION_DEV_INIT(&store_ops, 0, handoff->store_size);
@@ -155,13 +199,19 @@ static uint32_t start_owner(bool resume)
 	if (resume) {
 		if (!handoff->owner_started)
 			return ASS_STATUS_DEVICE_ERROR;
-		/* SMRAM still matches the flash, which hasn't changed since */
+		/* The retained store may include values staged in the mailbox windows. */
+		if (CONFIG(ASS_FLASH_RANGES) && owner->store_locked != ass_soc_ranges_active()) {
+			printk(BIOS_ERR, "ASS: flash protection changed on S3 resume\n");
+			ass_soc_reset();
+		}
 		owner->region = region;
+		find_windows(owner);
 		ass_owner_enter_runtime(owner);
 		return ASS_STATUS_SUCCESS;
 	}
 	memset(ass, 0, offsetof(struct ass_state, message));
 	owner->region = region;
+	find_windows(owner);
 	for (size_t i = 0, used = 0; i < ARRAY_SIZE(handoff->key_size); i++) {
 		const size_t size = handoff->key_size[i];
 

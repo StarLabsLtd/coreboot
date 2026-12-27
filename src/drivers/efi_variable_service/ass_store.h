@@ -139,6 +139,7 @@ enum ass_known {
 	ASS_CUSTOM_KEYS,
 	ASS_MOR,
 	ASS_MOR_LOCK,
+	ASS_LOCKED_NAMES,
 	ASS_UNKNOWN,
 };
 

@@ -6,13 +6,16 @@
  */
 
 #include <acpi/acpi.h>
+#include <boot_device.h>
 #include <bootstate.h>
 #include <cbmem.h>
 #include <console/console.h>
 #include <cpu/x86/cache.h>
 #include <fmap.h>
+#include <reset.h>
 #include <smmstore.h>
 
+#include "ass_replay.h"
 #include "ass_store_prepare.h"
 
 _Static_assert(FMAP_SECTION_SMMSTORE_SIZE % (2 * SMM_BLOCK_SIZE) == 0,
@@ -70,6 +73,33 @@ enum cb_err ass_open(const struct region_device *region, struct ass_workspace *w
 	return ret == CB_EFI_FVH_INVALID ? create_store(ws) : ret;
 }
 
+/* Apply what the last boot could not write. Return true if coreboot must start again. */
+static bool replay_windows(const struct region_device *store)
+{
+#if CONFIG(ASS_FLASH_RANGES)
+	const struct region_device *flash = boot_device_rw();
+	enum ass_replay_result result = ASS_REPLAY_NOTHING;
+	struct region_device windows[ASS_WINDOWS];
+	struct ass_replay_workspace *ws = cbmem_add(CBMEM_ID_ASS_WORKSPACE, sizeof(*ws));
+
+	if (!ws) {
+		printk(BIOS_ERR, "ASS: no memory to replay changes\n");
+		return false;
+	}
+	if (!flash || rdev_chain(&windows[ASS_BOOT_WINDOW], flash, ASS_BOOT_WINDOW_START,
+				 ASS_BOOT_WINDOW_SIZE) ||
+	    rdev_chain(&windows[ASS_RUNTIME_WINDOW], flash, ASS_RUNTIME_WINDOW_START,
+		       ASS_RUNTIME_WINDOW_SIZE))
+		printk(BIOS_ERR, "ASS: cannot reach the windows\n");
+	else
+		result = ass_replay(store, windows, ws);
+	cbmem_entry_remove(cbmem_entry_find(CBMEM_ID_ASS_WORKSPACE));
+	return result == ASS_REPLAY_OPTIONS;
+#else
+	return false;
+#endif
+}
+
 static void prepare_store(void *unused)
 {
 	struct region_device region;
@@ -87,10 +117,17 @@ static void prepare_store(void *unused)
 		printk(BIOS_ERR, "ASS: no memory to open the store\n");
 		return;
 	}
-	if (ass_open(&region, ws) != CB_SUCCESS)
+	const enum cb_err ret = ass_open(&region, ws);
+
+	if (ret != CB_SUCCESS)
 		printk(BIOS_ERR, "ASS: could not prepare the store\n");
 	/* The newest CBMEM entry, so its memory can be given back */
 	cbmem_entry_remove(cbmem_entry_find(CBMEM_ID_ASS_WORKSPACE));
+	if (ret == CB_SUCCESS && replay_windows(&region)) {
+		/* This boot has read some options already. */
+		printk(BIOS_INFO, "ASS: restarting with the changed options\n");
+		board_reset();
+	}
 	/* Options are read through the mapping. */
 	wbinvd();
 }

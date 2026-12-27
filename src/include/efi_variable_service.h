@@ -56,6 +56,19 @@ bool ass_soc_seal_spi_bar(uint32_t *retained, bool resume);
 uintptr_t ass_soc_sealed_spi_bar(uintptr_t bar);
 /* Report whether a protected range register covers any part of the range. */
 bool ass_soc_range_write_protected(const struct region *range);
+/* With ASS_FLASH_RANGES: whether locked ranges protect the flash on this boot. */
+bool ass_soc_ranges_active(void);
+/* Lock the variable store until reset. */
+bool ass_soc_lock_store(void);
+/* Lock the boot window and the flash controller, once every other range is locked. */
+bool ass_soc_seal_flash(void);
+__noreturn void ass_soc_reset(void);
+/* Bench test: record a step of a boot that uses the ranges. */
+#if CONFIG(ASS_FLASH_RANGES_ONE_BOOT)
+void ass_soc_trace(uint32_t step, uint32_t a, uint32_t b);
+#else
+static inline void ass_soc_trace(uint32_t step, uint32_t a, uint32_t b) { }
+#endif
 /* The BIOS region of the installed flash. */
 struct region ass_soc_bios_region(void);
 /*

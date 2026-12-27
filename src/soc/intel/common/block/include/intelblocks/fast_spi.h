@@ -42,6 +42,10 @@ void fast_spi_lock_bar(void);
  * FAST_SPI Protected Range (PR) registers.
  */
 void fast_spi_pr_dlock(void);
+/* Lock everything below and above the store and its windows. */
+bool fast_spi_lock_code_ranges(void);
+/* Bench test: whether the operating system asked for locked ranges on this boot. */
+bool fast_spi_ranges_armed(bool resume);
 /*
  * Set FAST_SPIBAR + VSCC0 (0xC4) register VCL (bit 30).
  */

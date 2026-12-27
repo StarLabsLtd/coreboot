@@ -30,7 +30,10 @@ static uint32_t load(struct ass_owner *owner)
 /* After a failed write, follow what the flash holds. */
 static uint32_t settle(struct ass_owner *owner)
 {
-	return owner->failed ? load(owner) : ASS_STATUS_SUCCESS;
+	if (!owner->failed)
+		return ASS_STATUS_SUCCESS;
+	/* From then on the flash lacks the changes in the windows. */
+	return owner->store_locked ? ASS_STATUS_DEVICE_ERROR : load(owner);
 }
 
 /* Pack a store, leaving out one variable and adding another. Either may be NULL. */
@@ -52,10 +55,55 @@ static uint32_t rewrite(struct ass_owner *owner, struct ass_store *store,
 	return ASS_STATUS_SUCCESS;
 }
 
+/*
+ * Replace old with new in RAM only, after adding the change to the window that is open. The
+ * copy in RAM is then what the store will hold after the next boot has replayed the windows.
+ */
+static uint32_t replace_in_ram(struct ass_owner *owner, const struct ass_var *old,
+			       const struct ass_var *new)
+{
+	struct ass_store *store = &owner->stored;
+	const bool fits = store->clean && (!new || ass_store_fits(store, new));
+
+	if (!fits) {
+		ass_store_compact(&owner->spare, store, old);
+		if (new && !ass_store_add(&owner->spare, new))
+			return ASS_STATUS_OUT_OF_RESOURCES;
+	}
+	if (!owner->replay) {
+		const struct ass_var gone = {
+			.guid = old ? old->guid : NULL, .name = old ? old->name : NULL,
+			.name_size = old ? old->name_size : 0,
+		};
+		const uint32_t status = ass_window_add(&owner->windows[owner->runtime ?
+			ASS_RUNTIME_WINDOW : ASS_BOOT_WINDOW], new ? new : &gone);
+
+		if (status)
+			return status;
+	}
+	owner->changed = true;
+	if (!fits) {
+		memcpy(store->bytes, owner->spare.bytes, store->size);
+		store->used = owner->spare.used;
+		store->clean = true;
+		return ASS_STATUS_SUCCESS;
+	}
+	if (new)
+		ass_store_add(store, new);
+	if (old)
+		ass_store_remove(store, old);
+	return ASS_STATUS_SUCCESS;
+}
+
 /* Replace old with new. Either may be NULL. */
 static uint32_t replace(struct ass_owner *owner, struct ass_store *store,
 			const struct ass_var *old, const struct ass_var *new)
 {
+	if (CONFIG(ASS_FLASH_RANGES) && store == &owner->stored && owner->lock_status)
+		return owner->lock_status;
+	if (CONFIG(ASS_FLASH_RANGES) && store == &owner->stored &&
+	    (owner->store_locked || owner->replay))
+		return replace_in_ram(owner, old, new);
 	if (!store->clean || (new && !ass_store_fits(store, new)))
 		return owner->runtime ? ASS_STATUS_OUT_OF_RESOURCES :
 			rewrite(owner, store, old, new);
@@ -187,7 +235,8 @@ uint32_t ass_owner_open(struct ass_owner *owner)
 		}
 	}
 	status = load(owner);
-	if (status)
+	/* Replay has no CBFS keys and must leave key enrollment to the SMM owner. */
+	if (status || owner->replay)
 		return status;
 	if (!owner->keys[ASS_PK].size) {
 		/* Without keys in CBFS, a CustomKeys left from them would stop the payload's own */
@@ -203,6 +252,11 @@ uint32_t ass_owner_open(struct ass_owner *owner)
 	return settle(owner);
 }
 
+uint32_t ass_owner_write_replay(struct ass_owner *owner)
+{
+	return rewrite(owner, &owner->stored, NULL, NULL);
+}
+
 static size_t free_space(const struct ass_store *store, bool after_rewrite)
 {
 	size_t offset = 0, used = EFI_FV_PREFIX_SIZE, size;
@@ -215,6 +269,37 @@ static size_t free_space(const struct ass_store *store, bool after_rewrite)
 					       var.name_size, var.data_size, &size))
 			used += size;
 	return store->size - used;
+}
+
+uint32_t ass_owner_keep_policy(struct ass_owner *owner, const struct ass_policy_list *policy,
+			       uint8_t *buffer)
+{
+	const struct ass_known_name *name = &ass_known_names[ASS_LOCKED_NAMES];
+	const struct ass_var new = {
+		.guid = (const uint8_t *)&name->guid, .name = name->name,
+		.name_size = name->name_size, .data = buffer,
+		.data_size = ass_policy_pack(policy, buffer, ASS_MAILBOX_SIZE),
+		.timestamp = no_timestamp,
+		.attributes = EFI_VARIABLE_NON_VOLATILE | EFI_VARIABLE_BOOTSERVICE_ACCESS,
+	};
+	struct ass_var old;
+	const bool exists = ass_store_find_known(&owner->stored, ASS_LOCKED_NAMES, &old);
+	size_t reserve = 0;
+
+	if (!new.data_size)
+		return ASS_STATUS_OUT_OF_RESOURCES;
+	if (!exists || old.data_size != new.data_size ||
+	    memcmp(old.data, new.data, new.data_size)) {
+		const uint32_t status = replace(owner, &owner->stored,
+						exists ? &old : NULL, &new);
+
+		if (status)
+			return status;
+	}
+	for (size_t i = 0; i < ASS_WINDOWS; i++)
+		reserve += region_device_sz(&owner->windows[i].region);
+	return free_space(&owner->stored, true) >= reserve ?
+		ASS_STATUS_SUCCESS : ASS_STATUS_OUT_OF_RESOURCES;
 }
 
 uint32_t ass_owner_ready(struct ass_owner *owner)
@@ -368,8 +453,17 @@ uint32_t ass_owner_query(struct ass_owner *owner, uint32_t attributes,
 	    (owner->runtime && !(attributes & EFI_VARIABLE_RUNTIME_ACCESS)))
 		return ASS_STATUS_INVALID_PARAMETER;
 
-	available = free_space(store, !owner->runtime);
-	result->maximum_storage = store->size - EFI_FV_PREFIX_SIZE;
+	if (CONFIG(ASS_FLASH_RANGES) && store == &owner->stored &&
+	    (owner->store_locked || owner->lock_status)) {
+		const struct ass_window *window = &owner->windows[owner->runtime ?
+			ASS_RUNTIME_WINDOW : ASS_BOOT_WINDOW];
+
+		available = ass_window_free(window);
+		result->maximum_storage = region_device_sz(&window->region);
+	} else {
+		available = free_space(store, !owner->runtime);
+		result->maximum_storage = store->size - EFI_FV_PREFIX_SIZE;
+	}
 	result->remaining_storage = available;
 	result->maximum_variable = MIN(ASS_MAX_DATA_SIZE, available -
 		MIN(available, sizeof(AUTHENTICATED_VARIABLE_HEADER)));
