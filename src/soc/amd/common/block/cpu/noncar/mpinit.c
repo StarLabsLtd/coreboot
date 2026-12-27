@@ -39,7 +39,12 @@ void mp_init_cpus(struct bus *cpu_bus)
 		efi_parse_capsules();
 		psp_rom_armor_init(get_boot_mode() == LB_BOOT_MODE_FLASH_UPDATE);
 	}
-	/* SMMINFO only needs to be set up when booting from S5 */
+	/*
+	 * Non-S3 boots register SMMINFO. The handler is reloaded on S3, so restore
+	 * the incoming PSP command-ready path without registering again.
+	 */
 	if (!acpi_is_wakeup_s3())
 		apm_control(APM_CNT_SMMINFO);
+	else if (CONFIG(SOC_AMD_COMMON_BLOCK_PSP_SMI))
+		apm_control(APM_CNT_PSP_SMI_RESUME);
 }

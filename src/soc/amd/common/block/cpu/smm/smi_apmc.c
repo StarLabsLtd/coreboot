@@ -202,6 +202,9 @@ void fch_apmc_smi_handler(void)
 	case APM_CNT_SMMINFO:
 		psp_notify_smm();
 		break;
+	case APM_CNT_PSP_SMI_RESUME:
+		psp_setup_smi();
+		break;
 	}
 
 	mainboard_smi_apmc(cmd);

@@ -27,6 +27,7 @@
 #define APM_CNT_LEGACY		0xcc
 #define APM_CNT_SMM_DISABLE	0xcd
 #define APM_CNT_EFI_VARIABLE_SERVICE	0xe7
+#define APM_CNT_PSP_SMI_RESUME	0xe8
 #define APM_CNT_ROM_ARMOR	0xea
 #define APM_CNT_MBI_UPDATE	0xeb
 #define APM_CNT_SMMINFO		0xec

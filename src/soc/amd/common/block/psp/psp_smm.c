@@ -46,6 +46,18 @@ void psp_clear_smm_flag(void)
 	smm_flag = 0;
 }
 
+void psp_setup_smi(void)
+{
+	if (!CONFIG(SOC_AMD_COMMON_BLOCK_PSP_SMI))
+		return;
+
+	configure_psp_smi();
+	enable_psp_smi();
+
+	/* Probe for SPI flash now as it's likely not busy */
+	assert(boot_device_spi_flash());
+}
+
 /*
  * The MBOX_BIOS_CMD_SMM_INFO PSP mailbox command doesn't necessarily need be sent from SMM,
  * but doing so allows the linker to sort out the addresses of c2p_buffer, p2c_buffer and
@@ -80,13 +92,7 @@ int psp_notify_smm(void)
 	soc_fill_smm_reg_info(&buffer.req.smm_reg_info);
 #endif
 
-	if (CONFIG(SOC_AMD_COMMON_BLOCK_PSP_SMI)) {
-		configure_psp_smi();
-		enable_psp_smi();
-
-		/* Probe for SPI flash now as it's likely not busy */
-		assert(boot_device_spi_flash());
-	}
+	psp_setup_smi();
 
 	printk(BIOS_DEBUG, "PSP: Notify SMM info... ");
 
