@@ -13,8 +13,14 @@
 
 #include "ass_store_prepare.h"
 #include "ass_owner.h"
+#include "ass_replay.h"
 
+#if CONFIG(ASS_FLASH_RANGES)
+#define FLASH_SIZE (FMAP_SECTION_SMMSTORE_SIZE + FMAP_SECTION_CONSOLE_SIZE)
+static struct region_device windows[ASS_WINDOWS];
+#else
 #define FLASH_SIZE FMAP_SECTION_SMMSTORE_SIZE
+#endif
 #define PROGRAM_SIZE 64
 
 static uint8_t flash[FLASH_SIZE];
@@ -23,6 +29,9 @@ static struct region_device flash_root, region;
 static size_t cycles, fail_cycle;
 /* If set, nothing works after the failure until power_on(), else only that call fails */
 static bool loses_power = true, powered_off;
+/* Fail the nth read at this address, with power still on. */
+static size_t read_address, fail_read;
+static bool short_read, short_write;
 static uint32_t random_state = 1;
 
 static struct ass_workspace workspace;
@@ -59,6 +68,11 @@ static ssize_t flash_read(const struct region_device *rdev, void *data, size_t o
 {
 	if (powered_off)
 		return -1;
+	if (offset == read_address && fail_read && !--fail_read) {
+		if (!short_read)
+			return -1;
+		size--;
+	}
 	memcpy(data, flash + offset, size);
 	return size;
 }
@@ -77,7 +91,7 @@ static ssize_t flash_write(const struct region_device *rdev, const void *data, s
 		for (; done < end; done++)
 			flash[offset + done] &= bytes[done] | (fails ? random32() : 0);
 		if (fails)
-			return -1;
+			return short_write ? (ssize_t)done - 1 : -1;
 	}
 	return size;
 }
@@ -135,8 +149,16 @@ static void power_on(size_t next_failure)
 static int blank_flash(void **unused)
 {
 	region_device_init(&flash_root, &flash_ops, 0, sizeof(flash));
-	assert_int_equal(rdev_chain_full(&region, &flash_root), 0);
+	assert_int_equal(rdev_chain(&region, &flash_root, 0, FMAP_SECTION_SMMSTORE_SIZE), 0);
+#if CONFIG(ASS_FLASH_RANGES)
+	assert_int_equal(rdev_chain(&windows[ASS_BOOT_WINDOW], &flash_root,
+				    ASS_BOOT_WINDOW_START, ASS_BOOT_WINDOW_SIZE), 0);
+	assert_int_equal(rdev_chain(&windows[ASS_RUNTIME_WINDOW], &flash_root,
+				    ASS_RUNTIME_WINDOW_START, ASS_RUNTIME_WINDOW_SIZE), 0);
+#endif
 	memset(flash, 0xff, sizeof(flash));
+	fail_read = 0;
+	short_write = false;
 	loses_power = true;
 	power_on(0);
 	return 0;
@@ -151,6 +173,10 @@ static uint32_t start_owner(void)
 	memset(&owner, 0, sizeof(owner));
 	memcpy(owner.keys, cbfs_keys, sizeof(owner.keys));
 	assert_int_equal(rdev_chain_full(&owner.region, &region), 0);
+#if CONFIG(ASS_FLASH_RANGES)
+	for (size_t i = 0; i < ASS_WINDOWS; i++)
+		owner.windows[i].region = windows[i];
+#endif
 	return ass_owner_open(&owner);
 }
 
