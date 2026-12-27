@@ -148,6 +148,10 @@ static bool spi_controller_busy(void)
 	 * might be busy. When that's the case reading from the
 	 * memory mapped SPI flash doesn't work and returns all 0xffs.
 	 * Thus check if the SPI flash is busy.
+	 *
+	 * Bit 1, the write enable latch, is set when ring0 is about to send a
+	 * program or erase command. A write from SMM would clear it, and the
+	 * flash would then ignore that command.
 	 */
 	if (CONFIG(SPI_FLASH) && !busy) {
 		const struct spi_flash *spi_flash_dev;
@@ -159,7 +163,7 @@ static bool spi_controller_busy(void)
 			/* Read Status Register 1 */
 			if (spi_flash_status(spi_flash_dev, &sr1) < 0)
 				busy = true;
-			else if (sr1 & BIT(0))
+			else if (sr1 & (BIT(0) | BIT(1)))
 				busy = true;
 		}
 	}
@@ -173,7 +177,7 @@ static bool spi_controller_busy(void)
 			/* Read Status Register 1 */
 			if (spi_flash_status(spi_flash_dev, &sr1) < 0)
 				busy = true;
-			else if (sr1 & BIT(0))
+			else if (sr1 & (BIT(0) | BIT(1)))
 				busy = true;
 		}
 	}
