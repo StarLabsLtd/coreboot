@@ -568,8 +568,7 @@ static uint32_t check_switch(const struct ass_owner *owner, const struct ass_var
 	return ASS_STATUS_SUCCESS;
 }
 
-static uint32_t set_ordinary(struct ass_owner *owner, const struct ass_var *request,
-			     bool firmware)
+static uint32_t set_ordinary(struct ass_owner *owner, const struct ass_var *request)
 {
 	const uint32_t access = EFI_VARIABLE_BOOTSERVICE_ACCESS | EFI_VARIABLE_RUNTIME_ACCESS;
 	const bool append = request->attributes & EFI_VARIABLE_APPEND_WRITE;
@@ -587,7 +586,7 @@ static uint32_t set_ordinary(struct ass_owner *owner, const struct ass_var *requ
 	if (exists) {
 		if (old.attributes & EFI_VARIABLE_TIME_BASED_AUTHENTICATED_WRITE_ACCESS)
 			return ASS_STATUS_WRITE_PROTECTED;
-		if (owner->runtime && !firmware &&
+		if (owner->runtime &&
 		    (store == &owner->temporary ||
 		     !(old.attributes & EFI_VARIABLE_RUNTIME_ACCESS)))
 			return ASS_STATUS_WRITE_PROTECTED;
@@ -598,7 +597,7 @@ static uint32_t set_ordinary(struct ass_owner *owner, const struct ass_var *requ
 	} else {
 		if (delete)
 			return ASS_STATUS_NOT_FOUND;
-		if (owner->runtime && !firmware &&
+		if (owner->runtime &&
 		    (new.attributes & VARIABLE_ATTRIBUTE_NV_BS_RT) != VARIABLE_ATTRIBUTE_NV_BS_RT)
 			return ASS_STATUS_INVALID_PARAMETER;
 		store = new.attributes & EFI_VARIABLE_NON_VOLATILE ?
@@ -625,7 +624,7 @@ static uint32_t set_ordinary(struct ass_owner *owner, const struct ass_var *requ
 	return replace(owner, store, exists ? &old : NULL, &new);
 }
 
-uint32_t ass_owner_set(struct ass_owner *owner, const struct ass_var *request, bool firmware)
+uint32_t ass_owner_set(struct ass_owner *owner, const struct ass_var *request)
 {
 	const uint32_t attributes = request->attributes;
 	const enum ass_known known = ass_identify(request->guid, request->name,
@@ -663,5 +662,5 @@ uint32_t ass_owner_set(struct ass_owner *owner, const struct ass_var *request, b
 	}
 	if (ass_is_derived(known))
 		return ASS_STATUS_WRITE_PROTECTED;
-	return set_ordinary(owner, request, firmware);
+	return set_ordinary(owner, request);
 }

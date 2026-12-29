@@ -106,8 +106,8 @@ uint32_t ass_owner_next(struct ass_owner *owner, const void *guid, const void *n
 			size_t name_size, struct ass_var *var);
 uint32_t ass_owner_query(struct ass_owner *owner, uint32_t attributes,
 			 struct ass_params_query *result);
-/* Write or delete a variable; firmware's own options can be written at any time */
-uint32_t ass_owner_set(struct ass_owner *owner, const struct ass_var *request, bool firmware);
+/* Write or delete a variable. */
+uint32_t ass_owner_set(struct ass_owner *owner, const struct ass_var *request);
 
 /* What ass_dispatch() needs to serve the capsule commands. */
 struct ass_capsule_service {

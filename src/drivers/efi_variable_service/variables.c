@@ -105,7 +105,7 @@ static struct ass_var known_variable(enum ass_known known, const void *data, siz
 static uint32_t write_mor_lock(struct ass_owner *owner, uint8_t value)
 {
 	const struct ass_var lock = known_variable(ASS_MOR_LOCK, &value, sizeof(value));
-	const uint32_t status = ass_owner_set(owner, &lock, false);
+	const uint32_t status = ass_owner_set(owner, &lock);
 
 	if (!status)
 		owner->mor_lock = value;
@@ -123,7 +123,7 @@ static uint32_t seal_mor(struct ass_owner *owner)
 	if (status == ASS_STATUS_NOT_FOUND) {
 		owner->mor_absent = true;
 		var = known_variable(ASS_MOR_LOCK, NULL, 0);
-		status = ass_owner_set(owner, &var, false);
+		status = ass_owner_set(owner, &var);
 		if (status == ASS_STATUS_NOT_FOUND)
 			status = ASS_STATUS_SUCCESS;
 	} else if (!status) {
@@ -219,7 +219,7 @@ static uint32_t set_variable(struct ass_owner *owner, const struct ass_policy_li
 	if (known == ASS_SECURE_BOOT && !owner->ready && request.data_size == 1 &&
 	    request.attributes == VARIABLE_ATTRIBUTE_BS_RT)
 		return ASS_STATUS_SUCCESS;
-	return status ? status : ass_owner_set(owner, &request, false);
+	return status ? status : ass_owner_set(owner, &request);
 }
 
 uint32_t ass_replay_request(struct ass_owner *owner, const struct ass_policy_list *policy,
@@ -419,7 +419,7 @@ enum cb_err ass_option(struct ass_owner *owner, const struct ass_policy_list *po
 
 	if (!(request.attributes & EFI_VARIABLE_NON_VOLATILE) ||
 	    ass_policy_locks(policy, request.guid, wide) ||
-	    ass_owner_set(owner, &request, true))
+	    ass_owner_set(owner, &request))
 		return CB_EFI_ACCESS_ERROR;
 	return CB_SUCCESS;
 }
