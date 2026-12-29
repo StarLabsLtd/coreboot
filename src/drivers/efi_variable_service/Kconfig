@@ -41,10 +41,13 @@ config ASS_CONVERT_EDK2_VS
 	  loses every variable, including the Secure Boot keys and the boot
 	  order.
 
+config HAVE_ASS_FLASH_RANGES
+	bool
+
 config ASS_FLASH_RANGES
 	bool "Protect the flash with locked ranges"
 	depends on ASS && SOC_INTEL_COMMON_BLOCK_FAST_SPI
-	depends on SOC_INTEL_ALDERLAKE || SOC_INTEL_METEORLAKE
+	depends on HAVE_ASS_FLASH_RANGES
 	depends on FAST_SPI_DISABLE_WRITE_STATUS
 	help
 	  Protected ranges apply to writes from SMM as well. When ranges are
