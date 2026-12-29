@@ -753,6 +753,48 @@ static void boot_with_ranges(bool on, bool store_fails, bool last_fails)
 	boot();
 }
 
+static void firmware_runtime_options(void **unused)
+{
+	static uint64_t memory[ASS_MAILBOX_SIZE / sizeof(uint64_t)];
+	struct {
+		struct ass_params_variable params;
+		uint16_t name[sizeof(u"BootOnly") / sizeof(uint16_t)];
+		uint32_t value;
+	} __packed request = {
+		.params = { .attributes = NV_BS, .name_size = sizeof(u"BootOnly"),
+			    .data_size = sizeof(uint32_t) },
+		.name = u"BootOnly",
+		.value = 1,
+	};
+	uint32_t value = 2;
+
+	locked_names.count = 0;
+	boot_with_ranges(true, false, false);
+	memcpy(request.params.guid, &efi_coreboot_nv_data_guid, sizeof(request.params.guid));
+	assert_int_equal(dispatch(&locked_names, ASS_CMD_SET_VARIABLE, &request, sizeof(request),
+				  names[0], 0, sizeof(request), (void *)memory), ASS_STATUS_SUCCESS);
+	assert_int_equal(enter(ASS_PHASE_READY_TO_BOOT), ASS_STATUS_SUCCESS);
+	assert_int_equal(ass_option(&owner, &locked_names, "BootOnly", &value, true), CB_SUCCESS);
+	assert_int_equal(enter(ASS_PHASE_RUNTIME), ASS_STATUS_SUCCESS);
+
+	const size_t before = cycles;
+
+	value = 3;
+	assert_int_equal(ass_option(&owner, &locked_names, "BootOnly", &value, true),
+			 CB_EFI_ACCESS_ERROR);
+	assert_int_equal(cycles, before);
+	assert_int_equal(ass_option(&owner, &locked_names, "BootOnly", &value, false), CB_SUCCESS);
+	assert_int_equal(value, 2);
+	value = 4;
+	assert_int_equal(ass_option(&owner, &locked_names, "Runtime", &value, true), CB_SUCCESS);
+
+	boot_with_ranges(true, false, false);
+	assert_int_equal(ass_option(&owner, &locked_names, "BootOnly", &value, false), CB_SUCCESS);
+	assert_int_equal(value, 2);
+	assert_int_equal(ass_option(&owner, &locked_names, "Runtime", &value, false), CB_SUCCESS);
+	assert_int_equal(value, 4);
+}
+
 #if CONFIG(ASS_FLASH_RANGES)
 static void store_copy(uint8_t *copy)
 {
@@ -1444,6 +1486,7 @@ int main(void)
 		cmocka_unit_test_setup(policies, blank_flash),
 		cmocka_unit_test_setup(hostile_mailbox, blank_flash),
 		cmocka_unit_test_setup(no_ranges, blank_flash),
+		cmocka_unit_test_setup(firmware_runtime_options, blank_flash),
 #if CONFIG(ASS_FLASH_RANGES)
 		cmocka_unit_test_setup(lock_with_phases, blank_flash),
 		cmocka_unit_test_setup(lock_without_ready_to_boot, blank_flash),
