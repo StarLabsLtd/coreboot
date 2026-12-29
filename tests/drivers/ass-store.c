@@ -767,7 +767,10 @@ static bool same_as_owner(void)
 	return same(&contents, &now);
 }
 
-/* ReadyToBoot locks the store after its last write. ExitBootServices locks the rest. */
+/*
+ * ReadyToBoot locks the store. ExitBootServices locks the boot window and seals
+ * the SPI controller. The runtime window remains writable.
+ */
 static void lock_with_phases(void **unused)
 {
 	static uint8_t before[FMAP_SECTION_SMMSTORE_SIZE], after[sizeof(before)];

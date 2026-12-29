@@ -47,17 +47,18 @@ config ASS_FLASH_RANGES
 	depends on SOC_INTEL_ALDERLAKE || SOC_INTEL_METEORLAKE
 	depends on FAST_SPI_DISABLE_WRITE_STATUS
 	help
-	  Lock the flash with protected ranges, which bind SMM as well. The
-	  firmware is locked before the payload, the variable store at
-	  ReadyToBoot, and the rest at ExitBootServices. A boot that installs
-	  a capsule from disk relies on SMM for the protection, as without
-	  this option.
+	  Protected ranges apply to writes from SMM as well. When ranges are
+	  active, the firmware is locked before the payload and the variable
+	  store at ReadyToBoot. At ExitBootServices, the boot window locks and
+	  the SPI controller is sealed. The runtime window remains writable.
+	  A boot that installs a capsule from disk uses the usual SMM flash
+	  protection.
 
-	  Variables that change after ReadyToBoot go to the CONSOLE region,
-	  half of which stays writable. The next boot checks them and
-	  stores them. The payload must send phase 1 at ReadyToBoot before
-	  running a boot target and phase 2 at ExitBootServices. It must
-	  stop if either fails. Runtime requests still use SMM.
+	  Variable changes after ReadyToBoot go to windows in the CONSOLE
+	  region for checking and replay on the next cold boot. The payload
+	  must send phase 1 at ReadyToBoot before running a boot target and
+	  phase 2 at ExitBootServices. It must stop if either fails. Runtime
+	  requests still use SMM.
 
 	  If unsure, say N.
 
