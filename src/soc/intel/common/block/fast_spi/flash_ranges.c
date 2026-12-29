@@ -5,6 +5,7 @@
  * bit in DLOCK. FLOCKDN locks all of them, set or not, so it comes last.
  */
 
+#include <ass_flash_layout.h>
 #include <boot_device.h>
 #include <console/console.h>
 #include <device/mmio.h>
@@ -18,8 +19,6 @@
 
 #define STORE_BASE	FMAP_SECTION_SMMSTORE_START
 #define STORE_END	(STORE_BASE + FMAP_SECTION_SMMSTORE_SIZE)
-/* CONSOLE is unused with ASS. Its first half is the boot window, the rest stays open. */
-#define BOOT_WINDOW_END	(STORE_END + FMAP_SECTION_CONSOLE_SIZE / 2)
 #define OPEN_END	(STORE_END + FMAP_SECTION_CONSOLE_SIZE)
 
 _Static_assert(FMAP_SECTION_CONSOLE_START == STORE_END, "CONSOLE must follow SMMSTORE");
@@ -27,10 +26,6 @@ _Static_assert(STORE_BASE % (4 * KiB) == 0 && STORE_END % (64 * KiB) == 0 &&
 	       FMAP_SECTION_CONSOLE_SIZE == 128 * KiB, "ASS needs two aligned 64 KiB windows");
 _Static_assert(OPEN_END + 4 * KiB <= CONFIG_ROM_SIZE && CONFIG_ROM_SIZE <= 128 * MiB,
 	       "The flash must end after CONSOLE, within reach of a range");
-
-/* In the part of CONSOLE that stays open, behind the shorter runtime window. */
-#define ARM_OFFSET	(STORE_END + FMAP_SECTION_CONSOLE_SIZE * 3 / 4)
-#define TRACE_OFFSET	(ARM_OFFSET + 256)
 
 #define PR(base, end)	(SPIBAR_FPR_WPE | SPI_FPR(base, (end) - 1))
 
@@ -40,7 +35,7 @@ static const uint32_t ranges[SPIBAR_FPR_MAX] = {
 	[PR_LOW] = PR(0, STORE_BASE),
 	[PR_HIGH] = PR(OPEN_END, CONFIG_ROM_SIZE),
 	[PR_STORE] = PR(STORE_BASE, STORE_END),
-	[PR_BOOT_WINDOW] = PR(STORE_END, BOOT_WINDOW_END),
+	[PR_BOOT_WINDOW] = PR(ASS_BOOT_WINDOW_START, ASS_RUNTIME_WINDOW_START),
 };
 
 static bool range_locked(unsigned int i)
@@ -94,6 +89,10 @@ bool ass_soc_seal_flash(void)
 }
 
 #if CONFIG(ASS_FLASH_RANGES_ONE_BOOT)
+/* In the part of CONSOLE that stays open, behind the shorter runtime window. */
+#define ARM_OFFSET	(ASS_RUNTIME_WINDOW_START + ASS_RUNTIME_WINDOW_SIZE)
+#define TRACE_OFFSET	(ARM_OFFSET + 256)
+
 /*
  * Leave a trace of an armed boot in the open window, after the arming words, as its console
  * is lost if it hangs. Arming the next boot erases it.

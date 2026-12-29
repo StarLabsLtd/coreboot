@@ -7,6 +7,10 @@
 #include <commonlib/region.h>
 #include <types.h>
 
+#if CONFIG(ASS_FLASH_RANGES)
+#include <ass_flash_layout.h>
+#endif
+
 #include "ass_store.h"
 
 /*
@@ -18,18 +22,6 @@
  * no attributes or data for deletion. A torn descriptor cannot hide the next one.
  */
 enum { ASS_BOOT_WINDOW, ASS_RUNTIME_WINDOW, ASS_WINDOWS };
-
-#if CONFIG(ASS_FLASH_RANGES)
-#include <fmap_config.h>
-
-/* CONSOLE is unused with ASS. */
-#define ASS_BOOT_WINDOW_START FMAP_SECTION_CONSOLE_START
-#define ASS_BOOT_WINDOW_SIZE (FMAP_SECTION_CONSOLE_SIZE / 2)
-#define ASS_RUNTIME_WINDOW_START (ASS_BOOT_WINDOW_START + ASS_BOOT_WINDOW_SIZE)
-/* The bench test keeps its own notes in the second half. */
-#define ASS_RUNTIME_WINDOW_SIZE \
-	(FMAP_SECTION_CONSOLE_SIZE / (CONFIG(ASS_FLASH_RANGES_ONE_BOOT) ? 4 : 2))
-#endif
 
 #define ASS_WINDOW_MAGIC 0x32575341	/* ASW2 */
 
