@@ -19,6 +19,9 @@
 
 #define ASS_POLICY_COUNT 128
 #define ASS_POLICY_NAME_SIZE 512
+#define ASS_POLICY_PACKED_MAX_SIZE \
+	(sizeof(uint32_t) + ASS_POLICY_COUNT * \
+	 (sizeof(struct ass_params_policy) + ASS_POLICY_NAME_SIZE))
 
 /* A variable, or a whole vendor GUID, that stays read-only until the next boot. */
 struct ass_policy {

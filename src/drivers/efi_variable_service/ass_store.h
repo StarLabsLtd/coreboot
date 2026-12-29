@@ -124,6 +124,8 @@ void ass_store_compact(struct ass_store *to, const struct ass_store *from,
  * The variables that the service treats by name. ASS_PK to ASS_DBT are the signed ones.
  * ASS_SETUP_MODE to ASS_CUSTOM_MODE are never stored; the service works out their values.
  */
+#define ASS_POLICY_VARIABLE_NAME u"LockedNames"
+
 enum ass_known {
 	ASS_PK,
 	ASS_KEK,

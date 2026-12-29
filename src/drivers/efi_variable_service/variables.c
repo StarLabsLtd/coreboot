@@ -327,9 +327,8 @@ static uint32_t ready_to_boot(struct ass_owner *owner, bool ranges)
 static uint32_t lock_store(struct ass_owner *owner, const struct ass_policy_list *policy,
 			   uint8_t *copy, uint32_t status)
 {
-	_Static_assert(sizeof(uint32_t) + ASS_POLICY_COUNT *
-		       (sizeof(struct ass_params_policy) + ASS_POLICY_NAME_SIZE) <=
-		       ASS_MAILBOX_SIZE, "The phase request buffer must hold every policy");
+	_Static_assert(ASS_POLICY_PACKED_MAX_SIZE <= ASS_MAILBOX_SIZE,
+		       "The phase request buffer must hold every policy");
 
 	for (size_t i = 0; !status && i < ASS_WINDOWS; i++)
 		if (!ass_window_prepare(&owner->windows[i]))

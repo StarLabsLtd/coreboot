@@ -37,7 +37,7 @@ const struct ass_known_name ass_known_names[ASS_UNKNOWN] = {
 	[ASS_MOR_LOCK] = NAME(MEMORY_OVERWRITE_REQUEST_CONTROL_LOCK_GUID,
 			      u"MemoryOverwriteRequestControlLock"),
 	/* The policy list of the last boot. Only this service writes it. */
-	[ASS_LOCKED_NAMES] = NAME(CUSTOM_MODE_GUID, u"LockedNames"),
+	[ASS_LOCKED_NAMES] = NAME(CUSTOM_MODE_GUID, ASS_POLICY_VARIABLE_NAME),
 };
 
 static bool is_hex_digit(uint16_t c, bool lower_case)

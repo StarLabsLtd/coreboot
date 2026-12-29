@@ -13,6 +13,16 @@
 #include "ass_owner.h"
 #include "ass_signature.h"
 
+#if CONFIG(ASS_FLASH_RANGES)
+#define ASS_POLICY_RECORD_MAX_SIZE \
+	ALIGN_UP(sizeof(AUTHENTICATED_VARIABLE_HEADER) + sizeof(ASS_POLICY_VARIABLE_NAME) + \
+		 ASS_POLICY_PACKED_MAX_SIZE, HEADER_ALIGNMENT)
+
+_Static_assert(ASS_BANK_SIZE >= EFI_FV_PREFIX_SIZE + ASS_POLICY_RECORD_MAX_SIZE +
+				ASS_BOOT_WINDOW_SIZE + ASS_RUNTIME_WINDOW_SIZE,
+	       "SMMSTORE bank too small for ASS flash windows and saved policy");
+#endif
+
 /* Space kept free for the OS to write to until the next boot */
 #define OS_VARIABLE_RESERVE (ASS_BANK_SIZE / 2)
 
