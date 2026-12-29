@@ -109,8 +109,18 @@
 #define FLCOMP_C0DEN_32MB		6
 
 /* Bit definitions for FPRn (0x84 + (4 * n)) registers */
-#define SPIBAR_FPR_WPE			(1 << 31) /* Flash Write protected */
+#define SPIBAR_FPR_WPE			(1U << 31) /* Flash Write protected */
 #define SPIBAR_FPR_MAX			5
+
+#define SPI_FPR_SHIFT		12
+#define SPI_FPR_MASK		0x7fff
+#define SPI_FPR_BASE_SHIFT	0
+#define SPI_FPR_LIMIT_SHIFT	16
+#define SPI_FPR_RPE		(1 << 15) /* Read Protect */
+/* The byte limit is inclusive. */
+#define SPI_FPR(base, limit)	\
+	(((((limit) >> SPI_FPR_SHIFT) & SPI_FPR_MASK) << SPI_FPR_LIMIT_SHIFT) |\
+	 ((((base) >> SPI_FPR_SHIFT) & SPI_FPR_MASK) << SPI_FPR_BASE_SHIFT))
 
 /* Programmable values for OPMENU_LOWER(0xa8) & OPMENU_UPPER(0xac) register */
 #define SPI_OPMENU_0			0x01 /* WRSR: Write Status Register */

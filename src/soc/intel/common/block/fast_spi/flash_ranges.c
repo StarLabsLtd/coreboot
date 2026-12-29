@@ -32,7 +32,7 @@ _Static_assert(OPEN_END + 4 * KiB <= CONFIG_ROM_SIZE && CONFIG_ROM_SIZE <= 128 *
 #define ARM_OFFSET	(STORE_END + FMAP_SECTION_CONSOLE_SIZE * 3 / 4)
 #define TRACE_OFFSET	(ARM_OFFSET + 256)
 
-#define PR(base, end)	(SPIBAR_FPR_WPE | (((end) - 1) >> 12) << 16 | (base) >> 12)
+#define PR(base, end)	(SPIBAR_FPR_WPE | SPI_FPR(base, (end) - 1))
 
 enum { PR_LOW, PR_HIGH, PR_STORE, PR_SPARE, PR_BOOT_WINDOW };
 
