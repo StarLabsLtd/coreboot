@@ -695,7 +695,6 @@ static void hostile_mailbox(void **unused)
 	}
 }
 
-/* The flash locks: which exist, which cannot be set, and the size of the store when locked. */
 static bool ranges_on, store_lock_fails, seal_fails, store_lock, sealed;
 static size_t cycles_at_lock;
 static jmp_buf reset;

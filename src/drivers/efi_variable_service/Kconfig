@@ -57,11 +57,12 @@ config ASS_FLASH_RANGES
 	  A boot that installs a capsule from disk uses the usual SMM flash
 	  protection.
 
-	  Variable changes after ReadyToBoot go to windows in the CONSOLE
-	  region for checking and replay on the next cold boot. The payload
-	  must send phase 1 at ReadyToBoot before running a boot target and
-	  phase 2 at ExitBootServices. It must stop if either fails. Runtime
-	  requests still use SMM.
+	  While ranges are active, changes to nonvolatile variables after
+	  ReadyToBoot go to windows in the CONSOLE region for checking and
+	  replay on the next cold boot. The payload must send phase 1 at
+	  ReadyToBoot before running a boot target and phase 2 at
+	  ExitBootServices. It must stop if either fails. Runtime requests
+	  still use SMM.
 
 	  If unsure, say N.
 
@@ -70,8 +71,8 @@ config ASS_FLASH_RANGES_ONE_BOOT
 	depends on ASS_FLASH_RANGES
 	help
 	  Use the ranges only on the boot after the operating system stored a
-	  new number in the option ass_ranges_arm. Every other boot protects
-	  the flash with SMM, so a failed test can be undone. Never ship this.
+	  new number in the option ass_ranges_arm. Unarmed boots follow the
+	  normal BIOS lock setting. Never ship this.
 
 config ASS_SECURE_BOOT_KEYS
 	bool "Serve the Secure Boot keys from CBFS"

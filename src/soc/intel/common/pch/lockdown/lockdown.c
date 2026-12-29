@@ -107,7 +107,6 @@ static void fast_spi_lockdown_cfg(int chipset_lockdown, bool ranges)
 	/* Set FAST_SPI opcode menu */
 	fast_spi_set_opcode_menu();
 
-	/* Discrete Lock Flash PR registers. SMM locks the later ones, then FAST_SPIBAR. */
 	if (!ranges)
 		fast_spi_pr_dlock();
 
