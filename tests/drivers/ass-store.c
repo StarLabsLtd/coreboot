@@ -896,6 +896,52 @@ static void no_ranges(void **unused)
 	assert_contents(&now);
 }
 
+static void deferred_saves(void **unused)
+{
+	const uint32_t value = 7;
+	const struct ass_var temporary = {
+		.guid = (const uint8_t *)&guid, .name = names[1], .name_size = sizeof(names[1]),
+		.data = &value, .data_size = sizeof(value), .attributes = VARIABLE_ATTRIBUTE_BS_RT,
+	};
+	struct ass_params_query query;
+	struct ass_var var;
+	uint32_t option = value;
+
+	locked_names.count = 0;
+	store_lock = sealed = false;
+	memset(&now, 0, sizeof(now));
+	boot();
+	assert_int_equal(set(0, 5, 0x11), ASS_STATUS_SUCCESS);
+	owner.defer_writes = true;
+	assert_int_equal(set(0, 5, 0x11), ASS_STATUS_DEVICE_ERROR);
+	assert_int_equal(ass_owner_query(&owner, NV_BS_RT, &query), ASS_STATUS_SUCCESS);
+	assert_int_equal(query.remaining_storage, 0);
+	assert_int_equal(query.maximum_variable, 0);
+	assert_int_equal(set(2, 5, 0x22), ASS_STATUS_DEVICE_ERROR);
+	assert_int_equal(ass_option(&owner, &locked_names, "Example", &option, true),
+			 CB_EFI_ACCESS_ERROR);
+	assert_contents(&now);
+	assert_int_equal(ass_owner_query(&owner, VARIABLE_ATTRIBUTE_BS_RT, &query),
+			 ASS_STATUS_SUCCESS);
+	assert_true(query.remaining_storage > 0);
+	assert_int_equal(ass_owner_set(&owner, &temporary), ASS_STATUS_SUCCESS);
+	assert_int_equal(ass_owner_next(&owner, &guid, names[0], sizeof(names[0]), &var),
+			 ASS_STATUS_SUCCESS);
+	assert_memory_equal(var.name, names[1], sizeof(names[1]));
+
+	ranges_on = CONFIG(ASS_FLASH_RANGES);
+	assert_int_equal(enter(ASS_PHASE_RUNTIME), ASS_STATUS_SUCCESS);
+	assert_int_equal(sealed, ranges_on);
+	assert_int_equal(set(0, 0, 0), ASS_STATUS_DEVICE_ERROR);
+
+	boot();
+	assert_contents(&now);
+	assert_int_equal(ass_owner_query(&owner, NV_BS_RT, &query), ASS_STATUS_SUCCESS);
+	assert_true(query.remaining_storage > 0);
+	assert_int_equal(set(0, 0, 0), ASS_STATUS_SUCCESS);
+	assert_int_equal(set(2, 5, 0x22), ASS_STATUS_SUCCESS);
+}
+
 #if CONFIG(ASS_FLASH_RANGES)
 /* Start the operating system on a store with two variables. */
 static void start_system(void)
@@ -1486,6 +1532,7 @@ int main(void)
 		cmocka_unit_test_setup(policies, blank_flash),
 		cmocka_unit_test_setup(hostile_mailbox, blank_flash),
 		cmocka_unit_test_setup(no_ranges, blank_flash),
+		cmocka_unit_test_setup(deferred_saves, blank_flash),
 		cmocka_unit_test_setup(firmware_runtime_options, blank_flash),
 #if CONFIG(ASS_FLASH_RANGES)
 		cmocka_unit_test_setup(lock_with_phases, blank_flash),
