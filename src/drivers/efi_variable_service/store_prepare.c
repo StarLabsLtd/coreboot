@@ -11,6 +11,7 @@
 #include <cbmem.h>
 #include <console/console.h>
 #include <cpu/x86/cache.h>
+#include <efi_variable_service.h>
 #include <fmap.h>
 #include <reset.h>
 #include <smmstore.h>
@@ -20,6 +21,13 @@
 
 _Static_assert(FMAP_SECTION_SMMSTORE_SIZE % (2 * SMM_BLOCK_SIZE) == 0,
 	       "SMMSTORE must hold two banks of whole blocks");
+
+static bool store_recovered;
+
+bool ass_store_recovered(void)
+{
+	return store_recovered;
+}
 
 static enum cb_err update_store(struct ass_workspace *ws)
 {
@@ -91,8 +99,10 @@ static bool replay_windows(const struct region_device *store)
 	    rdev_chain(&windows[ASS_RUNTIME_WINDOW], flash, ASS_RUNTIME_WINDOW_START,
 		       ASS_RUNTIME_WINDOW_SIZE))
 		printk(BIOS_ERR, "ASS: cannot reach the windows\n");
-	else
+	else {
 		result = ass_replay(store, windows, ws);
+		store_recovered = ws->recovered;
+	}
 	cbmem_entry_remove(cbmem_entry_find(CBMEM_ID_ASS_WORKSPACE));
 	return result == ASS_REPLAY_OPTIONS;
 #else
@@ -132,5 +142,9 @@ static void prepare_store(void *unused)
 	wbinvd();
 }
 
-/* The flash is locked at the end of this state. */
+#if CONFIG(ASS_FLASH_RANGES)
+/* FSP silicon initialization can save an option and can load SMM. */
+BOOT_STATE_INIT_ENTRY(BS_PRE_DEVICE, BS_ON_EXIT, prepare_store, NULL);
+#else
 BOOT_STATE_INIT_ENTRY(BS_DEV_RESOURCES, BS_ON_ENTRY, prepare_store, NULL);
+#endif

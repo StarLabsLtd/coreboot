@@ -107,6 +107,7 @@ enum ass_replay_result ass_replay(const struct region_device *store,
 {
 	enum ass_replay_result result = ASS_REPLAY_NOTHING;
 
+	ws->recovered = false;
 	if (!replay(store, windows, ws, &result)) {
 		printk(BIOS_ERR, "ASS: keeping the windows for another try\n");
 		return ASS_REPLAY_NOTHING;
@@ -118,8 +119,9 @@ enum ass_replay_result ass_replay(const struct region_device *store,
 	for (size_t i = 0; i < ASS_WINDOWS; i++) {
 		if (ass_window_reset(&windows[i]) != CB_SUCCESS) {
 			printk(BIOS_ERR, "ASS: cannot clear a window\n");
-			break;
+			return result;
 		}
 	}
+	ws->recovered = true;
 	return result;
 }

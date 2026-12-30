@@ -246,7 +246,7 @@ uint32_t ass_owner_open(struct ass_owner *owner)
 	}
 	status = load(owner);
 	/* Replay has no CBFS keys and must leave key enrollment to the SMM owner. */
-	if (status || owner->replay)
+	if (status || owner->replay || owner->defer_writes)
 		return status;
 	if (!owner->keys[ASS_PK].size) {
 		/* Without keys in CBFS, a CustomKeys left from them would stop the payload's own */
@@ -318,7 +318,7 @@ uint32_t ass_owner_ready(struct ass_owner *owner)
 	uint32_t status = settle(owner);
 
 	owner->ready = true;
-	if (status)
+	if (status || owner->defer_writes)
 		return status;
 	if (store->clean && (free_space(store, false) >= OS_VARIABLE_RESERVE ||
 			     free_space(store, true) == free_space(store, false)))
@@ -474,6 +474,8 @@ uint32_t ass_owner_query(struct ass_owner *owner, uint32_t attributes,
 		available = free_space(store, !owner->runtime);
 		result->maximum_storage = store->size - EFI_FV_PREFIX_SIZE;
 	}
+	if (store == &owner->stored && owner->defer_writes)
+		available = 0;
 	result->remaining_storage = available;
 	result->maximum_variable = MIN(ASS_MAX_DATA_SIZE, available -
 		MIN(available, sizeof(AUTHENTICATED_VARIABLE_HEADER)));
@@ -500,6 +502,8 @@ static uint32_t set_key(struct ass_owner *owner, enum ass_known key,
 			       &update);
 	if (status)
 		return status;
+	if (owner->defer_writes)
+		return ASS_STATUS_DEVICE_ERROR;
 	if (!update.payload.size) {
 		if (request->attributes & EFI_VARIABLE_APPEND_WRITE)
 			return ASS_STATUS_SUCCESS;
@@ -590,9 +594,7 @@ static uint32_t set_ordinary(struct ass_owner *owner, const struct ass_var *requ
 		    (store == &owner->temporary ||
 		     !(old.attributes & EFI_VARIABLE_RUNTIME_ACCESS)))
 			return ASS_STATUS_WRITE_PROTECTED;
-		if (delete)
-			return replace(owner, store, &old, NULL);
-		if (new.attributes != old.attributes)
+		if (!delete && new.attributes != old.attributes)
 			return ASS_STATUS_INVALID_PARAMETER;
 	} else {
 		if (delete)
@@ -603,6 +605,11 @@ static uint32_t set_ordinary(struct ass_owner *owner, const struct ass_var *requ
 		store = new.attributes & EFI_VARIABLE_NON_VOLATILE ?
 			&owner->stored : &owner->temporary;
 	}
+	if (store == &owner->stored && owner->defer_writes)
+		return ASS_STATUS_DEVICE_ERROR;
+	if (delete)
+		return replace(owner, store, &old, NULL);
+
 	if (append) {
 		if (!new.data_size)
 			return ASS_STATUS_SUCCESS;
@@ -656,6 +663,8 @@ uint32_t ass_owner_set(struct ass_owner *owner, const struct ass_var *request)
 		return ASS_STATUS_SUCCESS;
 	}
 	if (known == ASS_CUSTOM_KEYS) {
+		if (owner->defer_writes)
+			return ASS_STATUS_DEVICE_ERROR;
 		if (!*(const uint8_t *)request->data)
 			return drop_keys(owner);
 		return standard_keys(owner) ? take_keys(owner) : ASS_STATUS_SUCCESS;

@@ -310,7 +310,7 @@ static uint32_t query_variable_info(struct ass_owner *owner, void *data, size_t 
 
 static uint32_t ready_to_boot(struct ass_owner *owner, bool ranges)
 {
-	const uint32_t sealed = seal_mor(owner);
+	const uint32_t sealed = owner->defer_writes ? ASS_STATUS_SUCCESS : seal_mor(owner);
 	const uint32_t status = ass_owner_ready(owner);
 
 	if (sealed)
@@ -330,16 +330,18 @@ static uint32_t lock_store(struct ass_owner *owner, const struct ass_policy_list
 	_Static_assert(ASS_POLICY_PACKED_MAX_SIZE <= ASS_MAILBOX_SIZE,
 		       "The phase request buffer must hold every policy");
 
-	for (size_t i = 0; !status && i < ASS_WINDOWS; i++)
-		if (!ass_window_prepare(&owner->windows[i]))
-			status = ASS_STATUS_DEVICE_ERROR;
-	if (!status)
-		status = ass_owner_keep_policy(owner, policy, copy);
+	if (!owner->defer_writes) {
+		for (size_t i = 0; !status && i < ASS_WINDOWS; i++)
+			if (!ass_window_prepare(&owner->windows[i]))
+				status = ASS_STATUS_DEVICE_ERROR;
+		if (!status)
+			status = ass_owner_keep_policy(owner, policy, copy);
+	}
 
 	owner->store_locked = ass_soc_lock_store();
 	if (!owner->store_locked)
 		return ASS_STATUS_DEVICE_ERROR;
-	if (!status)
+	if (!status && !owner->defer_writes)
 		for (size_t i = 0; i < ASS_WINDOWS; i++)
 			owner->windows[i].ready = true;
 	return status;

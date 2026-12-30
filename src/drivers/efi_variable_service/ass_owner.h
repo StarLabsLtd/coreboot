@@ -64,6 +64,7 @@ struct ass_owner {
 	bool changed;			/* A replay changed a stored variable */
 	/* A write to flash failed, so stored may differ from the bank. */
 	bool failed;
+	bool defer_writes;		/* Older persistent changes still await recovery */
 	bool custom_mode;
 	bool secure_boot;		/* Fixed once the operating system has started */
 

@@ -71,6 +71,7 @@ static bool prepare_handoff(struct ass_handoff *handoff, uintptr_t address)
 		.store_offset = region_offset(&store),
 		.store_size = region_sz(&store),
 		.capsule_ram_end = ram_end,
+		.defer_writes = CONFIG(ASS_FLASH_RANGES) && !ass_store_recovered(),
 	};
 #if CONFIG(DRIVERS_EFI_UPDATE_CAPSULES)
 	/* The GUID is only defined with DRIVERS_EFI_FW_INFO, which capsule updates need. */
