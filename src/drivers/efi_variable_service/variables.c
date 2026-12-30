@@ -120,16 +120,18 @@ static uint32_t seal_mor(struct ass_owner *owner)
 	uint32_t status;
 
 	status = ass_owner_get(owner, &name->guid, name->name, name->name_size, &var);
-	if (status == ASS_STATUS_NOT_FOUND) {
+	if (status == ASS_STATUS_NOT_FOUND)
 		owner->mor_absent = true;
-		var = known_variable(ASS_MOR_LOCK, NULL, 0);
-		status = ass_owner_set(owner, &var);
-		if (status == ASS_STATUS_NOT_FOUND)
-			status = ASS_STATUS_SUCCESS;
-	} else if (!status) {
-		status = write_mor_lock(owner, owner->mor_lock);
-	}
-	return status;
+	else if (status)
+		return status;
+	if (owner->defer_writes)
+		return ASS_STATUS_SUCCESS;
+	if (!owner->mor_absent)
+		return write_mor_lock(owner, owner->mor_lock);
+
+	var = known_variable(ASS_MOR_LOCK, NULL, 0);
+	status = ass_owner_set(owner, &var);
+	return status == ASS_STATUS_NOT_FOUND ? ASS_STATUS_SUCCESS : status;
 }
 
 static uint32_t set_mor_lock(struct ass_owner *owner, const struct ass_var *request)
@@ -310,7 +312,7 @@ static uint32_t query_variable_info(struct ass_owner *owner, void *data, size_t 
 
 static uint32_t ready_to_boot(struct ass_owner *owner, bool ranges)
 {
-	const uint32_t sealed = owner->defer_writes ? ASS_STATUS_SUCCESS : seal_mor(owner);
+	const uint32_t sealed = seal_mor(owner);
 	const uint32_t status = ass_owner_ready(owner);
 
 	if (sealed)
