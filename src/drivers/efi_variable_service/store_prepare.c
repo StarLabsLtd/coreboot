@@ -119,6 +119,8 @@ static void prepare_store(void *unused)
 
 	if (acpi_is_wakeup_s3())
 		return;
+	if (CONFIG(ASS_FLASH_RANGES) && !ass_soc_clear_chip_protection())
+		printk(BIOS_ERR, "ASS: the flash chip may refuse writes\n");
 	/* Writes bypass the cached flash mapping, so don't read through it */
 	if (fmap_locate_area_as_rdev_rw("SMMSTORE", &region)) {
 		printk(BIOS_ERR, "ASS: no SMMSTORE region\n");
