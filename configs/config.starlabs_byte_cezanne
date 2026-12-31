@@ -12,6 +12,7 @@ CONFIG_POST_IO=n
 # STANDARD #
 CONFIG_SMMSTORE=y
 CONFIG_ASS=y
+CONFIG_SOC_AMD_CEZANNE_ROM_ARMOR2=y
 CONFIG_ASS_SECURE_BOOT_KEYS=y
 CONFIG_ASS_SECURE_BOOT_DB="3rdparty/secureboot_objects/PreSignedObjects/DB/Certificates configs/starlabs/db_vale.der"
 

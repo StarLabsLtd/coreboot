@@ -58,6 +58,17 @@ static const struct sm_object power_profile = SM_DECLARE_ENUM({
 				SM_ENUM_VALUE_END			},
 });
 
+#if CONFIG(SOC_AMD_CEZANNE_ROM_ARMOR2)
+static const struct sm_object rom_armor = SM_DECLARE_BOOL({
+	.flags		= CFR_OPTFLAG_LOCK_AT_BOOT,
+	.opt_name	= "rom_armor",
+	.ui_name	= "ROM Armor",
+	.ui_helptext	= "Allow only the firmware to read or write its flash chip. The "
+			  "operating system then cannot access it. Requires a reboot.",
+	.default_value	= false,
+});
+#endif
+
 #define STARBOOK_CEZANNE_DECLARE_PCIE_PM_OBJECTS(_suffix, _label)			\
 static const struct sm_object pciexp_##_suffix##_clk_pm = SM_DECLARE_BOOL({		\
 	.flags		= CFR_OPTFLAG_RUNTIME,				\
@@ -195,6 +206,9 @@ static struct sm_obj_form performance_group = {
 static struct sm_obj_form security_group = {
 	.ui_name = "Security",
 	.obj_list = (const struct sm_object *[]) {
+		#if CONFIG(SOC_AMD_CEZANNE_ROM_ARMOR2)
+		&rom_armor,
+		#endif
 		NULL
 	},
 };

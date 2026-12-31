@@ -25,4 +25,8 @@ ifeq ($(CONFIG_ADD_APCB_SOURCES),y)
 APCB_SOURCES = $(call strip_quotes, $(CONFIG_APCB_SOURCES_PATH))/APCB_CZN_D4_Updatable.bin
 APCB_SOURCES_68 = $(call strip_quotes,$(CONFIG_APCB_SOURCES_PATH))/APCB_CZN_D4_Updatable_68.bin
 APCB_SOURCES_RECOVERY = $(call strip_quotes,$(CONFIG_APCB_SOURCES_PATH))/APCB_CZN_D4_DefaultRecovery.bin
+ifeq ($(CONFIG_SOC_AMD_CEZANNE_ROM_ARMOR2),y)
+# apcb.c saves the memory SPDs in the APCB.
+OPT_PSP_APCB_WRITABLE = --apcb-writable
+endif
 endif
