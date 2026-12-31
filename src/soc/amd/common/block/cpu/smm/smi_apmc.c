@@ -188,7 +188,7 @@ void fch_apmc_smi_handler(void)
 			handle_smi_store();
 		break;
 	case APM_CNT_ROM_ARMOR:
-		if (CONFIG(SOC_AMD_COMMON_BLOCK_PSP_ROM_ARMOR3))
+		if (CONFIG(SOC_AMD_COMMON_BLOCK_PSP_ROM_ARMOR))
 			handle_smi_rom_armor();
 		break;
 	case APM_CNT_FINALIZE:
@@ -201,6 +201,9 @@ void fch_apmc_smi_handler(void)
 		break;
 	case APM_CNT_SMMINFO:
 		psp_notify_smm();
+		break;
+	case APM_CNT_PSP_SMI_RESUME:
+		psp_setup_smi();
 		break;
 	}
 

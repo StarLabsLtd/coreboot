@@ -59,6 +59,9 @@ int psp_notify_dram(void);
 
 int psp_notify_smm(void);
 
+/* Let the PSP request flash accesses through SMIs. Called from SMM. */
+void psp_setup_smi(void);
+
 #if (CONFIG(SOC_AMD_COMMON_BLOCK_PSP_SMI))
 void psp_smi_handler(void);
 #else
@@ -98,6 +101,7 @@ void psp_ftpm_needs_recovery(bool *psp_rpmc_nvram,
 			     bool *psp_dir);
 #if ENV_RAMSTAGE || ENV_SMM
 bool psp_get_hsti_state_rom_armor_enforced(void);
+void psp_rom_armor2_entered(void);
 #else
 /* ROM Armor might get activated after SMM has been set up. It's safe to return false here. */
 static inline bool psp_get_hsti_state_rom_armor_enforced(void) { return false; }

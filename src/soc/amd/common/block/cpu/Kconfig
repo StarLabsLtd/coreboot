@@ -169,6 +169,14 @@ config SOC_AMD_COMMON_BLOCK_CPU_SYNC_PSP_ADDR_MSR
 	  Select this option to have coreboot sync the PSP_ADDR_MSR from
 	  the BSP to all APs.
 
+config SOC_AMD_COMMON_BLOCK_CPU_RESTORE_BSP_MSRS
+	bool
+	depends on HAVE_ACPI_RESUME
+	help
+	  Select this option if the FSP doesn't restore the machine check masks
+	  and other per-thread settings on the BSP when resuming from S3, to
+	  have coreboot copy them from an AP.
+
 config SOC_AMD_COMMON_BLOCK_UCODE
 	bool
 	help

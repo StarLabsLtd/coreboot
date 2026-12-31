@@ -9,6 +9,7 @@
 #include <cpu/cpu.h>
 #include <cpu/x86/msr.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <timestamp.h>
 #include <types.h>
 
@@ -105,29 +106,40 @@ static const struct microcode *find_microcode(const struct microcode *microcode,
 	return NULL;
 }
 
+static void *ucode_allocator(void *arg, size_t size, const union cbfs_mdata *unused)
+{
+	void **buffer = arg;
+
+	/* Largest alignment used for the CBFS file, needed by the SPI DMA */
+	*buffer = memalign(64, size);
+	return *buffer;
+}
+
 void amd_load_microcode_from_cbfs(void)
 {
 	char name[] = CPU_MICROCODE_BLOB_NAME;
 	uint16_t equivalent_processor_rev_id;
+	void *buffer = NULL;
 
 	if (ucode)
 		return;
 
-	/* Store the pointer to the buffer in global variable, so each CPU doesn't need to read
-	 * the uCode from flash. Note that this code assumes all cores are the same */
+	/* Keep a copy in RAM, so no CPU loads the uCode from flash while the SPI flash console is
+	 * writing to the flash. Note that this code assumes all cores are the same */
 	timestamp_add_now(TS_READ_UCODE_START);
 	equivalent_processor_rev_id = get_equivalent_processor_rev_id();
 	snprintf(name, sizeof(name), CPU_MICROCODE_BLOB_FORMAT, equivalent_processor_rev_id);
 
-	ucode = cbfs_map(name, NULL);
+	ucode = cbfs_alloc(name, ucode_allocator, &buffer, NULL);
 	if (!ucode) {
+		free(buffer);
 		printk(BIOS_WARNING, "%s not found. Skipping updates.\n", name);
 		timestamp_add_now(TS_READ_UCODE_END);
 		return;
 	}
 
 	if (find_microcode(ucode, equivalent_processor_rev_id) == NULL) {
-		cbfs_unmap((void *)ucode);
+		free((void *)ucode);
 		ucode = NULL;
 	}
 
@@ -137,7 +149,7 @@ void amd_load_microcode_from_cbfs(void)
 void amd_free_microcode(void)
 {
 	if (ucode) {
-		cbfs_unmap((void *)ucode);
+		free((void *)ucode);
 		ucode = NULL;
 	}
 }

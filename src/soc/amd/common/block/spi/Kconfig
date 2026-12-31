@@ -156,17 +156,35 @@ config TPM_SPI_SPEED
 	    4: 100MHz
 	    5: 800KHz
 
-config SOC_AMD_COMMON_BLOCK_PSP_ROM_ARMOR3
-	bool "Enable ROM Armor 3"
+config SOC_AMD_COMMON_BLOCK_PSP_ROM_ARMOR
+	def_bool SOC_AMD_COMMON_BLOCK_PSP_ROM_ARMOR2 || SOC_AMD_COMMON_BLOCK_PSP_ROM_ARMOR3
 	select BOOT_DEVICE_NOT_SPI_FLASH
 	select BOOT_DEVICE_MEMORY_MAPPED
 	select BOOT_DEVICE_SUPPORTS_WRITES
 	select SPI_FLASH
 	select SPI_FLASH_SMM
+
+config SOC_AMD_COMMON_BLOCK_PSP_ROM_ARMOR2
+	bool
+	depends on HAVE_SMI_HANDLER
+	depends on SOC_AMD_COMMON_BLOCK_PSP_GEN2
+	depends on SOC_AMD_COMMON_BLOCK_SPI_MMAP
+	help
+	  Selected by SoCs whose PSP implements ROM Armor 2. As with ROM
+	  Armor 3, SMM writes and erases the flash through the PSP mailbox.
+	  The memory mapped flash also stops working, so reads use the
+	  mailbox too.
+
+	  The "rom_armor" option turns it on at boot and defaults to off.
+	  When off, the SPI controller and PSP SMI requests work as usual.
+
+config SOC_AMD_COMMON_BLOCK_PSP_ROM_ARMOR3
+	bool "Enable ROM Armor 3"
 	depends on HAVE_SMI_HANDLER
 	depends on SOC_AMD_COMMON_BLOCK_PSP
 	depends on SOC_AMD_COMMON_BLOCK_SPI
 	depends on !SOC_AMD_COMMON_BLOCK_PSP_SMI
+	depends on !SOC_AMD_COMMON_BLOCK_PSP_ROM_ARMOR2
 	help
 	  Select this option to use PSP ROM Armor3 protocol for SPI flash
 	  operations. This routes SPI read/write/erase operations through
@@ -197,7 +215,7 @@ config SOC_AMD_PSP_ROM_ARMOR_64K_ERASE
 config SOC_AMD_COMMON_BLOCK_SPI_BACKUP_SPI_FLASH
 	bool
 	depends on SOC_AMD_COMMON_BLOCK_SPI
-	depends on !SOC_AMD_COMMON_BLOCK_PSP_ROM_ARMOR3 # TODO: remove once this is supported
+	depends on !SOC_AMD_COMMON_BLOCK_PSP_ROM_ARMOR # TODO: remove once this is supported
 	help
 	  Select this option when there is a second SPI flash
 	  which can be booted of when the primary SPI flash is

@@ -1,7 +1,10 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 
 #include <boot_device.h>
+#include <cbfs.h>
+#include <commonlib/mem_pool.h>
 #include <endian.h>
+#include <fmap_config.h>
 #include <spi_flash.h>
 #include <amdblocks/psp.h>
 #include <amdblocks/spi.h>
@@ -17,6 +20,53 @@
 
 static const struct mem_region_device boot_dev =
 	MEM_REGION_DEV_RO_INIT(rom_base, ROM_SIZE);
+
+#if CONFIG(SOC_AMD_COMMON_BLOCK_PSP_ROM_ARMOR2) && (ENV_RAMSTAGE || ENV_SMM)
+/*
+ * ROM Armor 2 blocks the memory mapped flash. Users keep this device across that point,
+ * so choose how to read the flash on each access. A mapping made later is a copy in RAM.
+ */
+#if ENV_SMM
+/* SMM only maps the FMAP. */
+static uint8_t fmap_copy[FMAP_SECTION_FMAP_SIZE] __aligned(CONFIG_CBFS_CACHE_ALIGN);
+static struct mem_pool flash_cache =
+	MEM_POOL_INIT(fmap_copy, sizeof(fmap_copy), CONFIG_CBFS_CACHE_ALIGN);
+#else
+#define flash_cache cbfs_cache
+#endif
+
+static ssize_t armor_readat(const struct region_device *rd, void *buf, size_t offset,
+			    size_t len)
+{
+	if (!psp_get_hsti_state_rom_armor_enforced())
+		return rdev_readat(&boot_dev.rdev, buf, offset, len);
+
+	return rdev_readat(ENV_SMM ? &rom_armor_smm_rw : &rom_armor_apm_call_rw, buf, offset,
+			   len);
+}
+
+static void *armor_mmap(const struct region_device *rd, size_t offset, size_t len)
+{
+	if (!psp_get_hsti_state_rom_armor_enforced())
+		return rdev_mmap(&boot_dev.rdev, offset, len);
+
+	return mmap_helper_rdev_mmap(rd, offset, len);
+}
+
+static const struct region_device_ops armor_ops = {
+	.readat = armor_readat,
+	.mmap = armor_mmap,
+	/* Does nothing for a pointer into the memory mapped flash. */
+	.munmap = mmap_helper_rdev_munmap,
+};
+
+static const struct mmap_helper_region_device armor_boot_dev =
+	MMAP_HELPER_DEV_INIT(&armor_ops, 0, ROM_SIZE, &flash_cache);
+
+#define BOOT_DEV_RO	(&armor_boot_dev.rdev)
+#else
+#define BOOT_DEV_RO	(&boot_dev.rdev)
+#endif
 
 static bool is_rom2_remapped(uint32_t rom2_start, uint32_t offset)
 {
@@ -43,7 +93,7 @@ const struct region_device *boot_device_ro(void)
 		fch_spi_configure_4dw_burst();
 	}
 
-	return &boot_dev.rdev;
+	return BOOT_DEV_RO;
 }
 
 uint32_t spi_flash_get_mmap_windows(struct flash_mmap_window *table)

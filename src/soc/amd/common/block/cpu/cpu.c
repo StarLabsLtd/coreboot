@@ -2,6 +2,7 @@
 
 #include <acpi/acpi.h>
 #include <amdblocks/cpu.h>
+#include <amdblocks/msr_zen.h>
 #include <console/console.h>
 #include <cpu/amd/cpuid.h>
 #include <cpu/amd/msr.h>
@@ -9,6 +10,7 @@
 #include <cpu/x86/mp.h>
 #include <cpu/x86/msr.h>
 #include <device/device.h>
+#include <types.h>
 
 int get_cpu_count_from_cpuid(void)
 {
@@ -59,10 +61,46 @@ static void sync_psp_addr_msr(void *unused)
 	}
 }
 
+/* Per-thread settings that the FSP only restores on the APs when resuming from S3 */
+static const uint32_t resume_msrs[] = {
+	MCA_CTL_MASK_MSR(0),	/* Load-store unit */
+	MCA_CTL_MASK_MSR(2),	/* L2 cache */
+	MCA_CTL_MASK_MSR(6),	/* Floating point unit */
+	HWCR_MSR,
+	0xc00110dc,
+	0xc00110de,
+};
+
+/* Runs on the BSP first, so without an AP the BSP gets its own values back */
+static void read_resume_msrs(void *arg)
+{
+	msr_t *msrs = arg;
+
+	if (cpu_index() > 1)
+		return;
+
+	for (size_t i = 0; i < ARRAY_SIZE(resume_msrs); i++)
+		msrs[i] = rdmsr(resume_msrs[i]);
+}
+
+static void restore_bsp_msrs(void)
+{
+	msr_t msrs[ARRAY_SIZE(resume_msrs)];
+
+	if (mp_run_on_all_cpus_synchronously(read_resume_msrs, msrs) != CB_SUCCESS)
+		return;
+
+	for (size_t i = 0; i < ARRAY_SIZE(resume_msrs); i++)
+		wrmsr(resume_msrs[i], msrs[i]);
+}
+
 static void post_mp_init(struct device *unused)
 {
 	if (CONFIG(SOC_AMD_COMMON_BLOCK_CPU_SYNC_PSP_ADDR_MSR))
 		mp_run_on_all_cpus(sync_psp_addr_msr, NULL);
+
+	if (CONFIG(SOC_AMD_COMMON_BLOCK_CPU_RESTORE_BSP_MSRS) && acpi_is_wakeup_s3())
+		restore_bsp_msrs();
 }
 
 struct device_operations amd_cpu_bus_ops = {

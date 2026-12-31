@@ -138,6 +138,12 @@ void *get_smi_source_handler(int source)
 	return NULL;
 }
 
+static bool psp_owns_spi_controller(void)
+{
+	return CONFIG(SOC_AMD_COMMON_BLOCK_PSP_ROM_ARMOR2) &&
+	       psp_get_hsti_state_rom_armor_enforced();
+}
+
 void smm_soc_early_init(void)
 {
 	/*
@@ -149,12 +155,12 @@ void smm_soc_early_init(void)
 	    CONFIG(VBOOT_STARTS_BEFORE_BOOTBLOCK) && __CBMEM_CONSOLE_ENABLE__)
 		replay_transfer_buffer_cbmemc();
 
-	if (CONFIG(SPI_FLASH_SMM))
+	if (CONFIG(SPI_FLASH_SMM) && !psp_owns_spi_controller())
 		fch_spi_backup_registers();
 }
 
 void smm_soc_exit(void)
 {
-	if (CONFIG(SPI_FLASH_SMM))
+	if (CONFIG(SPI_FLASH_SMM) && !psp_owns_spi_controller())
 		fch_spi_restore_registers();
 }

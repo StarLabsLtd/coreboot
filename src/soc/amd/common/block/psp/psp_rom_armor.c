@@ -7,6 +7,29 @@
 #include "psp_def.h"
 #include "psp_rom_armor_apmc.h"
 
+/* Payloads read SMMSTORE through the memory mapped flash, which ROM Armor 2 blocks. */
+_Static_assert(!CONFIG(SOC_AMD_COMMON_BLOCK_PSP_ROM_ARMOR2) || !CONFIG(SMMSTORE) || CONFIG(ASS),
+	       "ROM Armor 2 needs ASS for SMMSTORE");
+
+static ssize_t rom_armor_ramstage_readat(const struct region_device *rd, void *buf,
+					 size_t offset, size_t len)
+{
+	struct rom_armor_params_read params = {
+		.buf = buf,
+		.offset = offset,
+		.size = len,
+	};
+	u32 ret;
+
+	ret = call_smm(APM_CNT_ROM_ARMOR, ROM_ARMOR_APM_CMD_READ, &params);
+	if (ret != ROM_ARMOR_RET_SUCCESS) {
+		printk(BIOS_ERR, "PSP ROM Armor (ramstage): Read failed, ret=%u\n", ret);
+		return -1;
+	}
+
+	return len;
+}
+
 static ssize_t rom_armor_ramstage_writeat(const struct region_device *rd, const void *buf,
 					  size_t offset, size_t len)
 {
@@ -30,7 +53,8 @@ static ssize_t rom_armor_ramstage_writeat(const struct region_device *rd, const 
 	 * A failed write may still have changed part of the range. Another core may have
 	 * handled the SMI, and its flush doesn't reach this one.
 	 */
-	psp_rom_armor_invalidate_mmap(offset, len);
+	if (CONFIG(SOC_AMD_COMMON_BLOCK_PSP_ROM_ARMOR3))
+		psp_rom_armor_invalidate_mmap(offset, len);
 
 	if (ret != ROM_ARMOR_RET_SUCCESS) {
 		printk(BIOS_ERR, "PSP ROM Armor (ramstage): Write failed, ret=%u\n", ret);
@@ -53,7 +77,8 @@ static ssize_t rom_armor_ramstage_eraseat(const struct region_device *rd,
 	       offset, len);
 
 	ret = call_smm(APM_CNT_ROM_ARMOR, ROM_ARMOR_APM_CMD_ERASE, &params);
-	psp_rom_armor_invalidate_mmap(offset, len);
+	if (CONFIG(SOC_AMD_COMMON_BLOCK_PSP_ROM_ARMOR3))
+		psp_rom_armor_invalidate_mmap(offset, len);
 
 	if (ret != ROM_ARMOR_RET_SUCCESS) {
 		printk(BIOS_ERR, "PSP ROM Armor (ramstage): Erase failed, ret=%u\n", ret);
@@ -64,11 +89,15 @@ static ssize_t rom_armor_ramstage_eraseat(const struct region_device *rd,
 }
 
 
-/* Ramstage reads use the flash mapping; writes and erases go through SMM. */
+/*
+ * Writes and erases go through SMM. ROM Armor 3 leaves the flash mapping readable, ROM
+ * Armor 2 does not.
+ */
 const struct region_device_ops rom_armor_apm_ops = {
 	.mmap = NULL,
 	.munmap = NULL,
-	.readat = psp_rom_armor_mmap_readat,
+	.readat = CONFIG(SOC_AMD_COMMON_BLOCK_PSP_ROM_ARMOR2) ?
+		rom_armor_ramstage_readat : psp_rom_armor_mmap_readat,
 	.writeat = rom_armor_ramstage_writeat,
 	.eraseat = rom_armor_ramstage_eraseat,
 };
@@ -83,6 +112,11 @@ void psp_rom_armor_init(bool allow_capsule_update)
 		.capsule_update = allow_capsule_update,
 	};
 	ret = call_smm(APM_CNT_ROM_ARMOR, ROM_ARMOR_APM_CMD_INIT, &params);
+	if (CONFIG(SOC_AMD_COMMON_BLOCK_PSP_ROM_ARMOR2)) {
+		psp_rom_armor2_entered();
+		if (ret == ROM_ARMOR_RET_SUCCESS && !psp_get_hsti_state_rom_armor_enforced())
+			ret = ROM_ARMOR_RET_FAILURE;
+	}
 	if (ret == ROM_ARMOR_RET_SUCCESS)
 		return;
 

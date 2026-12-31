@@ -100,6 +100,7 @@ config SOC_AMD_CEZANNE
 	bool
 	select ADD_FSP_BINARIES if USE_AMD_BLOBS
 	select SOC_AMD_COMMON_BLOCK_CLEAR_HLE_RTM if HAVE_ACPI_RESUME
+	select SOC_AMD_COMMON_BLOCK_CPU_RESTORE_BSP_MSRS if HAVE_ACPI_RESUME
 	select SOC_AMD_CEZANNE_BASE
 	help
 		AMD Cezanne support
@@ -200,6 +201,19 @@ config PSP_SHAREDMEM_SIZE
 	  started.  The workbuf's base depends on the address of the reset
 	  vector.
 
+config SOC_AMD_CEZANNE_ROM_ARMOR2
+	bool "Offer PSP ROM Armor 2"
+	select SOC_AMD_COMMON_BLOCK_PSP_ROM_ARMOR2
+	help
+	  Let the "rom_armor" option give the PSP sole control of the SPI
+	  flash until the next reset. The option defaults to off.
+
+	  Only SMM can then ask it to access the flash, and it only writes
+	  the regions that its directory tables mark as writable. The
+	  operating system can neither read nor write the flash.
+
+	  Every core waits in SMM while the PSP erases or writes.
+
 config PRE_X86_CBMEM_CONSOLE_SIZE
 	hex
 	default 0x1600
@@ -284,6 +298,7 @@ config ASYNC_FILE_LOADING
 
 config CBFS_CACHE_SIZE
 	hex
+	default 0x400000 if SOC_AMD_COMMON_BLOCK_PSP_ROM_ARMOR2
 	default 0x40000 if CBFS_PRELOAD
 
 config RO_REGION_ONLY

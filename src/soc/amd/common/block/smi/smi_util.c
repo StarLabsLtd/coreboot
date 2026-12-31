@@ -171,11 +171,8 @@ void clear_smi_sci_status(void)
 
 static void clear_psp_smi(void)
 {
-	uint32_t reg32;
-	/* SMITYPE_PSP is 33, so it's bit 33 % 32 in the second 32 bit SMI status register */
-	reg32 = smi_read32(SMI_REG_SMISTS1);
-	reg32 |= 1 << (SMITYPE_PSP % 32);
-	smi_write32(SMI_REG_SMISTS1, reg32);
+	/* Acknowledge only the PSP bit in the write-one-to-clear bank. */
+	smi_write32(SMI_REG_SMISTS1, 1U << (SMITYPE_PSP % 32));
 }
 
 void reset_psp_smi(void)

@@ -3,13 +3,20 @@
 #ifndef _TPM_PPI_H_
 #define _TPM_PPI_H_
 
+#include <acpi/acpigen.h>
 #include <device/device.h>
 #include <boot/coreboot_tables.h>
 
 #if CONFIG(HAVE_ACPI_TABLES)
 void tpm_ppi_acpi_fill_ssdt(const struct device *dev);
+/* As above, for a device that needs its own function set in the same _DSM. */
+void tpm_ppi_acpi_fill_ssdt_with_dsm(const struct device *dev, const struct dsm_uuid *id);
 #else
 static inline void tpm_ppi_acpi_fill_ssdt(const struct device *dev)
+{
+}
+static inline void tpm_ppi_acpi_fill_ssdt_with_dsm(const struct device *dev,
+						   const struct dsm_uuid *id)
 {
 }
 #endif
