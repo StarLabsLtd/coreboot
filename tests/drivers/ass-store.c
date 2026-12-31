@@ -1324,7 +1324,9 @@ static void failed_read(void **unused)
 			locked_names.count = 1;
 			memcpy(locked_names.entries[0].guid, &guid, sizeof(guid));
 			assert_int_equal(enter(ASS_PHASE_READY_TO_BOOT),
-					 ASS_STATUS_DEVICE_ERROR);
+					 CONFIG(SECURITY_FAIL_CLOSED) ?
+					 ASS_STATUS_DEVICE_ERROR : ASS_STATUS_SUCCESS);
+			assert_int_not_equal(set(0, 1, 0x55), 0);
 			assert_true(store_lock);
 			assert_false(owner.windows[0].ready || owner.windows[1].ready ||
 				     owner.windows[2].ready);
@@ -1431,15 +1433,16 @@ static void torn_descriptor(void **unused)
 
 static void check_preparation_error(uint32_t error)
 {
+	const uint32_t reported = CONFIG(SECURITY_FAIL_CLOSED) ? error : ASS_STATUS_SUCCESS;
 	struct ass_params_query query;
 
-	assert_int_equal(enter(ASS_PHASE_READY_TO_BOOT), error);
+	assert_int_equal(enter(ASS_PHASE_READY_TO_BOOT), reported);
 	assert_true(store_lock);
 	assert_false(owner.windows[0].ready || owner.windows[1].ready ||
 				     owner.windows[2].ready);
-	assert_int_equal(enter(ASS_PHASE_READY_TO_BOOT), error);
+	assert_int_equal(enter(ASS_PHASE_READY_TO_BOOT), reported);
 	assert_int_not_equal(set(0, 1, 0x55), 0);
-	assert_int_equal(enter(ASS_PHASE_RUNTIME), error);
+	assert_int_equal(enter(ASS_PHASE_RUNTIME), reported);
 	assert_true(sealed);
 	if (error == ASS_STATUS_DEVICE_ERROR) {
 		assert_int_equal(ass_owner_query(&owner, NV_BS_RT, &query), error);
@@ -1460,7 +1463,10 @@ static void failed_policy_write(void **unused)
 	check_preparation_error(ASS_STATUS_DEVICE_ERROR);
 }
 
-/* Fill the bank up to, then one aligned word past, the reserve after an empty policy. */
+/*
+ * Fill the bank up to, then one aligned word past, the room that both runtime windows need.
+ * Past it, ASS refuses to stop serving, and still saves and deletes.
+ */
 static void reserve(void **unused)
 {
 	const size_t header = sizeof(AUTHENTICATED_VARIABLE_HEADER);
@@ -1469,7 +1475,7 @@ static void reserve(void **unused)
 	for (size_t i = 0; i < 4; i++) {
 		const size_t runtime = i < 2 ? ASS_RUNTIME_WINDOW_SIZE : 32 * KiB;
 		size_t fill = ASS_BANK_SIZE - EFI_FV_PREFIX_SIZE - policy -
-			ASS_BOOT_WINDOW_SIZE - ASS_OPTION_WINDOW_SIZE - runtime + (i % 2) * 4;
+			ASS_OPTION_WINDOW_SIZE - runtime + (i % 2) * 4;
 
 		blank_flash(NULL);
 		memset(&now, 0, sizeof(now));
@@ -1483,11 +1489,15 @@ static void reserve(void **unused)
 			assert_int_equal(set(j, record - header - sizeof(names[j]), 0x36), 0);
 			fill -= record;
 		}
+		assert_int_equal(enter(ASS_PHASE_RUNTIME), 0);
 		if (i % 2) {
-			check_preparation_error(ASS_STATUS_OUT_OF_RESOURCES);
+			assert_int_equal(enter(ASS_PHASE_CLOSED), ASS_STATUS_OUT_OF_RESOURCES);
+			assert_int_equal(set(3, 100, 0x51), 0);
+			assert_int_equal(set(0, 0, 0), 0);
+			boot_with_ranges(true, false, false);
+			assert_contents(&now);
 			continue;
 		}
-		assert_int_equal(enter(ASS_PHASE_RUNTIME), 0);
 		assert_true(stored(ASS_LOCKED_NAMES));
 		struct ass_params_query query;
 

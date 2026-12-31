@@ -125,8 +125,7 @@ ExitBootServices also locks the SPI controller, with the unused PR3 and the
 flash chip's status register. The ranges are locked again on S3 resume.
 
 **The payload must send phase 1 before it runs a boot target and phase 2 at
-ExitBootServices, and must stop if either fails. If it doesn't, the store and
-the boot window stay writable.**
+ExitBootServices. If it doesn't, the store and the boot window stay writable.**
 
 coreboot does not change the flash chip's own write protection. If that covers
 the store or the windows, ASS cannot write them.
@@ -424,8 +423,10 @@ ASS learns of both events only from the payload. If a phase is not sent, its
 restrictions do not apply. The variable driver that EDK2 runs in SMM depends on
 the same messages.
 
-With locked ranges, a phase that fails always returns the error, and coreboot
-resets the board if it cannot lock the flash at phase 2.
+With locked ranges, a phase always returns the error if the store could not be
+locked, and coreboot resets the board if it cannot lock the flash at phase 2.
+If the store locks but the windows are not ready, later changes to nonvolatile
+variables fail until the next boot.
 
 Before ReadyToBoot, the payload can write PK, KEK, db, dbx and dbt without a
 signature, if there is no PK or Custom Mode is on. ASS refuses every other

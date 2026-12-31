@@ -300,22 +300,13 @@ uint32_t ass_owner_keep_policy(struct ass_owner *owner, const struct ass_policy_
 	};
 	struct ass_var old;
 	const bool exists = ass_store_find_known(&owner->stored, ASS_LOCKED_NAMES, &old);
-	size_t reserve = 0;
 
 	if (!new.data_size)
 		return ASS_STATUS_OUT_OF_RESOURCES;
-	if (!exists || old.data_size != new.data_size ||
-	    memcmp(old.data, new.data, new.data_size)) {
-		const uint32_t status = replace(owner, &owner->stored,
-						exists ? &old : NULL, &new);
-
-		if (status)
-			return status;
-	}
-	for (size_t i = 0; i < ASS_WINDOWS; i++)
-		reserve += region_device_sz(&owner->windows[i].region);
-	return free_space(&owner->stored, true) >= reserve ?
-		ASS_STATUS_SUCCESS : ASS_STATUS_OUT_OF_RESOURCES;
+	if (exists && old.data_size == new.data_size &&
+	    !memcmp(old.data, new.data, new.data_size))
+		return ASS_STATUS_SUCCESS;
+	return replace(owner, &owner->stored, exists ? &old : NULL, &new);
 }
 
 uint32_t ass_owner_ready(struct ass_owner *owner)
@@ -352,12 +343,20 @@ void ass_owner_enter_runtime(struct ass_owner *owner)
 	owner->runtime = true;
 }
 
+/*
+ * The payload's driver and SMM then fill their windows without knowing what the other adds,
+ * so the store must have room for both. Otherwise ASS keeps serving and checks each change.
+ */
 uint32_t ass_owner_close(struct ass_owner *owner)
 {
 	const struct ass_window *window = &owner->windows[ASS_RUNTIME_WINDOW];
+	const size_t reserve = region_device_sz(&window->region) +
+		region_device_sz(&owner->windows[ASS_OPTION_WINDOW].region);
 
 	if (!owner->runtime || !owner->store_locked || !window->ready || window->cursor.index)
 		return ASS_STATUS_WRITE_PROTECTED;
+	if (free_space(&owner->stored, true) < reserve)
+		return ASS_STATUS_OUT_OF_RESOURCES;
 	owner->closed = true;
 	return ASS_STATUS_SUCCESS;
 }

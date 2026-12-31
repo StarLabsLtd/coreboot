@@ -176,8 +176,11 @@ static uint32_t check_mor(const struct ass_owner *owner, const struct ass_var *r
 		return ASS_STATUS_WRITE_PROTECTED;
 	if (request->attributes != VARIABLE_ATTRIBUTE_NV_BS_RT || request->data_size != 1)
 		return ASS_STATUS_INVALID_PARAMETER;
-	/* Whether it was locked is not known, so a replay may ask for the overwrite only. */
-	if (owner->replay && !(*(const uint8_t *)request->data & 1))
+	/*
+	 * A replay cannot know whether it was locked, so it may ask for the overwrite only.
+	 * Refuse now what the replay would.
+	 */
+	if ((owner->replay || owner->store_locked) && !(*(const uint8_t *)request->data & 1))
 		return ASS_STATUS_ACCESS_DENIED;
 	return owner->mor_lock == MOR_UNLOCKED ? ASS_STATUS_SUCCESS : ASS_STATUS_ACCESS_DENIED;
 }
@@ -310,7 +313,7 @@ static uint32_t query_variable_info(struct ass_owner *owner, void *data, size_t 
 	return status;
 }
 
-static uint32_t ready_to_boot(struct ass_owner *owner, bool ranges)
+static uint32_t ready_to_boot(struct ass_owner *owner)
 {
 	const uint32_t sealed = seal_mor(owner);
 	const uint32_t status = ass_owner_ready(owner);
@@ -320,7 +323,7 @@ static uint32_t ready_to_boot(struct ass_owner *owner, bool ranges)
 		       sealed);
 	if (status)
 		printk(BIOS_ERR, "ASS: cannot make room for the OS: 0x%x\n", status);
-	if (ranges || CONFIG(SECURITY_FAIL_CLOSED))
+	if (CONFIG(SECURITY_FAIL_CLOSED))
 		return sealed ? sealed : status;
 	return ASS_STATUS_SUCCESS;
 }
@@ -343,15 +346,19 @@ static uint32_t lock_store(struct ass_owner *owner, const struct ass_policy_list
 	owner->store_locked = ass_soc_lock_store();
 	if (!owner->store_locked)
 		return ASS_STATUS_DEVICE_ERROR;
-	if (!status && !owner->defer_writes)
-		for (size_t i = 0; i < ASS_WINDOWS; i++)
-			owner->windows[i].ready = true;
+	if (status || owner->defer_writes) {
+		printk(BIOS_ERR, "ASS: no change can be saved until the next boot\n");
+		return status;
+	}
+	for (size_t i = 0; i < ASS_WINDOWS; i++)
+		owner->windows[i].ready = true;
 	return status;
 }
 
 /*
  * Asking for RUNTIME first runs READY_TO_BOOT. Even a failed preparation must lock the
- * store, and the payload's later checks must see the same failure.
+ * store. Nothing else protects the store with ranges, so the payload always learns of a
+ * failed lock.
  */
 static uint32_t set_phase(struct ass_owner *owner, const struct ass_policy_list *policy,
 			  void *copy, size_t size)
@@ -371,7 +378,7 @@ static uint32_t set_phase(struct ass_owner *owner, const struct ass_policy_list 
 	const bool ranges = CONFIG(ASS_FLASH_RANGES) && ass_soc_ranges_active();
 
 	if (!owner->ready) {
-		status = ready_to_boot(owner, ranges);
+		status = ready_to_boot(owner);
 		if (ranges)
 			owner->lock_status = lock_store(owner, policy, copy, status);
 	}
@@ -380,7 +387,9 @@ static uint32_t set_phase(struct ass_owner *owner, const struct ass_policy_list 
 		if (ranges && (!owner->store_locked || !ass_soc_seal_flash()))
 			ass_soc_reset();
 	}
-	return ranges ? owner->lock_status : status;
+	if (ranges && (CONFIG(SECURITY_FAIL_CLOSED) || !owner->store_locked))
+		return owner->lock_status;
+	return status;
 }
 
 enum cb_err ass_option(struct ass_owner *owner, const struct ass_policy_list *policy,
