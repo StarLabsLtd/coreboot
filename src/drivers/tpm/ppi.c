@@ -520,7 +520,7 @@ static void (*tpm_mci_callbacks[])(void *) = {
 	tpm_mci_func1_cb,
 };
 
-void tpm_ppi_acpi_fill_ssdt(const struct device *dev)
+static bool tpm_ppi_fill_ssdt(void)
 {
 	struct cb_tpm_ppi_payload_handshake *ppib;
 
@@ -589,7 +589,7 @@ void tpm_ppi_acpi_fill_ssdt(const struct device *dev)
 	ppib = (void *)cbmem_add(CBMEM_ID_TPM_PPI, sizeof(*ppib));
 	if (!ppib) {
 		printk(BIOS_ERR, "PPI: Failed to add CBMEM\n");
-		return;
+		return false;
 	}
 	printk(BIOS_DEBUG, "PPI: Pending OS request: 0x%x (0x%x)\n", ppib->pprq, ppib->pprm);
 	printk(BIOS_DEBUG, "PPI: OS response: CMD 0x%x = 0x%x\n", ppib->lppr, ppib->pprp);
@@ -597,7 +597,7 @@ void tpm_ppi_acpi_fill_ssdt(const struct device *dev)
 	enum tpm_family family = tlcl_get_family();
 	if (family == TPM_UNKNOWN) {
 		printk(BIOS_WARNING, "PPI: %s: aborting, because no TPM detected\n", __func__);
-		return;
+		return false;
 	}
 
 	/* Clear unsupported fields */
@@ -720,23 +720,44 @@ void tpm_ppi_acpi_fill_ssdt(const struct device *dev)
 	acpigen_write_return_integer(0);
 	acpigen_pop_len(); /* Method */
 
+	return true;
+}
+
+void tpm_ppi_acpi_fill_ssdt_with_dsm(const struct device *dev, const struct dsm_uuid *id)
+{
+	const bool ppi = tpm_ppi_fill_ssdt();
+
 	/*
 	 * _DSM method
 	 */
-	struct dsm_uuid ids[] = {
+	struct dsm_uuid ids[3];
+	size_t count = 0;
+
+	if (id)
+		ids[count++] = *id;
+
+	if (ppi) {
 		/* Physical presence interface.
 		 * This is used to submit commands like "Clear TPM" to
 		 * be run at next reboot provided that user confirms
 		 * them.
 		 */
-		DSM_UUID(TPM_PPI_UUID, &tpm_ppi_callbacks[0],
-			ARRAY_SIZE(tpm_ppi_callbacks), NULL),
+		ids[count++] = (struct dsm_uuid)
+			DSM_UUID(TPM_PPI_UUID, &tpm_ppi_callbacks[0],
+				 ARRAY_SIZE(tpm_ppi_callbacks), NULL);
 		/* Memory clearing on boot: just a dummy. */
-		DSM_UUID(TPM_MCI_UUID, &tpm_mci_callbacks[0],
-			ARRAY_SIZE(tpm_mci_callbacks), NULL),
-	};
+		ids[count++] = (struct dsm_uuid)
+			DSM_UUID(TPM_MCI_UUID, &tpm_mci_callbacks[0],
+				 ARRAY_SIZE(tpm_mci_callbacks), NULL);
+	}
 
-	acpigen_write_dsm_uuid_arr(ids, ARRAY_SIZE(ids));
+	if (count)
+		acpigen_write_dsm_uuid_arr(ids, count);
+}
+
+void tpm_ppi_acpi_fill_ssdt(const struct device *dev)
+{
+	tpm_ppi_acpi_fill_ssdt_with_dsm(dev, NULL);
 }
 
 void lb_tpm_ppi(struct lb_header *header)

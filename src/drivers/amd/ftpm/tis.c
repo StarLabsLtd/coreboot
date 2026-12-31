@@ -2,6 +2,7 @@
 
 #include <arch/mmio.h>
 #include <console/console.h>
+#include <drivers/tpm/tpm_ppi.h>
 #include <security/tpm/tis.h>
 #include <acpi/acpigen.h>
 #include <device/device.h>
@@ -106,12 +107,13 @@ static void crb_tpm_fill_ssdt(const struct device *dev)
 	/*
 	 * _DSM method
 	 */
-	struct dsm_uuid ids[] = {
-		DSM_UUID(TPM_START_UUID, tpm_start_callbacks,
-			ARRAY_SIZE(tpm_start_callbacks), NULL),
-	};
+	struct dsm_uuid id = DSM_UUID(TPM_START_UUID, tpm_start_callbacks,
+				      ARRAY_SIZE(tpm_start_callbacks), NULL);
 
-	acpigen_write_dsm_uuid_arr(ids, ARRAY_SIZE(ids));
+	if (!CONFIG(CHROMEOS) && CONFIG(TPM_PPI))
+		tpm_ppi_acpi_fill_ssdt_with_dsm(dev, &id);
+	else
+		acpigen_write_dsm_uuid_arr(&id, 1);
 
 	acpigen_pop_len(); /* Device */
 	acpigen_pop_len(); /* Scope */
