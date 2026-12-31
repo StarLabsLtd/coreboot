@@ -12,7 +12,7 @@
 
 bool fv_init(struct mem_range_t fv);
 
-// The Authorised SMM Service keeps a firmware volume in each half of the
+// The Authorised Store Service keeps a firmware volume in each half of the
 // region.  Narrows the range to the one in use, or leaves it as it is if neither
 // is valid.
 void fv_select_bank(struct mem_range_t *region);
