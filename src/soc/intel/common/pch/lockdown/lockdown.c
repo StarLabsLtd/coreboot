@@ -93,6 +93,7 @@ failed:
 		printk(BIOS_ERR, "Cannot lock the flash on S3 resume\n");
 		board_reset();
 	}
+	printk(BIOS_ERR, "Cannot lock the flash ranges, SMM protects the flash instead\n");
 	return false;
 }
 
