@@ -641,8 +641,6 @@ static enum cb_err finalize(void)
 			finalize_result = CB_ERR;
 	}
 
-	if (CONFIG(ASS_FLASH_RANGES))
-		ass_soc_trace(3, finalize_result, 0);
 	finalize_done = 1;
 
 	return finalize_result;

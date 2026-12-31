@@ -6,16 +6,12 @@
  */
 
 #include <ass_flash_layout.h>
-#include <boot_device.h>
 #include <console/console.h>
 #include <device/mmio.h>
-#include <device/pci_ops.h>
 #include <efi_variable_service.h>
 #include <fast_spi_def.h>
 #include <fmap_config.h>
 #include <intelblocks/fast_spi.h>
-#include <option.h>
-#include <soc/pci_devs.h>
 
 #define STORE_BASE	FMAP_SECTION_SMMSTORE_START
 #define STORE_END	(STORE_BASE + FMAP_SECTION_SMMSTORE_SIZE)
@@ -87,65 +83,3 @@ bool ass_soc_seal_flash(void)
 	fast_spi_lock_bar();
 	return (read32(fast_spi_get_bar() + SPIBAR_HSFSTS_CTL) & lock) == lock;
 }
-
-#if CONFIG(ASS_FLASH_RANGES_ONE_BOOT)
-/* In the part of CONSOLE that stays open, behind the shorter runtime window. */
-#define ARM_OFFSET	(ASS_RUNTIME_WINDOW_START + ASS_RUNTIME_WINDOW_SIZE)
-#define TRACE_OFFSET	(ARM_OFFSET + 256)
-
-/*
- * Leave a trace of an armed boot in the open window, after the arming words, as its console
- * is lost if it hangs. Arming the next boot erases it.
- */
-void ass_soc_trace(uint32_t step, uint32_t a, uint32_t b)
-{
-	void *bar = fast_spi_get_bar();
-	const struct region_device *flash = boot_device_rw();
-	const uint32_t entry[8] = {
-		step, a, b, read32(bar + SPIBAR_HSFSTS_CTL), read32(bar + SPIBAR_DLOCK),
-		read32(bar + SPIBAR_FPR(PR_STORE)), read32(bar + SPIBAR_FPR(PR_BOOT_WINDOW)),
-		pci_read_config32(PCH_DEV_SPI, SPI_BIOS_CONTROL),
-	};
-	uint32_t first;
-
-	if (!flash || !ass_soc_ranges_active())
-		return;
-	for (size_t i = TRACE_OFFSET; i < ARM_OFFSET + 4 * KiB; i += sizeof(entry)) {
-		if (rdev_readat(flash, &first, i, sizeof(first)) != sizeof(first))
-			return;
-		if (first == UINT32_MAX) {
-			rdev_writeat(flash, entry, i, sizeof(entry));
-			return;
-		}
-	}
-}
-#endif
-
-#if ENV_RAMSTAGE && CONFIG(ASS_FLASH_RANGES_ONE_BOOT)
-/*
- * The operating system arms one boot by storing a new number in ass_ranges_arm. The flash
- * keeps the number that was used last, so the same one never counts twice. The second word
- * stays erased until the next cold boot, so that only the armed boot resumes with ranges.
- */
-bool fast_spi_ranges_armed(bool resume)
-{
-	const struct region_device *flash = boot_device_rw();
-	const uint32_t number = get_uint_option("ass_ranges_arm", 0);
-	const uint32_t ended = 0;
-	uint32_t used[2];
-
-	if (!flash || rdev_readat(flash, used, ARM_OFFSET, sizeof(used)) != sizeof(used))
-		return false;
-	if (resume)
-		return number && used[0] == number && used[1] == UINT32_MAX;
-	if (!number || used[0] == number) {
-		if (used[1] == UINT32_MAX && used[0] != UINT32_MAX)
-			rdev_writeat(flash, &ended, ARM_OFFSET + sizeof(used[0]), sizeof(ended));
-		return false;
-	}
-	return rdev_eraseat(flash, ARM_OFFSET, 4 * KiB) == 4 * KiB &&
-	       rdev_writeat(flash, &number, ARM_OFFSET, sizeof(number)) == sizeof(number) &&
-	       rdev_readat(flash, used, ARM_OFFSET, sizeof(used)) == sizeof(used) &&
-	       used[0] == number && used[1] == UINT32_MAX;
-}
-#endif

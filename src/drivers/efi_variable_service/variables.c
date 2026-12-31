@@ -369,21 +369,13 @@ static uint32_t set_phase(struct ass_owner *owner, const struct ass_policy_list 
 
 	if (!owner->ready) {
 		status = ready_to_boot(owner, ranges);
-		if (ranges) {
-			ass_soc_trace(0x10, runtime, 0);
+		if (ranges)
 			owner->lock_status = lock_store(owner, policy, copy, status);
-			ass_soc_trace(0x11, owner->store_locked, owner->lock_status);
-		}
 	}
 	if (runtime && !owner->runtime) {
 		ass_owner_enter_runtime(owner);
-		if (ranges) {
-			const bool sealed = owner->store_locked && ass_soc_seal_flash();
-
-			ass_soc_trace(0x12, sealed, 0);
-			if (!sealed)
-				ass_soc_reset();
-		}
+		if (ranges && (!owner->store_locked || !ass_soc_seal_flash()))
+			ass_soc_reset();
 	}
 	return ranges ? owner->lock_status : status;
 }
@@ -456,15 +448,6 @@ uint32_t ass_dispatch(struct ass_owner *owner, struct ass_policy_list *policy,
 		break;
 	case ASS_CMD_SET_VARIABLE:
 		status = set_variable(owner, policy, copy, size);
-		if (CONFIG(ASS_FLASH_RANGES_ONE_BOOT) && status && owner->store_locked &&
-		    size >= sizeof(struct ass_params_variable) + 4 * sizeof(uint16_t)) {
-			const struct ass_params_variable *params = copy;
-			const uint16_t *name = (const void *)(params + 1);
-
-			if (params->name_size >= 4 * sizeof(*name))
-				ass_soc_trace(0x20, status, name[0] | name[1] << 8 |
-					      (uint32_t)name[2] << 16 | (uint32_t)name[3] << 24);
-		}
 		break;
 	case ASS_CMD_QUERY_VARIABLE_INFO:
 		status = query_variable_info(owner, copy, size, &response);

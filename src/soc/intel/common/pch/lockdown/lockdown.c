@@ -79,15 +79,12 @@ static bool lock_flash_ranges(int chipset_lockdown)
 	}
 	if (chipset_lockdown != CHIPSET_LOCKDOWN_COREBOOT || !enable_smm_bios_protection())
 		return false;
-	if (CONFIG(ASS_FLASH_RANGES_ONE_BOOT) && !fast_spi_ranges_armed(resume))
-		return false;
 	if (fast_spi_cycle_in_progress())
 		goto failed;
 	fast_spi_clear_outstanding_status();
 	/* On S3, restore all the locks before the operating system resumes. */
 	if (!fast_spi_lock_code_ranges() || (resume && !ass_soc_seal_flash()))
 		goto failed;
-	ass_soc_trace(resume ? 2 : 1, 0, 0);
 	printk(BIOS_INFO, "FAST_SPI: locked ranges protect the flash\n");
 	return true;
 
@@ -107,18 +104,19 @@ static void fast_spi_lockdown_cfg(int chipset_lockdown, bool ranges)
 	/* Set FAST_SPI opcode menu */
 	fast_spi_set_opcode_menu();
 
-	if (!ranges)
+	/* Locking the ranges already cleared the status, and the payload locks the BAR. */
+	if (!ranges) {
 		fast_spi_pr_dlock();
 
-	/* Staged lockdown already cleared status, but the bench trace can write to flash. */
-	if (!ranges || CONFIG(ASS_FLASH_RANGES_ONE_BOOT)) {
+		/* Check if SPI transaction is pending */
 		fast_spi_cycle_in_progress();
-		fast_spi_clear_outstanding_status();
-	}
 
-	/* Lock FAST_SPIBAR */
-	if (!ranges)
+		/* Clear any outstanding status bits like AEL, FCERR, FDONE, H_AEL, etc. */
+		fast_spi_clear_outstanding_status();
+
+		/* Lock FAST_SPIBAR */
 		fast_spi_lock_bar();
+	}
 
 	/* Set Vendor Component Lock (VCL) */
 	fast_spi_vscc0_lock();

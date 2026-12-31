@@ -66,14 +66,6 @@ config ASS_FLASH_RANGES
 
 	  If unsure, say N.
 
-config ASS_FLASH_RANGES_ONE_BOOT
-	bool "Bench test: use the ranges only when armed, for one boot"
-	depends on ASS_FLASH_RANGES
-	help
-	  Use the ranges only on the boot after the operating system stored a
-	  new number in the option ass_ranges_arm. Unarmed boots follow the
-	  normal BIOS lock setting. Never ship this.
-
 config ASS_SECURE_BOOT_KEYS
 	bool "Serve the Secure Boot keys from CBFS"
 	depends on ASS
