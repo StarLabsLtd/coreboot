@@ -394,20 +394,20 @@ static int spi_ctrlr_claim_bus(const struct spi_slave *slave)
 		return -1;
 	}
 
+	/* Check first, as SMM may have interrupted a ramstage access that owns the semaphore. */
+	if (CONFIG(SOC_AMD_COMMON_BLOCK_PSP_SMI) && (ENV_RAMSTAGE || ENV_SMM)) {
+		if (spi_read8(SPI_MISC_CNTRL) & SPI_SEMAPHORE_BIOS_LOCKED)
+			return -1;
+	}
+
 	if (CONFIG(SOC_AMD_COMMON_BLOCK_SPI_SEMAPHORE)) {
 		if (spi_semaphore_claim())
 			return -1;
 	}
 
-	if (CONFIG(SOC_AMD_COMMON_BLOCK_PSP_SMI)) {
-		if (ENV_RAMSTAGE || ENV_SMM) {
-			reg8 = spi_read8(SPI_MISC_CNTRL);
-
-			if (reg8 & SPI_SEMAPHORE_BIOS_LOCKED)
-				return -1;
-		}
-		if (ENV_RAMSTAGE)
-			spi_write8(SPI_MISC_CNTRL, reg8 | SPI_SEMAPHORE_BIOS_LOCKED);
+	if (CONFIG(SOC_AMD_COMMON_BLOCK_PSP_SMI) && ENV_RAMSTAGE) {
+		reg8 = spi_read8(SPI_MISC_CNTRL);
+		spi_write8(SPI_MISC_CNTRL, reg8 | SPI_SEMAPHORE_BIOS_LOCKED);
 	}
 
 	/* Set chip select line */
