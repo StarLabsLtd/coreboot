@@ -58,6 +58,7 @@ struct ass_owner {
 	bool runtime;			/* The operating system has started */
 	/* The flash refuses writes to the store until reset, so changes go to a window. */
 	bool store_locked;
+	bool closed;			/* The payload's driver writes the runtime window */
 	uint32_t lock_status;		/* Phase retries must report the original failure. */
 	struct ass_window windows[ASS_WINDOWS];
 	bool replay;			/* Changes stay in RAM, for ass_owner_write_replay() */
@@ -89,12 +90,14 @@ uint32_t ass_owner_open(struct ass_owner *owner);
 /* Make room at ReadyToBoot, as nothing is rewritten once the OS has started */
 uint32_t ass_owner_ready(struct ass_owner *owner);
 void ass_owner_enter_runtime(struct ass_owner *owner);
+/* Leave the runtime window to the payload's driver. It must not hold a change yet. */
+uint32_t ass_owner_close(struct ass_owner *owner);
 
 /* Keep the list of locked variables, which the next replay needs. */
 uint32_t ass_owner_keep_policy(struct ass_owner *owner, const struct ass_policy_list *policy,
 			       uint8_t *buffer);
 
-/* Publish the compacted store once, after replaying both windows. */
+/* Publish the compacted store once, after replaying the windows. */
 uint32_t ass_owner_write_replay(struct ass_owner *owner);
 /* Run a SET_VARIABLE request from a window. */
 uint32_t ass_replay_request(struct ass_owner *owner, const struct ass_policy_list *policy,

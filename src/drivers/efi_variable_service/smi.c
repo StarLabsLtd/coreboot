@@ -182,6 +182,7 @@ static void find_windows(struct ass_owner *owner)
 	const struct region_device windows[ASS_WINDOWS] = {
 		REGION_DEV_INIT(&window_ops, ASS_BOOT_WINDOW_START, ASS_BOOT_WINDOW_SIZE),
 		REGION_DEV_INIT(&window_ops, ASS_RUNTIME_WINDOW_START, ASS_RUNTIME_WINDOW_SIZE),
+		REGION_DEV_INIT(&window_ops, ASS_OPTION_WINDOW_START, ASS_OPTION_WINDOW_SIZE),
 	};
 
 	for (size_t i = 0; i < ASS_WINDOWS; i++)
@@ -297,5 +298,16 @@ enum cb_err ass_set_uint(const char *name, uint32_t value)
 	if (!name || current_state != SERVICE_READY ||
 	    !ass_soc_request_allowed())
 		return CB_EFI_ACCESS_ERROR;
-	return ass_option(&ass->owner, &ass->policy, name, &value, true);
+	if (!ass->owner.closed)
+		return ass_option(&ass->owner, &ass->policy, name, &value, true);
+
+	/* This SMI may have stopped the payload's driver halfway through a flash cycle. */
+	struct ass_spi_cycle cycle;
+
+	if (!ass_soc_spi_save(&cycle))
+		return CB_EFI_ACCESS_ERROR;
+	const enum cb_err ret = ass_option(&ass->owner, &ass->policy, name, &value, true);
+
+	ass_soc_spi_restore(&cycle);
+	return ret;
 }

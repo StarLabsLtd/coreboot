@@ -19,7 +19,8 @@
 		 ASS_POLICY_PACKED_MAX_SIZE, HEADER_ALIGNMENT)
 
 _Static_assert(ASS_BANK_SIZE >= EFI_FV_PREFIX_SIZE + ASS_POLICY_RECORD_MAX_SIZE +
-				ASS_BOOT_WINDOW_SIZE + ASS_RUNTIME_WINDOW_SIZE,
+				ASS_BOOT_WINDOW_SIZE + ASS_RUNTIME_WINDOW_SIZE +
+				ASS_OPTION_WINDOW_SIZE,
 	       "SMMSTORE bank too small for ASS flash windows and saved policy");
 #endif
 
@@ -65,6 +66,12 @@ static uint32_t rewrite(struct ass_owner *owner, struct ass_store *store,
 	return ASS_STATUS_SUCCESS;
 }
 
+static struct ass_window *open_window(struct ass_owner *owner)
+{
+	return &owner->windows[owner->closed ? ASS_OPTION_WINDOW :
+			       owner->runtime ? ASS_RUNTIME_WINDOW : ASS_BOOT_WINDOW];
+}
+
 /*
  * Replace old with new in RAM only, after adding the change to the window that is open. The
  * copy in RAM is then what the store will hold after the next boot has replayed the windows.
@@ -85,8 +92,7 @@ static uint32_t replace_in_ram(struct ass_owner *owner, const struct ass_var *ol
 			.guid = old ? old->guid : NULL, .name = old ? old->name : NULL,
 			.name_size = old ? old->name_size : 0,
 		};
-		const uint32_t status = ass_window_add(&owner->windows[owner->runtime ?
-			ASS_RUNTIME_WINDOW : ASS_BOOT_WINDOW], new ? new : &gone);
+		const uint32_t status = ass_window_add(open_window(owner), new ? new : &gone);
 
 		if (status)
 			return status;
@@ -346,6 +352,16 @@ void ass_owner_enter_runtime(struct ass_owner *owner)
 	owner->runtime = true;
 }
 
+uint32_t ass_owner_close(struct ass_owner *owner)
+{
+	const struct ass_window *window = &owner->windows[ASS_RUNTIME_WINDOW];
+
+	if (!owner->runtime || !owner->store_locked || !window->ready || window->cursor.index)
+		return ASS_STATUS_WRITE_PROTECTED;
+	owner->closed = true;
+	return ASS_STATUS_SUCCESS;
+}
+
 /* The value of a derived variable, in static memory */
 static void derive(const struct ass_owner *owner, enum ass_known known, struct ass_var *var)
 {
@@ -465,8 +481,7 @@ uint32_t ass_owner_query(struct ass_owner *owner, uint32_t attributes,
 
 	if (CONFIG(ASS_FLASH_RANGES) && store == &owner->stored &&
 	    (owner->store_locked || owner->lock_status)) {
-		const struct ass_window *window = &owner->windows[owner->runtime ?
-			ASS_RUNTIME_WINDOW : ASS_BOOT_WINDOW];
+		const struct ass_window *window = open_window(owner);
 
 		available = ass_window_free(window);
 		result->maximum_storage = region_device_sz(&window->region);

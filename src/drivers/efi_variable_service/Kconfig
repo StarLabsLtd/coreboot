@@ -61,8 +61,11 @@ config ASS_FLASH_RANGES
 	  ReadyToBoot go to windows in the CONSOLE region for checking and
 	  replay on the next cold boot. The payload must send phase 1 at
 	  ReadyToBoot before running a boot target and phase 2 at
-	  ExitBootServices. It must stop if either fails. Runtime requests
-	  still use SMM.
+	  ExitBootServices. It must stop if either fails.
+
+	  The payload's runtime driver can then send phase 3 and write its
+	  window itself, so that runtime requests need no SMM. SMM keeps a
+	  window of its own for the options that hotkeys change.
 
 	  If unsure, say N.
 

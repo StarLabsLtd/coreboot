@@ -83,3 +83,29 @@ bool ass_soc_seal_flash(void)
 	fast_spi_lock_bar();
 	return (read32(fast_spi_get_bar() + SPIBAR_HSFSTS_CTL) & lock) == lock;
 }
+
+uintptr_t ass_soc_spi_bar(void)
+{
+	return (uintptr_t)fast_spi_get_bar();
+}
+
+bool ass_soc_spi_save(struct ass_spi_cycle *cycle)
+{
+	void *bar = fast_spi_get_bar();
+
+	if (fast_spi_cycle_in_progress())
+		return false;
+	cycle->address = read32(bar + SPIBAR_FADDR);
+	for (size_t i = 0; i < ARRAY_SIZE(cycle->data); i++)
+		cycle->data[i] = read32(bar + SPIBAR_FDATA(i));
+	return true;
+}
+
+void ass_soc_spi_restore(const struct ass_spi_cycle *cycle)
+{
+	void *bar = fast_spi_get_bar();
+
+	write32(bar + SPIBAR_FADDR, cycle->address);
+	for (size_t i = 0; i < ARRAY_SIZE(cycle->data); i++)
+		write32(bar + SPIBAR_FDATA(i), cycle->data[i]);
+}

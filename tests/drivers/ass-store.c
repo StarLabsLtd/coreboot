@@ -1043,6 +1043,50 @@ static bool in_store(const void *vendor, const uint16_t *name, size_t name_size,
 		var.data_size == 1 && *(const uint8_t *)var.data == value;
 }
 
+/* The payload's driver takes the runtime window over. SMM then only keeps its own options. */
+static void window_handed_over(void **unused)
+{
+	static const uint16_t name[] = u"Driver";
+	static uint8_t before[ASS_RUNTIME_WINDOW_SIZE];
+	const uint8_t *const window = flash + ASS_RUNTIME_WINDOW_START;
+	const uint8_t one = 1;
+	uint32_t value = 7;
+
+	/* Not before the operating system starts, nor once SMM has used the window */
+	memset(&locked_names, 0, sizeof(locked_names));
+	blank_flash(NULL);
+	boot_with_ranges(true, false, false);
+	assert_int_equal(enter(ASS_PHASE_CLOSED), ASS_STATUS_WRITE_PROTECTED);
+	assert_int_equal(enter(ASS_PHASE_READY_TO_BOOT), ASS_STATUS_SUCCESS);
+	assert_int_equal(enter(ASS_PHASE_CLOSED), ASS_STATUS_WRITE_PROTECTED);
+	assert_int_equal(enter(ASS_PHASE_RUNTIME), ASS_STATUS_SUCCESS);
+	assert_int_equal(set(0, 5, 0x11), ASS_STATUS_SUCCESS);
+	assert_int_equal(enter(ASS_PHASE_CLOSED), ASS_STATUS_WRITE_PROTECTED);
+	assert_int_equal(set(0, 6, 0x11), ASS_STATUS_SUCCESS);
+
+	/* Nor without ranges */
+	boot_with_ranges(false, false, false);
+	assert_int_equal(enter(ASS_PHASE_RUNTIME), ASS_STATUS_SUCCESS);
+	assert_int_equal(enter(ASS_PHASE_CLOSED), ASS_STATUS_WRITE_PROTECTED);
+
+	start_system();
+	assert_int_equal(enter(ASS_PHASE_CLOSED), ASS_STATUS_SUCCESS);
+	assert_int_equal(enter(ASS_PHASE_CLOSED), ASS_STATUS_WRITE_PROTECTED);
+	assert_int_equal(enter(ASS_PHASE_RUNTIME), ASS_STATUS_WRITE_PROTECTED);
+	memcpy(before, window, sizeof(before));
+	assert_int_equal(ass_option(&owner, &locked_names, "Hotkey", &value, true), CB_SUCCESS);
+	assert_memory_equal(before, window, sizeof(before));
+	assert_int_equal(forge(ASS_RUNTIME_WINDOW, &guid, name, sizeof(name), NV_BS_RT, &one, 1),
+			 ASS_STATUS_SUCCESS);
+
+	boot_with_ranges(true, false, false);
+	assert_int_equal(replay_result, ASS_REPLAY_OPTIONS);
+	assert_true(in_store(&guid, name, sizeof(name), 1));
+	value = 0;
+	assert_int_equal(ass_option(&owner, &locked_names, "Hotkey", &value, false), CB_SUCCESS);
+	assert_int_equal(value, 7);
+}
+
 /* The replay refuses what the running service would, whoever wrote the record. */
 static void forged_changes(void **unused)
 {
@@ -1192,7 +1236,7 @@ static void full_window(void **unused)
 	start_system();
 	for (unsigned int i = 0; i < 100; i++)
 		accepted += set(i % 3, 900 + i, 1 + i) == ASS_STATUS_SUCCESS;
-	assert_true(accepted > 50 && accepted < 100);
+	assert_true(accepted > 30 && accepted < 100);
 	assert_true(same_as_owner());
 	boot_with_ranges(true, false, false);
 	assert_contents(&now);
@@ -1204,8 +1248,8 @@ static void full_window(void **unused)
 	assert_int_equal(enter(ASS_PHASE_READY_TO_BOOT), ASS_STATUS_SUCCESS);
 	assert_int_equal(set(0, BIG, 0x61), ASS_STATUS_SUCCESS);
 	assert_int_equal(enter(ASS_PHASE_RUNTIME), ASS_STATUS_SUCCESS);
-	assert_int_equal(set(2, BIG, 0x62), ASS_STATUS_SUCCESS);
-	assert_int_equal(set(1, BIG, 0x63), ASS_STATUS_OUT_OF_RESOURCES);
+	assert_int_equal(set(2, 40000, 0x62), ASS_STATUS_SUCCESS);
+	assert_int_equal(set(1, 40000, 0x63), ASS_STATUS_OUT_OF_RESOURCES);
 	boot_with_ranges(true, false, false);
 	assert_contents(&now);
 }
@@ -1242,10 +1286,13 @@ static void failed_read(void **unused)
 	};
 
 	for (size_t i = 0; i < ARRAY_SIZE(reads); i++) {
-		for (size_t j = 0; j < 4; j++) {
+		for (size_t j = 0; j < 2 * ASS_WINDOWS; j++) {
 			start_system();
 			assert_int_equal(set(1, 40, 0x35), 0);
 			assert_int_equal(set(2, 20, 0x27), 0);
+			/* The same again, for a record in the option window */
+			assert_int_equal(forge(ASS_OPTION_WINDOW, &guid, names[2],
+					       sizeof(names[2]), NV_BS_RT, buffer, 20), 0);
 			read_address = region_device_offset(&windows[j / 2]) + reads[i].address;
 			fail_read = reads[i].occurrence;
 			short_read = j % 2;
@@ -1261,7 +1308,8 @@ static void failed_read(void **unused)
 			assert_int_equal(enter(ASS_PHASE_READY_TO_BOOT),
 					 ASS_STATUS_DEVICE_ERROR);
 			assert_true(store_lock);
-			assert_false(owner.windows[0].ready || owner.windows[1].ready);
+			assert_false(owner.windows[0].ready || owner.windows[1].ready ||
+				     owner.windows[2].ready);
 			boot_with_ranges(true, false, false);
 			assert_contents(&now);
 		}
@@ -1369,7 +1417,8 @@ static void check_preparation_error(uint32_t error)
 
 	assert_int_equal(enter(ASS_PHASE_READY_TO_BOOT), error);
 	assert_true(store_lock);
-	assert_false(owner.windows[0].ready || owner.windows[1].ready);
+	assert_false(owner.windows[0].ready || owner.windows[1].ready ||
+				     owner.windows[2].ready);
 	assert_int_equal(enter(ASS_PHASE_READY_TO_BOOT), error);
 	assert_int_not_equal(set(0, 1, 0x55), 0);
 	assert_int_equal(enter(ASS_PHASE_RUNTIME), error);
@@ -1400,9 +1449,9 @@ static void reserve(void **unused)
 	const size_t policy = ALIGN_UP(header + sizeof(u"LockedNames") + sizeof(uint32_t), 4);
 
 	for (size_t i = 0; i < 4; i++) {
-		const size_t runtime = i < 2 ? 64 * KiB : 32 * KiB;
+		const size_t runtime = i < 2 ? ASS_RUNTIME_WINDOW_SIZE : 32 * KiB;
 		size_t fill = ASS_BANK_SIZE - EFI_FV_PREFIX_SIZE - policy -
-			ASS_BOOT_WINDOW_SIZE - runtime + (i % 2) * 4;
+			ASS_BOOT_WINDOW_SIZE - ASS_OPTION_WINDOW_SIZE - runtime + (i % 2) * 4;
 
 		blank_flash(NULL);
 		memset(&now, 0, sizeof(now));
@@ -1536,6 +1585,7 @@ int main(void)
 		cmocka_unit_test_setup(firmware_runtime_options, blank_flash),
 #if CONFIG(ASS_FLASH_RANGES)
 		cmocka_unit_test_setup(lock_with_phases, blank_flash),
+		cmocka_unit_test(window_handed_over),
 		cmocka_unit_test_setup(lock_without_ready_to_boot, blank_flash),
 		cmocka_unit_test_setup(failed_locks, blank_flash),
 		cmocka_unit_test(cut_while_adding),

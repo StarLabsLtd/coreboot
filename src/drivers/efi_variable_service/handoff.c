@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 
 #include <acpi/acpi.h>
+#include <ass_flash_layout.h>
 #include <boot/coreboot_tables.h>
 #include <cbfs.h>
 #include <cbmem.h>
@@ -145,4 +146,16 @@ void lb_efi_variable_service(struct lb_header *header)
 		.mailbox = mailbox,
 		.mailbox_size = ASS_MAILBOX_SIZE,
 	};
+#if CONFIG(ASS_FLASH_RANGES)
+	if (!ass_soc_ranges_active())
+		return;
+	struct lb_efi_variable_window *window = (void *)lb_new_record(header);
+	*window = (struct lb_efi_variable_window) {
+		.tag = LB_TAG_EFI_VARIABLE_WINDOW,
+		.size = sizeof(*window),
+		.spi_bar = ass_soc_spi_bar(),
+		.offset = ASS_RUNTIME_WINDOW_START,
+		.window_size = ASS_RUNTIME_WINDOW_SIZE,
+	};
+#endif
 }

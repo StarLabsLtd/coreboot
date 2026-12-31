@@ -15,13 +15,16 @@
 
 /*
  * After ReadyToBoot, changes to stored variables go to the boot window. ExitBootServices
- * locks it and subsequent changes go to the runtime window. Neither window is trusted.
+ * locks it and subsequent changes go to the runtime window. The payload's runtime driver can
+ * take that window over and write it without SMM. SMM then keeps the options it changes
+ * itself in the option window, so that the two never write to the same place. No window is
+ * trusted.
  *
  * The first erase block holds the header and fixed slots for descriptors. The remaining
  * blocks hold SET_VARIABLE requests in order, each with the whole resulting value or with
  * no attributes or data for deletion. A torn descriptor cannot hide the next one.
  */
-enum { ASS_BOOT_WINDOW, ASS_RUNTIME_WINDOW, ASS_WINDOWS };
+enum { ASS_BOOT_WINDOW, ASS_RUNTIME_WINDOW, ASS_OPTION_WINDOW, ASS_WINDOWS };
 
 #define ASS_WINDOW_MAGIC 0x32575341	/* ASW2 */
 

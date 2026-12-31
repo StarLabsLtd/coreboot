@@ -97,7 +97,9 @@ static bool replay_windows(const struct region_device *store)
 	if (!flash || rdev_chain(&windows[ASS_BOOT_WINDOW], flash, ASS_BOOT_WINDOW_START,
 				 ASS_BOOT_WINDOW_SIZE) ||
 	    rdev_chain(&windows[ASS_RUNTIME_WINDOW], flash, ASS_RUNTIME_WINDOW_START,
-		       ASS_RUNTIME_WINDOW_SIZE))
+		       ASS_RUNTIME_WINDOW_SIZE) ||
+	    rdev_chain(&windows[ASS_OPTION_WINDOW], flash, ASS_OPTION_WINDOW_START,
+		       ASS_OPTION_WINDOW_SIZE))
 		printk(BIOS_ERR, "ASS: cannot reach the windows\n");
 	else {
 		result = ass_replay(store, windows, ws);

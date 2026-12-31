@@ -359,9 +359,12 @@ static uint32_t set_phase(struct ass_owner *owner, const struct ass_policy_list 
 	const struct ass_params_phase *params = copy;
 	uint32_t status = ASS_STATUS_SUCCESS;
 
-	if (size != sizeof(*params) || (params->phase != ASS_PHASE_READY_TO_BOOT &&
-	    params->phase != ASS_PHASE_RUNTIME))
+	if (size != sizeof(*params) || params->phase < ASS_PHASE_READY_TO_BOOT ||
+	    params->phase > ASS_PHASE_CLOSED)
 		return ASS_STATUS_INVALID_PARAMETER;
+	if (params->phase == ASS_PHASE_CLOSED)
+		return CONFIG(ASS_FLASH_RANGES) ? ass_owner_close(owner) :
+			ASS_STATUS_UNSUPPORTED;
 
 	/* The policy can now reuse the private copy of the phase request. */
 	const bool runtime = params->phase == ASS_PHASE_RUNTIME;
@@ -436,6 +439,8 @@ uint32_t ass_dispatch(struct ass_owner *owner, struct ass_policy_list *policy,
 
 	if (!CONFIG(DRIVERS_EFI_UPDATE_CAPSULES))
 		capsule = NULL;
+	if (owner->closed)
+		return ASS_STATUS_WRITE_PROTECTED;
 	if (size > ASS_MAILBOX_SIZE - sizeof(*mailbox))
 		return ASS_STATUS_INVALID_PARAMETER;
 	memcpy(copy, mailbox->data, size);

@@ -155,6 +155,8 @@ static int blank_flash(void **unused)
 				    ASS_BOOT_WINDOW_START, ASS_BOOT_WINDOW_SIZE), 0);
 	assert_int_equal(rdev_chain(&windows[ASS_RUNTIME_WINDOW], &flash_root,
 				    ASS_RUNTIME_WINDOW_START, ASS_RUNTIME_WINDOW_SIZE), 0);
+	assert_int_equal(rdev_chain(&windows[ASS_OPTION_WINDOW], &flash_root,
+				    ASS_OPTION_WINDOW_START, ASS_OPTION_WINDOW_SIZE), 0);
 #endif
 	memset(flash, 0xff, sizeof(flash));
 	fail_read = 0;

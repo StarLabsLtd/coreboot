@@ -15,7 +15,7 @@
 #include "ass_replay.h"
 
 static bool replay_window(const struct region_device *window, struct ass_replay_workspace *ws,
-			  enum ass_replay_result *result)
+			  const char *name, enum ass_replay_result *result)
 {
 	struct ass_window_cursor cursor = { 0 };
 	enum ass_window_result ret;
@@ -40,7 +40,7 @@ static bool replay_window(const struct region_device *window, struct ass_replay_
 	}
 	if (done || refused)
 		printk(BIOS_INFO, "ASS: replayed %u changes from the %s window, refused %u\n",
-		       done, ws->owner.runtime ? "runtime" : "boot", refused);
+		       done, name, refused);
 	return ret == ASS_WINDOW_END;
 }
 
@@ -49,6 +49,7 @@ static bool replay(const struct region_device *store,
 		   const struct region_device windows[ASS_WINDOWS],
 		   struct ass_replay_workspace *ws, enum ass_replay_result *result)
 {
+	static const char *const names[ASS_WINDOWS] = { "boot", "runtime", "option" };
 	struct ass_owner *owner = &ws->owner;
 	bool pending = false;
 	size_t size;
@@ -90,8 +91,8 @@ static bool replay(const struct region_device *store,
 		return true;
 	}
 	for (size_t i = 0; i < ASS_WINDOWS; i++) {
-		owner->runtime = i == ASS_RUNTIME_WINDOW;
-		if (!replay_window(&windows[i], ws, result))
+		owner->runtime = i != ASS_BOOT_WINDOW;
+		if (!replay_window(&windows[i], ws, names[i], result))
 			return false;
 	}
 	if (*result && ass_owner_write_replay(owner)) {
