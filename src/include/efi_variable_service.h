@@ -71,8 +71,6 @@ struct ass_spi_cycle {
 /* Wait for a cycle that is running, then keep its registers. False if it does not end. */
 bool ass_soc_spi_save(struct ass_spi_cycle *cycle);
 void ass_soc_spi_restore(const struct ass_spi_cycle *cycle);
-/* Turn off write protection in the flash chip itself. False if it may still be on. */
-bool ass_soc_clear_chip_protection(void);
 /* Lock the variable store until reset. */
 bool ass_soc_lock_store(void);
 /* Lock the boot window and the flash controller, once every other range is locked. */

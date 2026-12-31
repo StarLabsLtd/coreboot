@@ -128,9 +128,8 @@ flash chip's status register. The ranges are locked again on S3 resume.
 ExitBootServices, and must stop if either fails. If it doesn't, the store and
 the boot window stay writable.**
 
-The status register can still be written before ExitBootServices, and the
-protection that the flash chip keeps there outlasts a reset. ramstage turns it
-off again if it finds it on.
+coreboot does not change the flash chip's own write protection. If that covers
+the store or the windows, ASS cannot write them.
 
 ### Windows
 

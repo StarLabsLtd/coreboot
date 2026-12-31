@@ -321,40 +321,6 @@ static int fast_spi_flash_status(const struct spi_flash *flash,
 	return ret;
 }
 
-/* The status register bits that protect blocks, and the one that locks the register. */
-#define FLASH_STATUS_BUSY	(1 << 0)
-#define FLASH_STATUS_PROTECT	(0xf << 2 | 1 << 7)
-
-/*
- * Until FLOCKDN is set, a boot loader can turn on the flash chip's own write protection, which
- * outlasts a reset. Turn it off. Bit 6 enables quad reads on some chips, so keep it.
- */
-bool ass_soc_clear_chip_protection(void)
-{
-	struct stopwatch sw;
-	uint8_t status;
-	BOILERPLATE_CREATE_CTX(ctx);
-
-	if (fast_spi_flash_status(NULL, &status) != SUCCESS)
-		return false;
-	if (!(status & FLASH_STATUS_PROTECT))
-		return true;
-
-	printk(BIOS_WARNING, "FAST_SPI: flash chip is write protected (status 0x%02x)\n", status);
-	status &= ~(FLASH_STATUS_PROTECT | 0x3);
-	fill_xfer_fifo(ctx, &status, sizeof(status));
-	if (exec_sync_hwseq_xfer(ctx, SPIBAR_HSFSTS_CYCLE_WR_STATUS, 0,
-				 sizeof(status)) != SUCCESS)
-		return false;
-
-	stopwatch_init_msecs_expire(&sw, SPIBAR_HWSEQ_XFER_TIMEOUT_MS);
-	do {
-		if (fast_spi_flash_status(NULL, &status) != SUCCESS)
-			return false;
-	} while ((status & FLASH_STATUS_BUSY) && !stopwatch_expired(&sw));
-	return !(status & (FLASH_STATUS_PROTECT | FLASH_STATUS_BUSY));
-}
-
 const struct spi_flash_ops fast_spi_flash_ops = {
 	.read = fast_spi_flash_read,
 	.write = fast_spi_flash_write,
