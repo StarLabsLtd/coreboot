@@ -1203,6 +1203,21 @@ static void endless_replay(void **unused)
 	assert_contents(&now);
 }
 
+/* The system can use up the tries of its own window. That must not drop the others. */
+static void endless_window(void **unused)
+{
+	struct ass_window_header *header = (void *)(flash + ASS_RUNTIME_WINDOW_START);
+
+	start_system();
+	assert_int_equal(forge(ASS_RUNTIME_WINDOW, &guid, names[2], sizeof(names[2]), NV_BS_RT,
+			       buffer, 20), 0);
+	header->tries = 0;
+	boot_with_ranges(true, false, false);
+	assert_int_equal(replay_result, ASS_REPLAY_CHANGED);
+	assert_contents(&now);
+	assert_int_equal(header->tries, 0xffffffff);
+}
+
 /* The flash fails while the machine stays on. No later change may be lost without an error. */
 static void failed_window(void **unused)
 {
@@ -1596,6 +1611,7 @@ int main(void)
 		cmocka_unit_test_setup(forged_changes, blank_flash),
 		cmocka_unit_test(unknown_locks),
 		cmocka_unit_test(endless_replay),
+		cmocka_unit_test(endless_window),
 		cmocka_unit_test(failed_window),
 		cmocka_unit_test(full_window),
 		cmocka_unit_test(failed_try),

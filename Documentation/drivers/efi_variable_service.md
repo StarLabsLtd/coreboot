@@ -180,8 +180,8 @@ that it had succeeded.
 
 The result is written as one new store, and the windows are cleared after it.
 If power fails, the next boot replays them again. After three tries the
-changes are dropped, so that they can't keep a board from starting. If an
-option changed, the board restarts once to use it.
+changes in that window are dropped, so that they can't keep a board from
+starting. If an option changed, the board restarts once to use it.
 
 ### Runtime without SMM
 

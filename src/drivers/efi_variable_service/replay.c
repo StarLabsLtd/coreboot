@@ -51,7 +51,7 @@ static bool replay(const struct region_device *store,
 {
 	static const char *const names[ASS_WINDOWS] = { "boot", "runtime", "option" };
 	struct ass_owner *owner = &ws->owner;
-	bool pending = false;
+	bool pending = false, dropped[ASS_WINDOWS] = { false };
 	size_t size;
 
 	for (size_t i = 0; i < ASS_WINDOWS; i++) {
@@ -69,8 +69,9 @@ static bool replay(const struct region_device *store,
 		if (ret == ASS_WINDOW_IO_ERROR)
 			return false;
 		if (ret == ASS_WINDOW_EXHAUSTED) {
-			printk(BIOS_ERR, "ASS: dropped the changes in the windows\n");
-			return true;
+			printk(BIOS_ERR, "ASS: dropped the changes in the %s window\n", names[i]);
+			dropped[i] = true;
+			continue;
 		}
 		pending = true;
 	}
@@ -92,7 +93,7 @@ static bool replay(const struct region_device *store,
 	}
 	for (size_t i = 0; i < ASS_WINDOWS; i++) {
 		owner->runtime = i != ASS_BOOT_WINDOW;
-		if (!replay_window(&windows[i], ws, names[i], result))
+		if (!dropped[i] && !replay_window(&windows[i], ws, names[i], result))
 			return false;
 	}
 	if (*result && ass_owner_write_replay(owner)) {
