@@ -7,7 +7,7 @@ config AMD_CRB_FTPM
 	depends on SOC_AMD_COMMON_BLOCK_PSP_GEN2
 	# The fTPM needs to access the SPI flash, either directly when
 	# ROM Armor is used, or via PSP SMI when ROM Armor is not used.
-	depends on SOC_AMD_COMMON_BLOCK_PSP_SMI || SOC_AMD_COMMON_BLOCK_PSP_ROM_ARMOR3
+	depends on SOC_AMD_COMMON_BLOCK_PSP_SMI || SOC_AMD_COMMON_BLOCK_PSP_ROM_ARMOR
 	help
 	  Mainboard has AMD fTPM with Command Response Buffer support.
 	  The fTPM is based on the CRB interface as defined by TCG,

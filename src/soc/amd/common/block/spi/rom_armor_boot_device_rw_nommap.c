@@ -76,10 +76,14 @@ const struct region_device *boot_device_rw(void)
 		 * unlikely that something need R/W access to SPI flash before it
 		 * is enforced.
 		 */
-		if (!psp_get_hsti_state_rom_armor_enforced())
+		if (psp_get_hsti_state_rom_armor_enforced())
+			return &rom_armor_smm_rw;
+		if (!CONFIG(SOC_AMD_COMMON_BLOCK_PSP_ROM_ARMOR2))
 			return NULL;
 
-		return &rom_armor_smm_rw;
+		/* ROM Armor 2 is optional, so SMM may have to use the SPI controller. */
+		boot_device_rw_init();
+		return sfg_init_done ? &spi_rw : NULL;
 	} else if (ENV_RAMSTAGE) {
 		/* Probe for the SPI flash device if not already done. */
 		if (!psp_get_hsti_state_rom_armor_enforced()) {

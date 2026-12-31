@@ -11,6 +11,7 @@
 #include <cpu/x86/smm.h>
 #include <device/device.h>
 #include <drivers/efi/capsules.h>
+#include <option.h>
 #include <types.h>
 
 void mp_init_cpus(struct bus *cpu_bus)
@@ -35,9 +36,14 @@ void mp_init_cpus(struct bus *cpu_bus)
 		}
 	}
 
-	if (CONFIG(SOC_AMD_COMMON_BLOCK_PSP_ROM_ARMOR3)) {
-		efi_parse_capsules();
-		psp_rom_armor_init(get_boot_mode() == LB_BOOT_MODE_FLASH_UPDATE);
+	if (CONFIG(SOC_AMD_COMMON_BLOCK_PSP_ROM_ARMOR)) {
+		/* A resume never installs an update. */
+		if (!acpi_is_wakeup_s3())
+			efi_parse_capsules();
+		/* A Setup option turns on ROM Armor 2, as the OS can't read the flash with it. */
+		if (!CONFIG(SOC_AMD_COMMON_BLOCK_PSP_ROM_ARMOR2) ||
+		    get_uint_option("rom_armor", 0))
+			psp_rom_armor_init(get_boot_mode() == LB_BOOT_MODE_FLASH_UPDATE);
 	}
 	/*
 	 * Non-S3 boots register SMMINFO. The handler is reloaded on S3, so restore

@@ -48,7 +48,8 @@ void psp_clear_smm_flag(void)
 
 void psp_setup_smi(void)
 {
-	if (!CONFIG(SOC_AMD_COMMON_BLOCK_PSP_SMI))
+	/* With ROM Armor, the PSP accesses the flash itself. */
+	if (!CONFIG(SOC_AMD_COMMON_BLOCK_PSP_SMI) || psp_get_hsti_state_rom_armor_enforced())
 		return;
 
 	configure_psp_smi();
@@ -111,20 +112,31 @@ int psp_rom_armor_enter_smm_mode(const bool allow_capsule_update, size_t *flash_
 	*flash_size = 0;
 
 	/* Initialize and send ROM Armor Enter SMM Mode command */
-	struct mbox_rom_armor_enforce_buffer enforce_buffer = {
-		.header.size = sizeof(enforce_buffer),
-		.capsule_update = allow_capsule_update,
-	};
+	struct mbox_rom_armor_enforce_buffer stack_buffer;
+	struct mbox_rom_armor_enforce_buffer *enforce_buffer = &stack_buffer;
+	size_t size = sizeof(*enforce_buffer);
+
+	if (CONFIG(SOC_AMD_COMMON_BLOCK_PSP_ROM_ARMOR2)) {
+		/* ROM Armor 2 takes the size without the padding at the end. */
+		enforce_buffer = (struct mbox_rom_armor_enforce_buffer *)c2p_buffer.buffer;
+		size = offsetof(struct mbox_rom_armor_enforce_buffer, capsule_update) +
+		       sizeof(enforce_buffer->capsule_update);
+	}
+
+	memset(enforce_buffer, 0, sizeof(*enforce_buffer));
+	enforce_buffer->header.size = size;
+	enforce_buffer->capsule_update = allow_capsule_update;
+	asm volatile ("sfence" ::: "memory");
 
 	printk(BIOS_SPEW, "PSP: Entering ROM Armor SMM-only mode...\n");
 
-	cmd_status = send_psp_command(MBOX_BIOS_CMD_ARMOR_ENTER_SMM_MODE, &enforce_buffer);
-	psp_print_cmd_status(cmd_status, &enforce_buffer.header);
+	cmd_status = send_psp_command(MBOX_BIOS_CMD_ARMOR_ENTER_SMM_MODE, enforce_buffer);
+	psp_print_cmd_status(cmd_status, &enforce_buffer->header);
 
-	if (cmd_status || enforce_buffer.header.status)
+	if (cmd_status || enforce_buffer->header.status)
 		return -1;
 
-	*flash_size = enforce_buffer.flash_size;
+	*flash_size = enforce_buffer->flash_size;
 	return 0;
 }
 

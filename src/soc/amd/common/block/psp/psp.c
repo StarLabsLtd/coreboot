@@ -107,22 +107,38 @@ enum cb_err psp_get_hsti_state(uint32_t *state)
  * When ROM Armor is enforced the result will be cached.
  */
 #if ENV_RAMSTAGE || ENV_SMM
+static bool enforced;
+
+/*
+ * Only coreboot turns ROM Armor 2 on, so one answer is good until it does. SMM never asks,
+ * as the PSP refuses this query from SMM on S3 resume.
+ */
+static bool known = ENV_SMM && CONFIG(SOC_AMD_COMMON_BLOCK_PSP_ROM_ARMOR2);
+
+void psp_rom_armor2_entered(void)
+{
+	if (ENV_SMM)
+		enforced = true;
+	else
+		known = false;
+}
+
 bool psp_get_hsti_state_rom_armor_enforced(void)
 {
 	uint32_t hsti_state;
 
-	if (!CONFIG(SOC_AMD_COMMON_BLOCK_PSP_ROM_ARMOR3))
+	if (!CONFIG(SOC_AMD_COMMON_BLOCK_PSP_ROM_ARMOR))
 		return false;
 
-	static bool enforced;
-	if (enforced)
-		return true; /* ROM Armor already enforced, no need to check again */
+	if (enforced || known)
+		return enforced;
 
 	if (psp_get_hsti_state(&hsti_state) != CB_SUCCESS) {
 		printk(BIOS_EMERG, "PSP: Failed to get HSTI state\n");
 		return false;
 	}
 	enforced = hsti_state & HSTI_STATE_ROM_ARMOR_ENFORCED;
+	known = CONFIG(SOC_AMD_COMMON_BLOCK_PSP_ROM_ARMOR2);
 	if (enforced)
 		printk(BIOS_INFO, "PSP: ROM Armor enforced\n");
 
