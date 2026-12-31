@@ -795,7 +795,7 @@ int spi_flash_volatile_group_end(const struct spi_flash *flash)
 		return ret;
 
 	count = volatile_group_count;
-	assert(count == 0);
+	assert(count != 0);
 	count--;
 	volatile_group_count = count;
 
