@@ -298,7 +298,7 @@ enum cb_err ass_set_uint(const char *name, uint32_t value)
 	if (!name || current_state != SERVICE_READY ||
 	    !ass_soc_request_allowed())
 		return CB_EFI_ACCESS_ERROR;
-	if (!ass->owner.closed)
+	if (!CONFIG(ASS_FLASH_RANGES) || !ass->owner.closed)
 		return ass_option(&ass->owner, &ass->policy, name, &value, true);
 
 	/* This SMI may have stopped the payload's driver halfway through a flash cycle. */

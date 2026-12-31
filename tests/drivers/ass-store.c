@@ -39,7 +39,7 @@ static uint32_t set(unsigned int i, uint32_t size, uint8_t fill)
 	uint32_t status;
 
 	memset(buffer, fill, size);
-	status = ass_owner_set(&owner, &var);
+	status = ass_owner_set(&owner, &var, false);
 	if (!status) {
 		now.variable[i].size = size;
 		now.variable[i].fill = size ? fill : 0;
@@ -425,7 +425,7 @@ static uint32_t change_key(enum ass_known known, uint16_t year, bool delete)
 	write_le32(request + 56, sizeof(request) - 40);
 	write_le32(request + 64, 16 + sizeof(certificate));
 	memcpy(request + 84, certificate, sizeof(certificate));
-	return ass_owner_set(&owner, &var);
+	return ass_owner_set(&owner, &var, false);
 }
 
 /* Only the payload can change the Secure Boot keys, and only before ReadyToBoot. */
@@ -448,7 +448,7 @@ static void unsigned_keys(void **unused)
 	/* With a platform key, it takes Custom Mode. */
 	assert_int_equal(change_key(ASS_DB, 2025, false), ASS_STATUS_SECURITY_VIOLATION);
 	assert_int_equal(change_key(ASS_PK, 2025, true), ASS_STATUS_SECURITY_VIOLATION);
-	assert_int_equal(ass_owner_set(&owner, &custom_mode), ASS_STATUS_SUCCESS);
+	assert_int_equal(ass_owner_set(&owner, &custom_mode, false), ASS_STATUS_SUCCESS);
 	assert_int_equal(change_key(ASS_DB, 2025, false), ASS_STATUS_SUCCESS);
 	assert_int_equal(change_key(ASS_PK, 2025, true), ASS_STATUS_SUCCESS);
 	assert_false(ass_store_find_known(&owner.stored, ASS_PK, &pk));
@@ -485,7 +485,7 @@ static uint32_t set_custom_keys(uint8_t value)
 		.attributes = NV_BS,
 	};
 
-	return ass_owner_set(&owner, &var);
+	return ass_owner_set(&owner, &var, false);
 }
 
 static bool stored(enum ass_known known)
@@ -540,14 +540,14 @@ static void cbfs_keys_until_changed(void **unused)
 
 	/* Writing the key that CBFS holds changes nothing, and the keys stay in CBFS. */
 	boot();
-	assert_int_equal(ass_owner_set(&owner, &custom_mode), ASS_STATUS_SUCCESS);
+	assert_int_equal(ass_owner_set(&owner, &custom_mode, false), ASS_STATUS_SUCCESS);
 	memset(request, 0, 40);
 	write_le32(request + 16, 24);
 	write_le16(request + 20, 0x0200);
 	write_le16(request + 22, WIN_CERT_TYPE_EFI_GUID);
 	memcpy(request + 24, &pkcs7, sizeof(pkcs7));
 	memcpy(request + 40, pk, sizeof(pk));
-	assert_int_equal(ass_owner_set(&owner, &same_kek), ASS_STATUS_SUCCESS);
+	assert_int_equal(ass_owner_set(&owner, &same_kek, false), ASS_STATUS_SUCCESS);
 	assert_false(stored(ASS_PK) || stored(ASS_KEK));
 
 	/* Changing one key stores them all. */
@@ -779,18 +779,21 @@ static void firmware_runtime_options(void **unused)
 
 	const size_t before = cycles;
 
+	/* The system can forge a change in a window, so a replay refuses this one. */
+	const uint32_t expected = CONFIG(ASS_FLASH_RANGES) ? 2 : 3;
+
 	value = 3;
 	assert_int_equal(ass_option(&owner, &locked_names, "BootOnly", &value, true),
-			 CB_EFI_ACCESS_ERROR);
-	assert_int_equal(cycles, before);
+			 CONFIG(ASS_FLASH_RANGES) ? CB_EFI_ACCESS_ERROR : CB_SUCCESS);
+	assert_true(CONFIG(ASS_FLASH_RANGES) ? cycles == before : cycles > before);
 	assert_int_equal(ass_option(&owner, &locked_names, "BootOnly", &value, false), CB_SUCCESS);
-	assert_int_equal(value, 2);
+	assert_int_equal(value, expected);
 	value = 4;
 	assert_int_equal(ass_option(&owner, &locked_names, "Runtime", &value, true), CB_SUCCESS);
 
 	boot_with_ranges(true, false, false);
 	assert_int_equal(ass_option(&owner, &locked_names, "BootOnly", &value, false), CB_SUCCESS);
-	assert_int_equal(value, 2);
+	assert_int_equal(value, expected);
 	assert_int_equal(ass_option(&owner, &locked_names, "Runtime", &value, false), CB_SUCCESS);
 	assert_int_equal(value, 4);
 }
@@ -924,7 +927,7 @@ static void deferred_saves(void **unused)
 	assert_int_equal(ass_owner_query(&owner, VARIABLE_ATTRIBUTE_BS_RT, &query),
 			 ASS_STATUS_SUCCESS);
 	assert_true(query.remaining_storage > 0);
-	assert_int_equal(ass_owner_set(&owner, &temporary), ASS_STATUS_SUCCESS);
+	assert_int_equal(ass_owner_set(&owner, &temporary, false), ASS_STATUS_SUCCESS);
 	assert_int_equal(ass_owner_next(&owner, &guid, names[0], sizeof(names[0]), &var),
 			 ASS_STATUS_SUCCESS);
 	assert_memory_equal(var.name, names[1], sizeof(names[1]));
@@ -1110,7 +1113,7 @@ static void forged_changes(void **unused)
 	memcpy(request + sizeof(lock), names[1], sizeof(names[1]));
 	boot_with_ranges(true, false, false);
 	small_store();
-	assert_int_equal(ass_owner_set(&owner, &stays), ASS_STATUS_SUCCESS);
+	assert_int_equal(ass_owner_set(&owner, &stays, false), ASS_STATUS_SUCCESS);
 	assert_int_equal(ass_policy_add(&locked_names, request, sizeof(request)),
 			 ASS_STATUS_SUCCESS);
 	assert_int_equal(enter(ASS_PHASE_READY_TO_BOOT), ASS_STATUS_SUCCESS);
@@ -1356,7 +1359,7 @@ static void whole_values(void **unused)
 
 	start_system();
 	assert_int_equal(set(0, 1, byte), 0);
-	assert_int_equal(ass_owner_set(&owner, &append), 0);
+	assert_int_equal(ass_owner_set(&owner, &append, false), 0);
 	now.variable[0].size++;
 	assert_int_equal(set(1, 0, 0), 0);
 	for (size_t i = 0; i < ASS_WINDOWS; i++) {
