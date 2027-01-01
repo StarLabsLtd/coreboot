@@ -140,7 +140,7 @@ void *get_smi_source_handler(int source)
 
 static bool psp_owns_spi_controller(void)
 {
-	return CONFIG(SOC_AMD_COMMON_BLOCK_PSP_ROM_ARMOR2) &&
+	return CONFIG(SOC_AMD_COMMON_BLOCK_PSP_ROM_ARMOR) &&
 	       psp_get_hsti_state_rom_armor_enforced();
 }
 
