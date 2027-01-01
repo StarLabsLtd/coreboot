@@ -5,6 +5,10 @@
 
 #include <fmap_config.h>
 
+#if CONFIG(ASS_FLASH_RANGES) && !defined(FMAP_SECTION_CONSOLE_SIZE)
+#error "ASS_FLASH_RANGES needs a CONSOLE region in the board's flash map"
+#endif
+
 /* CONSOLE is unused with ASS. */
 #define ASS_BOOT_WINDOW_START FMAP_SECTION_CONSOLE_START
 #define ASS_BOOT_WINDOW_SIZE (FMAP_SECTION_CONSOLE_SIZE / 2)

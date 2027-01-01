@@ -19,7 +19,7 @@
 
 _Static_assert(FMAP_SECTION_CONSOLE_START == STORE_END, "CONSOLE must follow SMMSTORE");
 _Static_assert(STORE_BASE % (4 * KiB) == 0 && STORE_END % (64 * KiB) == 0 &&
-	       FMAP_SECTION_CONSOLE_SIZE == 128 * KiB, "ASS needs two aligned 64 KiB windows");
+	       FMAP_SECTION_CONSOLE_SIZE == 128 * KiB, "CONSOLE must be 128 KiB, on a 64 KiB boundary");
 _Static_assert(OPEN_END + 4 * KiB <= CONFIG_ROM_SIZE && CONFIG_ROM_SIZE <= 128 * MiB,
 	       "The flash must end after CONSOLE, within reach of a range");
 
