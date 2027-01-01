@@ -12,6 +12,10 @@ ramstage-y += store.c
 ramstage-y += store_prepare.c
 ramstage-$(CONFIG_ASS_CONVERT_EDK2_VS) += convert.c
 
+# With locked ranges, ramstage also replays what the last boot could not store.
+ramstage-$(CONFIG_ASS_FLASH_RANGES) += keys.c owner.c policy.c replay.c signature.c
+ramstage-$(CONFIG_ASS_FLASH_RANGES) += variables.c window.c
+
 # SMM serves it.
 smm-y += banks.c
 smm-y += keys.c
@@ -22,6 +26,7 @@ smm-y += signature.c
 smm-y += smi.c
 smm-y += store.c
 smm-y += variables.c
+smm-$(CONFIG_ASS_FLASH_RANGES) += window.c
 ifneq ($(CONFIG_SOC_INTEL_COMMON_BLOCK_SMM),y)
 smm-y += plain_flash.c
 endif

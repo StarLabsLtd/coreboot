@@ -80,6 +80,8 @@ _Static_assert(sizeof(struct ass_params_query) == 28,
 enum ass_phase {
 	ASS_PHASE_READY_TO_BOOT = 1,	/* The boot target is about to run */
 	ASS_PHASE_RUNTIME,		/* The operating system owns the machine */
+	/* The payload writes the runtime window itself. Every later request is refused. */
+	ASS_PHASE_CLOSED,
 };
 
 /* SET_PHASE. */

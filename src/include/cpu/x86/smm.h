@@ -223,7 +223,7 @@ enum {
 	SMM_SUBREGION_HANDLER,
 	/* Persistent OPAL S3 state area. */
 	SMM_SUBREGION_OPAL_S3_STATE,
-	/* Authorised SMM Service. */
+	/* Authorised Store Service. */
 	SMM_SUBREGION_ASS,
 	/* SMM cache region. */
 	SMM_SUBREGION_CACHE,

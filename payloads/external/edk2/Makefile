@@ -93,6 +93,10 @@ endif
 ifeq ($(CONFIG_ASS),y)
 BUILD_STR += -D VARIABLE_SUPPORT=SPI
 BUILD_STR += -D ASS=TRUE
+ifeq ($(CONFIG_SECURITY_FAIL_CLOSED),y)
+# Stop at ExitBootServices if ASS does not confirm that it applies the runtime rules.
+BUILD_STR += --pcd gEfiMdeModulePkgTokenSpaceGuid.PcdVariableExitBootServicesRequired=TRUE
+endif
 ifeq ($(CONFIG_DRIVERS_EFI_UPDATE_CAPSULES),y)
 # coreboot ignores capsules left in RAM, so do not let EDK2 accept them.
 BUILD_STR += --pcd gEfiMdeModulePkgTokenSpaceGuid.PcdCapsuleInRamSupport=FALSE

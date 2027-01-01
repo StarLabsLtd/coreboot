@@ -9,6 +9,7 @@
 #include <commonlib/helpers.h>
 #include <console/console.h>
 #include <drivers/efi/efivars.h>
+#include <efi_variable_service.h>
 #include <string.h>
 #include <Guid/GlobalVariable.h>
 #include <Guid/ImageAuthentication.h>
@@ -119,16 +120,18 @@ static uint32_t seal_mor(struct ass_owner *owner)
 	uint32_t status;
 
 	status = ass_owner_get(owner, &name->guid, name->name, name->name_size, &var);
-	if (status == ASS_STATUS_NOT_FOUND) {
+	if (status == ASS_STATUS_NOT_FOUND)
 		owner->mor_absent = true;
-		var = known_variable(ASS_MOR_LOCK, NULL, 0);
-		status = ass_owner_set(owner, &var, false);
-		if (status == ASS_STATUS_NOT_FOUND)
-			status = ASS_STATUS_SUCCESS;
-	} else if (!status) {
-		status = write_mor_lock(owner, owner->mor_lock);
-	}
-	return status;
+	else if (status)
+		return status;
+	if (owner->defer_writes)
+		return ASS_STATUS_SUCCESS;
+	if (!owner->mor_absent)
+		return write_mor_lock(owner, owner->mor_lock);
+
+	var = known_variable(ASS_MOR_LOCK, NULL, 0);
+	status = ass_owner_set(owner, &var, false);
+	return status == ASS_STATUS_NOT_FOUND ? ASS_STATUS_SUCCESS : status;
 }
 
 static uint32_t set_mor_lock(struct ass_owner *owner, const struct ass_var *request)
@@ -173,6 +176,12 @@ static uint32_t check_mor(const struct ass_owner *owner, const struct ass_var *r
 		return ASS_STATUS_WRITE_PROTECTED;
 	if (request->attributes != VARIABLE_ATTRIBUTE_NV_BS_RT || request->data_size != 1)
 		return ASS_STATUS_INVALID_PARAMETER;
+	/*
+	 * A replay cannot know whether it was locked, so it may ask for the overwrite only.
+	 * Refuse now what the replay would.
+	 */
+	if ((owner->replay || owner->store_locked) && !(*(const uint8_t *)request->data & 1))
+		return ASS_STATUS_ACCESS_DENIED;
 	return owner->mor_lock == MOR_UNLOCKED ? ASS_STATUS_SUCCESS : ASS_STATUS_ACCESS_DENIED;
 }
 
@@ -199,6 +208,10 @@ static uint32_t set_variable(struct ass_owner *owner, const struct ass_policy_li
 		return ASS_STATUS_WRITE_PROTECTED;
 
 	known = ass_identify(request.guid, name, request.name_size);
+	/* The lock on the overwrite request ended with the boot that set it. */
+	if (CONFIG(ASS_FLASH_RANGES) &&
+	    (known == ASS_LOCKED_NAMES || (owner->replay && known == ASS_MOR_LOCK)))
+		return ASS_STATUS_WRITE_PROTECTED;
 	if (known == ASS_MOR_LOCK)
 		return set_mor_lock(owner, &request);
 	if (known == ASS_MOR)
@@ -212,6 +225,20 @@ static uint32_t set_variable(struct ass_owner *owner, const struct ass_policy_li
 	    request.attributes == VARIABLE_ATTRIBUTE_BS_RT)
 		return ASS_STATUS_SUCCESS;
 	return status ? status : ass_owner_set(owner, &request, false);
+}
+
+uint32_t ass_replay_request(struct ass_owner *owner, const struct ass_policy_list *policy,
+			    const void *request, size_t size)
+{
+	const struct ass_params_variable *params = request;
+
+	/* Live appends have already been turned into whole values by the window writer. */
+	if (size < sizeof(*params) || size > sizeof(*params) + ASS_MAX_VARIABLE ||
+	    (params->attributes & EFI_VARIABLE_APPEND_WRITE) ||
+	    (params->data_size ? !(params->attributes & EFI_VARIABLE_NON_VOLATILE) :
+	     params->attributes != 0))
+		return ASS_STATUS_INVALID_PARAMETER;
+	return set_variable(owner, policy, request, size);
 }
 
 static uint32_t get_variable(struct ass_owner *owner, void *data, size_t size,
@@ -301,23 +328,67 @@ static uint32_t ready_to_boot(struct ass_owner *owner)
 	return ASS_STATUS_SUCCESS;
 }
 
-/*
- * Phases only move forward. Asking for a phase that has passed changes nothing, and asking
- * for RUNTIME first runs READY_TO_BOOT. A phase applies its restrictions even when its work
- * fails.
- */
-static uint32_t set_phase(struct ass_owner *owner, const void *data, size_t size)
+/* Do not replace the saved policy while any window still awaits replay. */
+static uint32_t lock_store(struct ass_owner *owner, const struct ass_policy_list *policy,
+			   uint8_t *copy, uint32_t status)
 {
-	const struct ass_params_phase *params = data;
+	_Static_assert(ASS_POLICY_PACKED_MAX_SIZE <= ASS_MAILBOX_SIZE,
+		       "The phase request buffer must hold every policy");
+
+	if (!owner->defer_writes) {
+		for (size_t i = 0; !status && i < ASS_WINDOWS; i++)
+			if (!ass_window_prepare(&owner->windows[i]))
+				status = ASS_STATUS_DEVICE_ERROR;
+		if (!status)
+			status = ass_owner_keep_policy(owner, policy, copy);
+	}
+
+	owner->store_locked = ass_soc_lock_store();
+	if (!owner->store_locked)
+		return ASS_STATUS_DEVICE_ERROR;
+	if (status || owner->defer_writes) {
+		printk(BIOS_ERR, "ASS: no change can be saved until the next boot\n");
+		return status;
+	}
+	for (size_t i = 0; i < ASS_WINDOWS; i++)
+		owner->windows[i].ready = true;
+	return status;
+}
+
+/*
+ * Asking for RUNTIME first runs READY_TO_BOOT. Even a failed preparation must lock the
+ * store. Nothing else protects the store with ranges, so the payload always learns of a
+ * failed lock.
+ */
+static uint32_t set_phase(struct ass_owner *owner, const struct ass_policy_list *policy,
+			  void *copy, size_t size)
+{
+	const struct ass_params_phase *params = copy;
 	uint32_t status = ASS_STATUS_SUCCESS;
 
-	if (size != sizeof(*params) || (params->phase != ASS_PHASE_READY_TO_BOOT &&
-	    params->phase != ASS_PHASE_RUNTIME))
+	if (size != sizeof(*params) || params->phase < ASS_PHASE_READY_TO_BOOT ||
+	    params->phase > ASS_PHASE_CLOSED)
 		return ASS_STATUS_INVALID_PARAMETER;
-	if (!owner->ready)
+	if (params->phase == ASS_PHASE_CLOSED)
+		return CONFIG(ASS_FLASH_RANGES) ? ass_owner_close(owner) :
+			ASS_STATUS_UNSUPPORTED;
+
+	/* The policy can now reuse the private copy of the phase request. */
+	const bool runtime = params->phase == ASS_PHASE_RUNTIME;
+	const bool ranges = CONFIG(ASS_FLASH_RANGES) && ass_soc_ranges_active();
+
+	if (!owner->ready) {
 		status = ready_to_boot(owner);
-	if (params->phase == ASS_PHASE_RUNTIME)
+		if (ranges)
+			owner->lock_status = lock_store(owner, policy, copy, status);
+	}
+	if (runtime && !owner->runtime) {
 		ass_owner_enter_runtime(owner);
+		if (ranges && (!owner->store_locked || !ass_soc_seal_flash()))
+			ass_soc_reset();
+	}
+	if (ranges && (CONFIG(SECURITY_FAIL_CLOSED) || !owner->store_locked))
+		return owner->lock_status;
 	return status;
 }
 
@@ -356,7 +427,7 @@ enum cb_err ass_option(struct ass_owner *owner, const struct ass_policy_list *po
 
 	if (!(request.attributes & EFI_VARIABLE_NON_VOLATILE) ||
 	    ass_policy_locks(policy, request.guid, wide) ||
-	    ass_owner_set(owner, &request, true))
+	    ass_owner_set(owner, &request, !owner->store_locked))
 		return CB_EFI_ACCESS_ERROR;
 	return CB_SUCCESS;
 }
@@ -372,11 +443,13 @@ uint32_t ass_dispatch(struct ass_owner *owner, struct ass_policy_list *policy,
 	const volatile struct ass_mailbox *header = mailbox;
 	const uint32_t command = header->command;
 	const size_t size = header->size;
-	size_t response = 0;
+	size_t response = 0, clear = size;
 	uint32_t status;
 
 	if (!CONFIG(DRIVERS_EFI_UPDATE_CAPSULES))
 		capsule = NULL;
+	if (owner->closed)
+		return ASS_STATUS_WRITE_PROTECTED;
 	if (size > ASS_MAILBOX_SIZE - sizeof(*mailbox))
 		return ASS_STATUS_INVALID_PARAMETER;
 	memcpy(copy, mailbox->data, size);
@@ -394,7 +467,9 @@ uint32_t ass_dispatch(struct ass_owner *owner, struct ass_policy_list *policy,
 		status = query_variable_info(owner, copy, size, &response);
 		break;
 	case ASS_CMD_SET_PHASE:
-		status = set_phase(owner, copy, size);
+		if (CONFIG(ASS_FLASH_RANGES) && !owner->ready)
+			clear = ASS_MAILBOX_SIZE;
+		status = set_phase(owner, policy, copy, size);
 		break;
 	case ASS_CMD_ADD_POLICY:
 		/* ReadyToBoot ends the registration of policies. */
@@ -415,7 +490,7 @@ uint32_t ass_dispatch(struct ass_owner *owner, struct ass_policy_list *policy,
 	/* A trigger without a new request finds no command, so nothing runs twice. */
 	mailbox->command = 0;
 	/* Leave nothing of the request or the answer in SMRAM. */
-	for (volatile uint8_t *p = copy; p < (uint8_t *)copy + MAX(size, response); p++)
+	for (volatile uint8_t *p = copy; p < (uint8_t *)copy + MAX(clear, response); p++)
 		*p = 0;
 	return status;
 }

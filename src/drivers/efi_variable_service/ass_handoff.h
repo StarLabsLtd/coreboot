@@ -21,6 +21,7 @@ struct ass_handoff {
 	uint32_t capsule_ram_end;	/* Top of the RAM a capsule may lie in, or 0 */
 	uint8_t capsule_guid[16];	/* Image GUID a capsule must carry */
 	bool owner_started;		/* A cold boot opened the store; resume needs it */
+	bool defer_writes;		/* Store recovery did not complete */
 	uint32_t key_size[4];		/* PK, KEK, db and dbx, in that order in keys */
 	uint8_t keys[ASS_KEYS_SIZE];
 };

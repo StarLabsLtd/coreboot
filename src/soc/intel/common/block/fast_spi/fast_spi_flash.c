@@ -391,23 +391,13 @@ static int fast_spi_flash_ctrlr_setup(const struct spi_slave *dev)
 	return 0;
 }
 
-#define SPI_FPR_SHIFT		12
-#define SPI_FPR_MASK		0x7fff
-#define SPI_FPR_BASE_SHIFT	0
-#define SPI_FPR_LIMIT_SHIFT	16
-#define SPI_FPR_RPE		(1 << 15) /* Read Protect */
-#define SPI_FPR_WPE		(1 << 31) /* Write Protect */
-#define SPI_FPR(base, limit)	\
-	(((((limit) >> SPI_FPR_SHIFT) & SPI_FPR_MASK) << SPI_FPR_LIMIT_SHIFT) |\
-	 ((((base) >> SPI_FPR_SHIFT) & SPI_FPR_MASK) << SPI_FPR_BASE_SHIFT))
-
 bool ass_soc_range_write_protected(const struct region *range)
 {
 	void *bar = fast_spi_get_bar();
 
 	for (unsigned int i = 0; i < SPIBAR_FPR_MAX; i++) {
 		uint32_t reg = read32(bar + SPIBAR_FPR(i));
-		if (!(reg & SPI_FPR_WPE))
+		if (!(reg & SPIBAR_FPR_WPE))
 			continue;
 
 		size_t base = (reg >> SPI_FPR_BASE_SHIFT) & SPI_FPR_MASK;
@@ -457,13 +447,13 @@ static int fast_spi_flash_protect(const struct spi_flash *flash,
 
 	switch (type) {
 	case WRITE_PROTECT:
-		protect_mask |= SPI_FPR_WPE;
+		protect_mask |= SPIBAR_FPR_WPE;
 		break;
 	case READ_PROTECT:
 		protect_mask |= SPI_FPR_RPE;
 		break;
 	case READ_WRITE_PROTECT:
-		protect_mask |= (SPI_FPR_RPE | SPI_FPR_WPE);
+		protect_mask |= (SPI_FPR_RPE | SPIBAR_FPR_WPE);
 		break;
 	default:
 		printk(BIOS_ERR, "Seeking invalid protection!\n");

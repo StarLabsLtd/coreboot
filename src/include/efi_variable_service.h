@@ -26,6 +26,9 @@ enum cb_err ass_set_uint(const char *name, uint32_t value);
 /* CB_ERR_NOT_IMPLEMENTED means that the service has not started. */
 enum cb_err ass_get_uint(const char *name, uint32_t *value);
 
+/* In ramstage, whether recovery has resolved the store and the flash windows. */
+bool ass_store_recovered(void);
+
 /*
  * Narrow a region that holds two banks to the one in use. Without a valid bank, return
  * CB_EFI_FVH_INVALID and leave the region as it was.
@@ -56,6 +59,23 @@ bool ass_soc_seal_spi_bar(uint32_t *retained, bool resume);
 uintptr_t ass_soc_sealed_spi_bar(uintptr_t bar);
 /* Report whether a protected range register covers any part of the range. */
 bool ass_soc_range_write_protected(const struct region *range);
+/* With ASS_FLASH_RANGES: whether locked ranges protect the flash on this boot. */
+bool ass_soc_ranges_active(void);
+/* The address of the SPI controller's registers. */
+uintptr_t ass_soc_spi_bar(void);
+/* The registers of a flash cycle that the operating system may be setting up. */
+struct ass_spi_cycle {
+	uint32_t address;
+	uint32_t data[16];
+};
+/* Wait for a cycle that is running, then keep its registers. False if it does not end. */
+bool ass_soc_spi_save(struct ass_spi_cycle *cycle);
+void ass_soc_spi_restore(const struct ass_spi_cycle *cycle);
+/* Lock the variable store until reset. */
+bool ass_soc_lock_store(void);
+/* Lock the boot window and the flash controller, once every other range is locked. */
+bool ass_soc_seal_flash(void);
+__noreturn void ass_soc_reset(void);
 /* The BIOS region of the installed flash. */
 struct region ass_soc_bios_region(void);
 /*

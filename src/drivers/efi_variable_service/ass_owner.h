@@ -11,6 +11,7 @@
 #include "ass_banks.h"
 #include "ass_capsule.h"
 #include "ass_store.h"
+#include "ass_window.h"
 
 /* Volatile variables never reach the flash, so give them twice the room EDK2 does */
 #define ASS_TEMPORARY_SIZE \
@@ -18,6 +19,9 @@
 
 #define ASS_POLICY_COUNT 128
 #define ASS_POLICY_NAME_SIZE 512
+#define ASS_POLICY_PACKED_MAX_SIZE \
+	(sizeof(uint32_t) + ASS_POLICY_COUNT * \
+	 (sizeof(struct ass_params_policy) + ASS_POLICY_NAME_SIZE))
 
 /* A variable, or a whole vendor GUID, that stays read-only until the next boot. */
 struct ass_policy {
@@ -33,6 +37,10 @@ struct ass_policy_list {
 
 /* Add the policy that an ADD_POLICY request of this size describes. */
 uint32_t ass_policy_add(struct ass_policy_list *list, const void *request, size_t size);
+/* The list as the store keeps it for a replay. 0 if it does not fit. */
+size_t ass_policy_pack(const struct ass_policy_list *list, uint8_t *buffer, size_t size);
+/* Read the list that the last boot kept. False if there is none. */
+bool ass_policy_load(struct ass_policy_list *list, const struct ass_store *store);
 bool ass_policy_locks(const struct ass_policy_list *list, const void *guid, const uint16_t *name);
 
 /* SMM's copy of the variables. Nothing else writes them once SMM is finalized */
@@ -48,8 +56,18 @@ struct ass_owner {
 
 	bool ready;			/* ReadyToBoot has passed */
 	bool runtime;			/* The operating system has started */
+	/* The flash refuses writes to the store until reset, so changes go to a window. */
+	bool store_locked;
+	bool closed;			/* The payload's driver writes the runtime window */
+	uint32_t lock_status;		/* Phase retries must report the original failure. */
+	struct ass_window windows[ASS_WINDOWS];
+	/* A failed change may be in a window all the same, and stored lacks it. */
+	bool unsure;
+	bool replay;			/* Changes stay in RAM, for ass_owner_write_replay() */
+	bool changed;			/* A replay changed a stored variable */
 	/* A write to flash failed, so stored may differ from the bank. */
 	bool failed;
+	bool defer_writes;		/* Older persistent changes still await recovery */
 	bool custom_mode;
 	bool secure_boot;		/* Fixed once the operating system has started */
 
@@ -74,6 +92,18 @@ uint32_t ass_owner_open(struct ass_owner *owner);
 /* Make room at ReadyToBoot, as nothing is rewritten once the OS has started */
 uint32_t ass_owner_ready(struct ass_owner *owner);
 void ass_owner_enter_runtime(struct ass_owner *owner);
+/* Leave the runtime window to the payload's driver. It must not hold a change yet. */
+uint32_t ass_owner_close(struct ass_owner *owner);
+
+/* Keep the list of locked variables, which the next replay needs. */
+uint32_t ass_owner_keep_policy(struct ass_owner *owner, const struct ass_policy_list *policy,
+			       uint8_t *buffer);
+
+/* Publish the compacted store once, after replaying the windows. */
+uint32_t ass_owner_write_replay(struct ass_owner *owner);
+/* Run a SET_VARIABLE request from a window. */
+uint32_t ass_replay_request(struct ass_owner *owner, const struct ass_policy_list *policy,
+			    const void *request, size_t size);
 
 uint32_t ass_owner_get(struct ass_owner *owner, const void *guid, const void *name,
 		       size_t name_size, struct ass_var *var);

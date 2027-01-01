@@ -53,7 +53,8 @@ ass-srcs := src/drivers/efi/efivars.c src/commonlib/region.c tests/stubs/console
 	$(addprefix $(ass-dir)/,$(addsuffix .c, \
 	banks keys names owner policy signature store store_prepare variables))
 
-tests-y += ass-store-test ass-store-fc-test ass-convert-test
+tests-y += ass-store-test ass-store-fc-test ass-store-ranges-test ass-store-ranges-fc-test
+tests-y += ass-convert-test
 ass-store-test-srcs += tests/drivers/ass-store.c $(ass-srcs)
 ass-store-test-cflags += $(ass-cflags)
 ass-store-test-config += $(ass-config)
@@ -61,6 +62,15 @@ ass-store-test-config += $(ass-config)
 ass-store-fc-test-srcs := $(ass-store-test-srcs)
 ass-store-fc-test-cflags := $(ass-cflags)
 ass-store-fc-test-config := $(ass-config) CONFIG_SECURITY_FAIL_CLOSED=1
+
+ass-store-ranges-test-srcs := $(ass-store-test-srcs) $(ass-dir)/replay.c $(ass-dir)/window.c \
+	src/lib/crc_byte.c
+ass-store-ranges-test-cflags := $(ass-cflags)
+ass-store-ranges-test-config := $(ass-config) CONFIG_ASS_FLASH_RANGES=1
+
+ass-store-ranges-fc-test-srcs := $(ass-store-ranges-test-srcs)
+ass-store-ranges-fc-test-cflags := $(ass-cflags)
+ass-store-ranges-fc-test-config := $(ass-store-ranges-test-config) CONFIG_SECURITY_FAIL_CLOSED=1
 
 ass-convert-test-srcs += tests/drivers/ass-convert.c $(ass-dir)/convert.c $(ass-srcs)
 ass-convert-test-cflags += $(ass-cflags)

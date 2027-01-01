@@ -1,7 +1,7 @@
 ## SPDX-License-Identifier: GPL-2.0-only
 
 config ASS
-	bool "Enable the Authorised SMM Service"
+	bool "Enable the Authorised Store Service"
 	depends on SMM_TSEG
 	depends on !X86_SMM_DISABLE_BEFORE_OS
 	depends on !CONSOLE_SPI_FLASH
@@ -40,6 +40,34 @@ config ASS_CONVERT_EDK2_VS
 	  an empty one, or refuses it with SECURITY_FAIL_CLOSED. Erasing it
 	  loses every variable, including the Secure Boot keys and the boot
 	  order.
+
+config HAVE_ASS_FLASH_RANGES
+	bool
+
+config ASS_FLASH_RANGES
+	bool "Protect the flash with locked ranges"
+	depends on ASS && SOC_INTEL_COMMON_BLOCK_FAST_SPI
+	depends on HAVE_ASS_FLASH_RANGES
+	depends on FAST_SPI_DISABLE_WRITE_STATUS
+	help
+	  Protected ranges apply to writes from SMM as well. When ranges are
+	  active, the firmware is locked before the payload and the variable
+	  store at ReadyToBoot. At ExitBootServices, the boot window locks and
+	  the SPI controller is sealed. The runtime window remains writable.
+	  A boot that installs a capsule from disk uses the usual SMM flash
+	  protection.
+
+	  While ranges are active, changes to nonvolatile variables after
+	  ReadyToBoot go to windows in the CONSOLE region for checking and
+	  replay on the next cold boot. The payload must send phase 1 at
+	  ReadyToBoot before running a boot target and phase 2 at
+	  ExitBootServices.
+
+	  The payload's runtime driver can then send phase 3 and write its
+	  window itself, so that runtime requests need no SMM. SMM keeps a
+	  window of its own for the options that hotkeys change.
+
+	  If unsure, say N.
 
 config ASS_SECURE_BOOT_KEYS
 	bool "Serve the Secure Boot keys from CBFS"

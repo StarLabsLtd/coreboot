@@ -425,6 +425,11 @@ bool ass_soc_spi_begin(struct ass_spi_window *window)
 	return false;
 }
 
+__noreturn void ass_soc_reset(void)
+{
+	system_reset();
+}
+
 bool ass_soc_spi_end(const struct ass_spi_window *window)
 {
 	if (!window->restore_wp)
@@ -574,6 +579,13 @@ static bool smm_protected(bool code_access_check)
 	return !CONFIG(SECURITY_FAIL_CLOSED);
 }
 
+/* Locked ranges replace the SMM-only protection on the boots that use them. */
+static bool smm_protects_flash(void)
+{
+	return enable_smm_bios_protection() &&
+	       !(CONFIG(ASS_FLASH_RANGES) && ass_soc_ranges_active());
+}
+
 static enum cb_err finalize(void)
 {
 	static int finalize_done;
@@ -597,7 +609,7 @@ static enum cb_err finalize(void)
 	if (!CONFIG(ASS) || ass_soc_flash_allowed())
 		boot_device_init();
 
-	const bool bios_protection = enable_smm_bios_protection();
+	const bool bios_protection = smm_protects_flash();
 
 	if (bios_protection) {
 		fast_spi_enable_wp();
@@ -769,7 +781,7 @@ void smihandler_southbridge_tco(
 	fast_spi_clear_sync_smi_status();
 
 	/* If enabled, enforce SMM BIOS write protection */
-	if (fast_spi_wpd_status() && enable_smm_bios_protection()) {
+	if (fast_spi_wpd_status() && smm_protects_flash()) {
 		/*
 		 * BWE is RW, so the SMI was caused by a
 		 * write to BWE, not by a write to the BIOS

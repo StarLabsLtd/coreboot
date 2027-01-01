@@ -36,6 +36,59 @@ uint32_t ass_policy_add(struct ass_policy_list *list, const void *request, size_
 	return ASS_STATUS_SUCCESS;
 }
 
+/* One ADD_POLICY request after another, after a word that is never zero */
+#define PACKED_LIST 1U
+
+size_t ass_policy_pack(const struct ass_policy_list *list, uint8_t *buffer, size_t size)
+{
+	const uint32_t version = PACKED_LIST;
+	size_t used = sizeof(version);
+
+	if (size < used)
+		return 0;
+	memcpy(buffer, &version, sizeof(version));
+	for (size_t i = 0; i < list->count; i++) {
+		const struct ass_policy *entry = &list->entries[i];
+		struct ass_params_policy params = {
+			.name_size = entry->name_size, .lock = ASS_POLICY_LOCK_NOW,
+		};
+
+		if (sizeof(params) + entry->name_size > size - used)
+			return 0;
+		memcpy(params.guid, entry->guid, sizeof(params.guid));
+		memcpy(buffer + used, &params, sizeof(params));
+		memcpy(buffer + used + sizeof(params), entry->name, entry->name_size);
+		used += sizeof(params) + entry->name_size;
+	}
+	return used;
+}
+
+bool ass_policy_load(struct ass_policy_list *list, const struct ass_store *store)
+{
+	const uint32_t version = PACKED_LIST;
+	struct ass_params_policy params;
+	struct ass_var var;
+	size_t used = sizeof(version);
+
+	list->count = 0;
+	if (!ass_store_find_known(store, ASS_LOCKED_NAMES, &var) ||
+	    var.data_size < sizeof(version) || memcmp(var.data, &version, sizeof(version)))
+		return false;
+	while (used < var.data_size) {
+		const uint8_t *entry = (const uint8_t *)var.data + used;
+
+		if (sizeof(params) > var.data_size - used)
+			return false;
+		memcpy(&params, entry, sizeof(params));
+		used += sizeof(params);
+		if (params.name_size > var.data_size - used ||
+		    ass_policy_add(list, entry, sizeof(params) + params.name_size))
+			return false;
+		used += params.name_size;
+	}
+	return true;
+}
+
 bool ass_policy_locks(const struct ass_policy_list *list, const void *guid, const uint16_t *name)
 {
 	for (size_t i = 0; i < list->count; i++) {

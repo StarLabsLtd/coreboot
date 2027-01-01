@@ -59,6 +59,9 @@ enum cb_err efi_option_set_uint(const char *name, uint32_t value)
 	if (ENV_SMM && CONFIG(ASS))
 		return ass_set_uint(name, value);
 
+	if (CONFIG(ASS_FLASH_RANGES) && (!ENV_RAMSTAGE || !ass_store_recovered()))
+		return CB_EFI_ACCESS_ERROR;
+
 	if (smmstore_lookup_region(&rdev))
 		return CB_CMOS_OTABLE_DISABLED;
 

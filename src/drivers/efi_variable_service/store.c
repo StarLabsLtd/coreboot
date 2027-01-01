@@ -95,6 +95,27 @@ bool ass_store_next(const struct ass_store *store, size_t *offset, struct ass_va
 	return false;
 }
 
+static bool all_found(const struct ass_store *from, const struct ass_store *in,
+		      const void *guid)
+{
+	struct ass_var var, other;
+	size_t offset = 0;
+
+	while (ass_store_next(from, &offset, &var))
+		if ((!guid || !memcmp(var.guid, guid, sizeof(EFI_GUID))) &&
+		    (!ass_store_find(in, var.guid, var.name, var.name_size, &other) ||
+		     other.attributes != var.attributes || other.data_size != var.data_size ||
+		     memcmp(other.timestamp, var.timestamp, sizeof(EFI_TIME)) ||
+		     memcmp(other.data, var.data, var.data_size)))
+			return false;
+	return true;
+}
+
+bool ass_store_differs(const struct ass_store *a, const struct ass_store *b, const void *guid)
+{
+	return !all_found(a, b, guid) || !all_found(b, a, guid);
+}
+
 void ass_store_init(struct ass_store *store, void *bytes, size_t size)
 {
 	*store = (struct ass_store) {

@@ -96,6 +96,7 @@ enum {
 	LB_TAG_SDHCI_NONPCI		= 0x004a,
 	LB_TAG_BOOT_REASON		= 0x004b,
 	LB_TAG_EFI_VARIABLE_SERVICE	= 0x004c,
+	LB_TAG_EFI_VARIABLE_WINDOW	= 0x004d,
 	LB_TAG_BOOT_SPLASH		= 0x0051,
 	/* The following options are CMOS-related */
 	LB_TAG_CMOS_OPTION_TABLE	= 0x00c8,
@@ -636,6 +637,23 @@ _Static_assert(offsetof(struct lb_efi_variable_service, apm_cmd) == 10,
 	       "Unexpected EFI variable service APMC offset");
 _Static_assert(offsetof(struct lb_efi_variable_service, mailbox) == 12,
 	       "Unexpected EFI variable service mailbox offset");
+
+/* EFI variable window record
+ * This record is present when locked ranges protect the flash. It tells a payload where its
+ * runtime driver can keep changes to variables without SMM, using the hardware sequencer of
+ * an Intel SPI controller. The next boot checks them. The driver must first ask the variable
+ * service to stop, with ASS_PHASE_CLOSED.
+ */
+struct lb_efi_variable_window {
+	uint32_t tag;
+	uint32_t size;
+	lb_uint64_t spi_bar;	/* Physical address of the SPI controller's registers */
+	uint32_t offset;	/* Where the window starts in the flash */
+	uint32_t window_size;	/* Size of the window in bytes */
+};
+
+_Static_assert(sizeof(struct lb_efi_variable_window) == 24,
+	       "Unexpected EFI variable window record size");
 
 enum lb_tpm_ppi_tpm_version {
 	LB_TPM_VERSION_UNSPEC = 0,

@@ -1,7 +1,8 @@
-# Authorised SMM Service
+# Authorised Store Service
 
-The Authorised SMM Service (ASS) serves EFI variables from coreboot's SMM
-handler. A payload discovers the service through the
+The Authorised Store Service (ASS) serves EFI variables from coreboot's SMM
+handler. On Intel boards with [locked flash ranges](#locked-flash-ranges) the
+operating system can do without that handler. A payload discovers the service through the
 `LB_TAG_EFI_VARIABLE_SERVICE` coreboot table entry. The entry is written
 with the table once ramstage hands the mailbox to SMM. This happens
 before SMM finalization starts the service. If the service fails to
@@ -9,8 +10,8 @@ start, SMM answers every request with `EFI_DEVICE_ERROR`.
 The entry publishes revision 1 of the mailbox in
 `commonlib/bsd/ass_mailbox.h`.
 
-The store lives in SMM because only SMM can write the flash while the
-platform's BIOS write protection is on. A request to ASS cannot bypass the
+Without locked ranges, the store lives in SMM because only SMM can write the
+flash while the platform's BIOS write protection is on. A request to ASS cannot bypass the
 rules for Secure Boot keys, whoever sends it. The operating system is kept from
 writing the store directly only while that protection is on. ASS does not
 set that policy.
@@ -106,6 +107,125 @@ or data. Messages from SMM need `DEBUG_SMI`.
 | not started | reset and S3 resume | `EFI_DEVICE_ERROR` |
 | ready | SMM finalization loaded or resumed the store | served |
 | failed | a check or the store failed during finalization | `EFI_DEVICE_ERROR` |
+
+## Locked flash ranges
+
+With `ASS_FLASH_RANGES`, the protected range registers of the Intel SPI
+controller guard the flash instead of SMM. They stop every write, also one from
+SMM, until the next reset. The ranges are not used while the `bios_lock` option
+is off, or on a boot that installs a capsule from disk.
+
+| Range | Covers | Locked |
+|---|---|---|
+| PR0, PR1 | all flash below and above the store and `CONSOLE` | before the payload |
+| PR2 | `SMMSTORE` | ReadyToBoot |
+| PR4 | the boot window | ExitBootServices |
+
+ExitBootServices also locks the SPI controller, with the unused PR3 and the
+flash chip's status register. S3 resume locks the ranges again if the cold boot
+used them, whatever `bios_lock` says by then.
+
+**The payload must send phase 1 before it runs a boot target and phase 2 at
+ExitBootServices. If it doesn't, the store and the boot window stay writable.**
+
+coreboot does not change the flash chip's own write protection. If that covers
+the store or the windows, ASS cannot write them.
+
+### Windows
+
+After ReadyToBoot the store cannot change until the next boot. Changes to
+nonvolatile variables wait in `CONSOLE`, which must be 128 KiB, follow
+`SMMSTORE` and start on a 64 KiB boundary:
+
+| Window | Size | Written by | Until |
+|---|---:|---|---|
+| boot | 64 KiB | SMM | ExitBootServices |
+| runtime | 48 KiB | SMM, or the payload's runtime driver after phase 3 | reset |
+| option | 16 KiB | SMM after phase 3, for options that hotkeys change | reset |
+
+A window that is full refuses changes until the next boot. The first 4 KiB of
+each hold a header and up to 204 records, and the rest holds the changes. All
+fields are little endian. The header:
+
+| Offset | Size | Field | Meaning |
+|---:|---:|---|---|
+| 0 | 4 | `magic` | 0x32575341, "ASW2" |
+| 4 | 4 | `tries` | 0xffffffff; each replay that starts clears the next bit |
+
+A record, the first at offset 8:
+
+| Offset | Size | Field | Meaning |
+|---:|---:|---|---|
+| 0 | 4 | `offset` | of the change in the window, a multiple of 4 |
+| 4 | 4 | `size` | of the change in bytes |
+| 8 | 4 | `crc` | CRC-32 of the change |
+| 12 | 4 | `header_crc` | CRC-32 of the three fields above |
+| 16 | 4 | `commit` | 0xffffffff until all else is written, then 0 |
+
+A change is `struct ass_params_variable`, the name and the data, as SET takes
+them. It holds the whole new value, never an append. A deletion has no
+attributes and no data. The changes lie in the order of their records. The
+CRC-32 is that of `crc32_byte()`: polynomial 0x04c11db7, most significant bit
+first, starting from 0, with no final inversion. It finds torn writes and is
+no protection against an attacker.
+
+Every record also keeps 32 bytes of the store free, as a change can take more
+room there than in the window. The first 4 KiB cover 128 records. The change of
+record `n`, counting from 1, with its size rounded up to 4, must therefore end
+at or before `window size - max(0, 32 * n - 4096)`.
+
+### Replay
+
+On the next cold boot, before any flash is locked, ramstage applies the boot,
+runtime and option windows in that order. The operating system can write
+anything into the last two, so each change passes the same checks as a request
+at runtime. The names that a policy locked are kept in the store for this. A
+change that fails a check is dropped, although the operating system was told
+that it had succeeded.
+
+The result is written as one new store, and the windows are cleared after it.
+If power fails, the next boot replays them again. After three tries the
+changes in that window are dropped, so that they can't keep a board from
+starting. Changes that leave every variable as it was write nothing.
+
+The board restarts once if the boot or runtime window changed an option that
+coreboot may have read by then. Options from the option window need no restart.
+
+### Runtime without SMM
+
+A payload finds the runtime window in `struct lb_efi_variable_window`, tag
+`LB_TAG_EFI_VARIABLE_WINDOW` (0x004d):
+
+| Offset | Size | Field | Meaning |
+|---:|---:|---|---|
+| 0 | 4 | `tag` | 0x004d |
+| 4 | 4 | `size` | 24 |
+| 8 | 8 | `spi_bar` | physical address of the SPI controller's registers |
+| 16 | 4 | `offset` | where the window starts in the flash |
+| 20 | 4 | `window_size` | bytes in the window |
+
+At ExitBootServices the payload's runtime driver copies the variables, sends
+phase 2 and then phase 3. If phase 3 succeeds, the driver answers the operating
+system from its copy and writes changes to the window with the controller's
+hardware sequencer. ASS then refuses every request, and SMM writes only the
+option window. A payload that doesn't send phase 3 keeps using the mailbox.
+
+An SMI can interrupt the driver at any point, and SMM then uses the same
+controller for the option window. SMM waits for a running cycle and restores
+the address and data registers, but not the status bits of a finished cycle.
+The driver must therefore:
+
+- start each cycle with a single register write, after the address and data;
+- read back what it wrote, and not rely on the status bits alone;
+- repeat a cycle whose result is missing or wrong;
+- write `commit` last, after the rest was read back.
+
+If a write still fails, the driver closes the window. Until the next boot it
+must not report a change as saved, even one that matches its copy, because the
+flash may hold either value.
+
+An option that a hotkey changes shows its new value to the operating system
+only after the next boot.
 
 ## Payload build
 
@@ -252,7 +372,7 @@ each way:
 
 | Offset | Size | Field | Direction |
 |---:|---:|---|---|
-| 0 | 4 | `phase` | in: 1 or 2 |
+| 0 | 4 | `phase` | in: 1, 2 or 3 |
 
 `ASS_CMD_ADD_POLICY` (6), `struct ass_params_policy`:
 
@@ -313,6 +433,7 @@ BEGIN sends 20 bytes and the answer has 20 bytes.
 | 0, boot | cold boot | Firmware counts as a present user. Policies can be added. |
 | 1, `ASS_PHASE_READY_TO_BOOT` | SET_PHASE(1) | Policy registration ends. Custom Mode no longer allows unsigned Secure Boot changes. The default key variables (`PKDefault` and the others) become read-only. The memory overwrite request lock is sealed. Capsule programming ends. The store is rewritten if little space is left. |
 | 2, `ASS_PHASE_RUNTIME` | SET_PHASE(2), or S3 resume | Only variables with `EFI_VARIABLE_RUNTIME_ACCESS` are visible. Volatile variables cannot be created or changed. |
+| 3, `ASS_PHASE_CLOSED` | SET_PHASE(3) after phase 2, only with locked ranges | ASS refuses every request. The payload's driver owns the runtime window. |
 
 A UEFI payload sends phase 1 at ReadyToBoot and phase 2 at
 ExitBootServices. Phases only move forward. A phase that has passed
@@ -324,6 +445,11 @@ coreboot logs the failure and SET_PHASE returns success.
 ASS learns of both events only from the payload. If a phase is not sent, its
 restrictions do not apply. The variable driver that EDK2 runs in SMM depends on
 the same messages.
+
+With locked ranges, a phase always returns the error if the store could not be
+locked, and coreboot resets the board if it cannot lock the flash at phase 2.
+If the store locks but the windows are not ready, later changes to nonvolatile
+variables fail until the next boot.
 
 Before ReadyToBoot, the payload can write PK, KEK, db, dbx and dbt without a
 signature, if there is no PK or Custom Mode is on. ASS refuses every other
