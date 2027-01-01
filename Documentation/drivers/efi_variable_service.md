@@ -122,7 +122,8 @@ is off, or on a boot that installs a capsule from disk.
 | PR4 | the boot window | ExitBootServices |
 
 ExitBootServices also locks the SPI controller, with the unused PR3 and the
-flash chip's status register. The ranges are locked again on S3 resume.
+flash chip's status register. S3 resume locks the ranges again if the cold boot
+used them, whatever `bios_lock` says by then.
 
 **The payload must send phase 1 before it runs a boot target and phase 2 at
 ExitBootServices. If it doesn't, the store and the boot window stay writable.**
@@ -168,6 +169,11 @@ CRC-32 is that of `crc32_byte()`: polynomial 0x04c11db7, most significant bit
 first, starting from 0, with no final inversion. It finds torn writes and is
 no protection against an attacker.
 
+Every record also keeps 32 bytes of the store free, as a change can take more
+room there than in the window. The first 4 KiB cover 128 records. The change of
+record `n`, counting from 1, with its size rounded up to 4, must therefore end
+at or before `window size - max(0, 32 * n - 4096)`.
+
 ### Replay
 
 On the next cold boot, before any flash is locked, ramstage applies the boot,
@@ -180,7 +186,10 @@ that it had succeeded.
 The result is written as one new store, and the windows are cleared after it.
 If power fails, the next boot replays them again. After three tries the
 changes in that window are dropped, so that they can't keep a board from
-starting. If an option changed, the board restarts once to use it.
+starting. Changes that leave every variable as it was write nothing.
+
+The board restarts once if the boot or runtime window changed an option that
+coreboot may have read by then. Options from the option window need no restart.
 
 ### Runtime without SMM
 
@@ -200,6 +209,20 @@ phase 2 and then phase 3. If phase 3 succeeds, the driver answers the operating
 system from its copy and writes changes to the window with the controller's
 hardware sequencer. ASS then refuses every request, and SMM writes only the
 option window. A payload that doesn't send phase 3 keeps using the mailbox.
+
+An SMI can interrupt the driver at any point, and SMM then uses the same
+controller for the option window. SMM waits for a running cycle and restores
+the address and data registers, but not the status bits of a finished cycle.
+The driver must therefore:
+
+- start each cycle with a single register write, after the address and data;
+- read back what it wrote, and not rely on the status bits alone;
+- repeat a cycle whose result is missing or wrong;
+- write `commit` last, after the rest was read back.
+
+If a write still fails, the driver closes the window. Until the next boot it
+must not report a change as saved, even one that matches its copy, because the
+flash may hold either value.
 
 An option that a hotkey changes shows its new value to the operating system
 only after the next boot.

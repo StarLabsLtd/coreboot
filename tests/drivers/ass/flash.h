@@ -27,6 +27,8 @@ static uint8_t flash[FLASH_SIZE];
 static struct region_device flash_root, region;
 /* The cycle that fails, counted from 1, which leaves random bits programmed */
 static size_t cycles, fail_cycle;
+/* Every later cycle fails too, but programs all its bits */
+static bool keeps_failing;
 /* If set, nothing works after the failure until power_on(), else only that call fails */
 static bool loses_power = true, powered_off;
 /* Fail the nth read at this address, with power still on. */
@@ -52,7 +54,7 @@ static uint32_t random32(void)
 
 static bool cycle_fails(void)
 {
-	if (++cycles != fail_cycle)
+	if (++cycles != fail_cycle && !(keeps_failing && fail_cycle && cycles > fail_cycle))
 		return false;
 	powered_off = loses_power;
 	return true;
@@ -89,7 +91,7 @@ static ssize_t flash_write(const struct region_device *rdev, const void *data, s
 		const bool fails = cycle_fails();
 
 		for (; done < end; done++)
-			flash[offset + done] &= bytes[done] | (fails ? random32() : 0);
+			flash[offset + done] &= bytes[done] | (fails && !keeps_failing ? random32() : 0);
 		if (fails)
 			return short_write ? (ssize_t)done - 1 : -1;
 	}
@@ -160,7 +162,7 @@ static int blank_flash(void **unused)
 #endif
 	memset(flash, 0xff, sizeof(flash));
 	fail_read = 0;
-	short_write = false;
+	short_read = short_write = keeps_failing = false;
 	loses_power = true;
 	power_on(0);
 	return 0;

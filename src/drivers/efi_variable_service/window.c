@@ -17,8 +17,15 @@
 #define SLOTS ((SMM_BLOCK_SIZE - sizeof(struct ass_window_header)) / \
 	       sizeof(struct ass_window_record))
 
+/* The payload's driver writes the same format. */
+_Static_assert(sizeof(struct ass_window_header) == 8 &&
+	       sizeof(struct ass_window_record) == 20 &&
+	       offsetof(struct ass_window_record, header_crc) == 12 &&
+	       offsetof(struct ass_window_record, commit) == 16, "ASS window format");
+
 /* Each request grows by this many bytes when it becomes a bank record. */
 #define EXPANSION (sizeof(AUTHENTICATED_VARIABLE_HEADER) - sizeof(struct ass_params_variable))
+_Static_assert(EXPANSION == 32, "ASS window format");
 
 static size_t slot_offset(size_t index)
 {
@@ -112,6 +119,7 @@ uint32_t ass_window_add(struct ass_window *window, const struct ass_var *var)
 		{ var->data, var->data_size },
 	};
 	const uint32_t commit = 0;
+	enum cb_err written;
 	const size_t slot = slot_offset(cursor->index);
 	size_t size;
 
@@ -144,9 +152,15 @@ uint32_t ass_window_add(struct ass_window *window, const struct ass_var *var)
 		}
 		if (part < ARRAY_SIZE(parts))
 			continue;
-		if (efi_region_write(&window->region,
-				     slot + offsetof(struct ass_window_record, commit),
-				     &commit, sizeof(commit)) != CB_SUCCESS)
+		/* Once this may have reached the flash, only this can be tried again. */
+		for (unsigned int j = 0; j < WRITE_TRIES; j++) {
+			written = efi_region_write(&window->region,
+				slot + offsetof(struct ass_window_record, commit),
+				&commit, sizeof(commit));
+			if (written == CB_SUCCESS)
+				break;
+		}
+		if (written != CB_SUCCESS)
 			break;
 		cursor->end += size;
 		cursor->index++;

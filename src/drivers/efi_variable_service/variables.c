@@ -328,7 +328,7 @@ static uint32_t ready_to_boot(struct ass_owner *owner)
 	return ASS_STATUS_SUCCESS;
 }
 
-/* Do not replace the saved policy while either window still awaits replay. */
+/* Do not replace the saved policy while any window still awaits replay. */
 static uint32_t lock_store(struct ass_owner *owner, const struct ass_policy_list *policy,
 			   uint8_t *copy, uint32_t status)
 {

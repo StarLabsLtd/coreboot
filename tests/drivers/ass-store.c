@@ -751,6 +751,9 @@ static void boot_with_ranges(bool on, bool store_fails, bool last_fails)
 	replay_result = ass_replay(&region, windows, &replay_workspace);
 #endif
 	boot();
+#if CONFIG(ASS_FLASH_RANGES)
+	owner.defer_writes = !replay_workspace.recovered;
+#endif
 }
 
 static void firmware_runtime_options(void **unused)
@@ -1083,7 +1086,7 @@ static void window_handed_over(void **unused)
 			 ASS_STATUS_SUCCESS);
 
 	boot_with_ranges(true, false, false);
-	assert_int_equal(replay_result, ASS_REPLAY_OPTIONS);
+	assert_int_equal(replay_result, ASS_REPLAY_CHANGED);
 	assert_true(in_store(&guid, name, sizeof(name), 1));
 	value = 0;
 	assert_int_equal(ass_option(&owner, &locked_names, "Hotkey", &value, false), CB_SUCCESS);
@@ -1127,7 +1130,7 @@ static void forged_changes(void **unused)
 			assert_int_equal(forge(window, &name->guid, name->name, name->name_size,
 				ass_is_key(i) ? ASS_KEY_ATTRIBUTES : NV_BS_RT, &two, 1), 0);
 			assert_int_equal(forge(window, &name->guid, name->name, name->name_size,
-				NV_BS, &two, 1), 0);
+				NV_BS, &one, 1), 0);
 			assert_int_equal(forge(window, &name->guid, name->name, name->name_size,
 				0, NULL, 0), 0);
 		}
@@ -1246,6 +1249,129 @@ static void failed_window(void **unused)
 	}
 }
 
+/* Each write arrives but reports an error. What is then called saved must be there. */
+static void unsure_save(void **unused)
+{
+	for (size_t failure = 1; failure < 12; failure++) {
+		struct contents before;
+
+		start_system();
+		before = now;
+		loses_power = false;
+		keeps_failing = true;
+		power_on(failure);
+		if (set(1, 200, 0x51) == ASS_STATUS_SUCCESS)
+			break;
+		assert_int_not_equal(set(1, 300, 0x22), ASS_STATUS_SUCCESS);
+		assert_int_equal(set(2, 0, 0), ASS_STATUS_DEVICE_ERROR);
+		assert_int_not_equal(enter(ASS_PHASE_CLOSED), ASS_STATUS_SUCCESS);
+		boot_with_ranges(true, false, false);
+		now = read_owner();
+		if (!same(&now, &before)) {
+			before.variable[1].size = 200;
+			before.variable[1].fill = 0x51;
+		}
+		assert_contents(&before);
+	}
+}
+
+static uint32_t option(unsigned int window, uint8_t value)
+{
+	static const uint16_t name[] = u"Early";
+
+	return forge(window, &efi_coreboot_nv_data_guid, name, sizeof(name), NV_BS_RT, &value, 1);
+}
+
+/* A change that was taken back costs no write and no restart. */
+static void undone_changes(void **unused)
+{
+	uint32_t counter;
+
+	start_system();
+	assert_int_equal(option(ASS_RUNTIME_WINDOW, 1), 0);
+	boot_with_ranges(true, false, false);
+	assert_int_equal(replay_result, ASS_REPLAY_OPTIONS);
+	counter = owner.bank.counter;
+
+	assert_int_equal(enter(ASS_PHASE_READY_TO_BOOT), 0);
+	counter = owner.bank.counter;
+	assert_int_equal(option(ASS_RUNTIME_WINDOW, 2), 0);
+	assert_int_equal(forge(ASS_RUNTIME_WINDOW, &guid, names[2], sizeof(names[2]), NV_BS_RT,
+			       buffer, 20), 0);
+	assert_int_equal(forge(ASS_RUNTIME_WINDOW, &guid, names[2], sizeof(names[2]), 0, NULL,
+			       0), 0);
+	assert_int_equal(option(ASS_RUNTIME_WINDOW, 1), 0);
+	boot_with_ranges(true, false, false);
+	assert_int_equal(replay_result, ASS_REPLAY_NOTHING);
+	assert_true(replay_workspace.recovered);
+	assert_int_equal(owner.bank.counter, counter);
+	assert_contents(&now);
+}
+
+/* Once the store has a new early option, coreboot must restart, whatever fails after that. */
+static void failed_replay(void **unused)
+{
+	static const uint16_t name[] = u"Early";
+	size_t last = SIZE_MAX;
+	unsigned int unfinished = 0;
+
+	for (size_t failure = 1; failure <= last; failure++) {
+		bool replaced;
+
+		start_system();
+		assert_int_equal(option(ASS_RUNTIME_WINDOW, 1), 0);
+		assert_int_equal(ass_open(&region, &workspace), CB_SUCCESS);
+		loses_power = false;
+		power_on(failure);
+		replay_result = ass_replay(&region, windows, &replay_workspace);
+		if (cycles < failure)
+			last = failure;
+		boot();
+		replaced = in_store(&efi_coreboot_nv_data_guid, name, sizeof(name), 1);
+		assert_int_equal(replay_result, replaced ? ASS_REPLAY_OPTIONS :
+							  ASS_REPLAY_NOTHING);
+		unfinished += replaced && !replay_workspace.recovered;
+		boot_with_ranges(true, false, false);
+		assert_int_equal(replay_result, replaced ? ASS_REPLAY_NOTHING :
+							  ASS_REPLAY_OPTIONS);
+		assert_true(replay_workspace.recovered);
+		assert_true(in_store(&efi_coreboot_nv_data_guid, name, sizeof(name), 1));
+		assert_contents(&now);
+	}
+	assert_true(unfinished > 0);
+}
+
+/* The bytes that Documentation/drivers/efi_variable_service.md describes */
+static void window_format(void **unused)
+{
+	static const uint8_t change[] = {
+		0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17,
+		0x18, 0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f,
+		0x07, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00,
+		0x03, 0x00, 0x00, 0x00, 0x41, 0x00, 0x00, 0x00,
+		0x5a, 0x5b, 0x5c,
+	};
+	static const uint8_t records[] = {
+		0x41, 0x53, 0x57, 0x32, 0xff, 0xff, 0xff, 0xff,
+		0x00, 0x10, 0x00, 0x00, 0x23, 0x00, 0x00, 0x00,
+		0xdb, 0x9c, 0xed, 0x39, 0x33, 0xbf, 0xf5, 0xf8,
+		0x00, 0x00, 0x00, 0x00,
+	};
+	static const uint8_t vendor[16] = {
+		0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17,
+		0x18, 0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f,
+	};
+	static const uint16_t name[] = u"A";
+	const uint8_t data[] = { 0x5a, 0x5b, 0x5c };
+
+	start_system();
+	assert_int_equal(forge(ASS_RUNTIME_WINDOW, vendor, name, sizeof(name), NV_BS_RT, data,
+			       sizeof(data)), 0);
+	assert_memory_equal(flash + ASS_RUNTIME_WINDOW_START, records, sizeof(records));
+	assert_memory_equal(flash + ASS_RUNTIME_WINDOW_START + SMM_BLOCK_SIZE, change,
+			    sizeof(change));
+}
+
 /* Fill the window and the store: what was accepted is there after the next boot. */
 static void full_window(void **unused)
 {
@@ -1270,6 +1396,27 @@ static void full_window(void **unused)
 	assert_int_equal(set(1, 40000, 0x63), ASS_STATUS_OUT_OF_RESOURCES);
 	boot_with_ranges(true, false, false);
 	assert_contents(&now);
+
+	/* The store has less room than the window. */
+	struct ass_params_query query;
+	struct ass_var extra = {
+		.guid = (const uint8_t *)&guid, .name = u"Extra", .name_size = sizeof(u"Extra"),
+		.data = buffer, .attributes = NV_BS_RT,
+	};
+
+	for (size_t i = 0; i < VARIABLES; i++)
+		assert_int_equal(set(i, 60000, 0x64 + i), 0);
+	assert_int_equal(enter(ASS_PHASE_READY_TO_BOOT), 0);
+	assert_int_equal(enter(ASS_PHASE_RUNTIME), 0);
+	assert_int_equal(ass_owner_query(&owner, NV_BS_RT, &query), 0);
+	assert_true(query.maximum_variable < ASS_RUNTIME_WINDOW_SIZE / 2);
+	extra.data_size = query.maximum_variable - extra.name_size + 4;
+	assert_int_equal(ass_owner_set(&owner, &extra, false), ASS_STATUS_OUT_OF_RESOURCES);
+	extra.data_size -= 4;
+	assert_int_equal(ass_owner_set(&owner, &extra, false), 0);
+	boot_with_ranges(true, false, false);
+	assert_contents(&now);
+	assert_int_equal(ass_owner_get(&owner, &guid, extra.name, extra.name_size, &extra), 0);
 }
 
 /* A failure to count a try does not mean that the tries are used up. */
@@ -1281,7 +1428,7 @@ static void failed_try(void **unused)
 		short_write = i;
 		power_on(1);
 		ass_replay(&region, windows, &replay_workspace);
-		assert_false(powered_off);
+		assert_false(replay_workspace.recovered);
 		assert_int_equal(read_early().variable[0].size, 10);
 		boot_with_ranges(true, false, false);
 		assert_contents(&now);
@@ -1358,6 +1505,16 @@ static void maximum_policy(void **unused)
 	assert_int_equal(set(0, 1, 0x33), 0);
 	boot_with_ranges(true, false, false);
 	assert_true(ass_policy_load(&saved, &owner.stored));
+	/* It can be larger than a variable may be, so nobody else sees it. */
+	const struct ass_known_name *list = &ass_known_names[ASS_LOCKED_NAMES];
+	struct ass_var var;
+
+	assert_int_equal(ass_owner_get(&owner, &list->guid, list->name, list->name_size, &var),
+			 ASS_STATUS_NOT_FOUND);
+	for (uint32_t status = ass_owner_next(&owner, NULL, u"", 2, &var); !status;
+	     status = ass_owner_next(&owner, var.guid, var.name, var.name_size, &var))
+		assert_int_not_equal(ass_identify(var.guid, var.name, var.name_size),
+				     ASS_LOCKED_NAMES);
 	assert_int_equal(saved.count, ASS_POLICY_COUNT);
 	assert_memory_equal(saved.entries, locked_names.entries, sizeof(saved.entries));
 	assert_true(in_store(&guid, names[0], sizeof(names[0]), 0x33));
@@ -1414,7 +1571,7 @@ static void torn_descriptor(void **unused)
 				       NV_BS_RT, &value, 1), 0);
 		memcpy(&record, flash + first, sizeof(record));
 		if (i == 2)
-			flash[ASS_BOOT_WINDOW_START + record.offset] ^= 1;
+			flash[ASS_BOOT_WINDOW_START + record.offset + record.size - 1] ^= 1;
 		else
 			flash[first + i * sizeof(record) +
 			      offsetof(struct ass_window_record, size)] ^= 4;
@@ -1623,6 +1780,10 @@ int main(void)
 		cmocka_unit_test(endless_replay),
 		cmocka_unit_test(endless_window),
 		cmocka_unit_test(failed_window),
+		cmocka_unit_test(unsure_save),
+		cmocka_unit_test(undone_changes),
+		cmocka_unit_test(failed_replay),
+		cmocka_unit_test(window_format),
 		cmocka_unit_test(full_window),
 		cmocka_unit_test(failed_try),
 		cmocka_unit_test(failed_read),

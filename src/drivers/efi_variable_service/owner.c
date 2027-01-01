@@ -94,6 +94,8 @@ static uint32_t replace_in_ram(struct ass_owner *owner, const struct ass_var *ol
 		};
 		const uint32_t status = ass_window_add(open_window(owner), new ? new : &gone);
 
+		if (status == ASS_STATUS_DEVICE_ERROR)
+			owner->unsure = true;
 		if (status)
 			return status;
 	}
@@ -353,7 +355,8 @@ uint32_t ass_owner_close(struct ass_owner *owner)
 	const size_t reserve = region_device_sz(&window->region) +
 		region_device_sz(&owner->windows[ASS_OPTION_WINDOW].region);
 
-	if (!owner->runtime || !owner->store_locked || !window->ready || window->cursor.index)
+	if (!owner->runtime || !owner->store_locked || !window->ready ||
+	    window->cursor.index || owner->unsure)
 		return ASS_STATUS_WRITE_PROTECTED;
 	if (free_space(&owner->stored, true) < reserve)
 		return ASS_STATUS_OUT_OF_RESOURCES;
@@ -415,6 +418,8 @@ uint32_t ass_owner_get(struct ass_owner *owner, const void *guid, const void *na
 
 	if (status)
 		return status;
+	if (known == ASS_LOCKED_NAMES)
+		return ASS_STATUS_NOT_FOUND;
 	if (ass_is_derived(known))
 		derive(owner, known, var);
 	else if (ass_is_key(known) && standard_keys(owner))
@@ -449,7 +454,8 @@ uint32_t ass_owner_next(struct ass_owner *owner, const void *guid, const void *n
 			continue;
 		} else {
 			known = ass_identify(var->guid, var->name, var->name_size);
-			if (ass_is_derived(known) || (standard && ass_is_key(known)))
+			if (ass_is_derived(known) || known == ASS_LOCKED_NAMES ||
+			    (standard && ass_is_key(known)))
 				continue;
 		}
 		if (owner->runtime && !(var->attributes & EFI_VARIABLE_RUNTIME_ACCESS))
@@ -482,7 +488,7 @@ uint32_t ass_owner_query(struct ass_owner *owner, uint32_t attributes,
 	    (owner->store_locked || owner->lock_status)) {
 		const struct ass_window *window = open_window(owner);
 
-		available = ass_window_free(window);
+		available = MIN(ass_window_free(window), free_space(store, true));
 		result->maximum_storage = region_device_sz(&window->region);
 	} else {
 		available = free_space(store, !owner->runtime);
@@ -613,7 +619,7 @@ static uint32_t set_ordinary(struct ass_owner *owner, const struct ass_var *requ
 			return ASS_STATUS_INVALID_PARAMETER;
 	} else {
 		if (delete)
-			return ASS_STATUS_NOT_FOUND;
+			return owner->unsure ? ASS_STATUS_DEVICE_ERROR : ASS_STATUS_NOT_FOUND;
 		if (owner->runtime && !firmware &&
 		    (new.attributes & VARIABLE_ATTRIBUTE_NV_BS_RT) != VARIABLE_ATTRIBUTE_NV_BS_RT)
 			return ASS_STATUS_INVALID_PARAMETER;
@@ -640,7 +646,7 @@ static uint32_t set_ordinary(struct ass_owner *owner, const struct ass_var *requ
 			new.data_size += old.data_size;
 		}
 	}
-	if (exists && new.data_size == old.data_size &&
+	if (exists && !owner->unsure && new.data_size == old.data_size &&
 	    !memcmp(new.data, old.data, new.data_size))
 		return ASS_STATUS_SUCCESS;
 	return replace(owner, store, exists ? &old : NULL, &new);

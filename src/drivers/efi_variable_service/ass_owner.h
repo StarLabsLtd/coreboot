@@ -61,6 +61,8 @@ struct ass_owner {
 	bool closed;			/* The payload's driver writes the runtime window */
 	uint32_t lock_status;		/* Phase retries must report the original failure. */
 	struct ass_window windows[ASS_WINDOWS];
+	/* A failed change may be in a window all the same, and stored lacks it. */
+	bool unsure;
 	bool replay;			/* Changes stay in RAM, for ass_owner_write_replay() */
 	bool changed;			/* A replay changed a stored variable */
 	/* A write to flash failed, so stored may differ from the bank. */
