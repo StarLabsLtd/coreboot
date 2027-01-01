@@ -109,6 +109,8 @@ void ass_store_init(struct ass_store *store, void *bytes, size_t size);
 enum cb_err ass_store_load(struct ass_store *store, const struct region_device *bank);
 bool ass_store_find(const struct ass_store *store, const void *guid, const void *name,
 		    size_t name_size, struct ass_var *var);
+/* Compare the variables of a vendor, or all of them if guid is NULL. */
+bool ass_store_differs(const struct ass_store *a, const struct ass_store *b, const void *guid);
 bool ass_store_fits(const struct ass_store *store, const struct ass_var *var);
 /* Returns false if there is no room left. */
 bool ass_store_add(struct ass_store *store, const struct ass_var *var);

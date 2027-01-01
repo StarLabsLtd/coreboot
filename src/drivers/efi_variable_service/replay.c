@@ -15,7 +15,7 @@
 #include "ass_replay.h"
 
 static bool replay_window(const struct region_device *window, struct ass_replay_workspace *ws,
-			  const char *name, enum ass_replay_result *result)
+			  const char *name)
 {
 	struct ass_window_cursor cursor = { 0 };
 	enum ass_window_result ret;
@@ -24,24 +24,27 @@ static bool replay_window(const struct region_device *window, struct ass_replay_
 
 	while ((ret = ass_window_next(window, &cursor, ws->request, sizeof(ws->request),
 				      &size)) == ASS_WINDOW_OK) {
-		const struct ass_params_variable *params = (const void *)ws->request;
-
-		ws->owner.changed = false;
 		if (ass_replay_request(&ws->owner, &ws->policy, ws->request, size))
 			refused++;
 		else
 			done++;
-		if (!ws->owner.changed)
-			continue;
-		if (!memcmp(params->guid, &efi_coreboot_nv_data_guid, sizeof(params->guid)))
-			*result = ASS_REPLAY_OPTIONS;
-		else
-			*result = MAX(*result, ASS_REPLAY_CHANGED);
 	}
 	if (done || refused)
 		printk(BIOS_INFO, "ASS: replayed %u changes from the %s window, refused %u\n",
 		       done, name, refused);
 	return ret == ASS_WINDOW_END;
+}
+
+/* Compare with what the flash holds, as a later change may have undone an earlier one. */
+static bool differs(struct ass_owner *owner, const void *guid, bool *result)
+{
+	*result = false;
+	if (!owner->changed)
+		return true;
+	if (ass_store_load(&owner->spare, &owner->bank.rdev) != CB_SUCCESS)
+		return false;
+	*result = ass_store_differs(&owner->stored, &owner->spare, guid);
+	return true;
 }
 
 /* False if the windows must stay for another try. */
@@ -51,7 +54,7 @@ static bool replay(const struct region_device *store,
 {
 	static const char *const names[ASS_WINDOWS] = { "boot", "runtime", "option" };
 	struct ass_owner *owner = &ws->owner;
-	bool pending = false, dropped[ASS_WINDOWS] = { false };
+	bool pending = false, dropped[ASS_WINDOWS] = { false }, options = false, changed;
 	size_t size;
 
 	for (size_t i = 0; i < ASS_WINDOWS; i++) {
@@ -93,14 +96,27 @@ static bool replay(const struct region_device *store,
 	}
 	for (size_t i = 0; i < ASS_WINDOWS; i++) {
 		owner->runtime = i != ASS_BOOT_WINDOW;
-		if (!dropped[i] && !replay_window(&windows[i], ws, names[i], result))
+		/* What hotkeys change is only read after this, so it needs no restart. */
+		if (i == ASS_OPTION_WINDOW &&
+		    !differs(owner, &efi_coreboot_nv_data_guid, &options))
+			return false;
+		if (!dropped[i] && !replay_window(&windows[i], ws, names[i]))
 			return false;
 	}
-	if (*result && ass_owner_write_replay(owner)) {
-		printk(BIOS_ERR, "ASS: cannot store the changes from the windows\n");
+	if (!differs(owner, NULL, &changed))
 		return false;
-	}
-	return true;
+	if (!changed)
+		return true;
+
+	const uint32_t counter = owner->bank.counter;
+	const uint32_t status = ass_owner_write_replay(owner);
+
+	/* The new store can be in use even if the old one was not marked as unused. */
+	if (!status || owner->bank.counter != counter)
+		*result = options ? ASS_REPLAY_OPTIONS : ASS_REPLAY_CHANGED;
+	if (status)
+		printk(BIOS_ERR, "ASS: cannot store the changes from the windows\n");
+	return !status;
 }
 
 enum ass_replay_result ass_replay(const struct region_device *store,
@@ -112,7 +128,7 @@ enum ass_replay_result ass_replay(const struct region_device *store,
 	ws->recovered = false;
 	if (!replay(store, windows, ws, &result)) {
 		printk(BIOS_ERR, "ASS: keeping the windows for another try\n");
-		return ASS_REPLAY_NOTHING;
+		return result;
 	}
 	/*
 	 * In this order, power that fails in between leaves the later changes to replay again,
